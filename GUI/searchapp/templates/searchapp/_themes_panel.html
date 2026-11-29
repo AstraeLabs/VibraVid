@@ -1,0 +1,187 @@
+{% comment %}
+	Settings -> Themes. The list is rendered here; every action goes through /api/themes/* and reloads the page.
+	Colours come from the palette variables, so the panel follows the active theme too.
+{% endcomment %}
+<style>
+	.cn-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+	.cn-theme-card {
+		display: grid; gap: 12px; align-content: start;
+		background: var(--cn-surf-2); border: 1px solid var(--cn-edge); border-radius: var(--cn-radius); padding: 14px;
+	}
+	.cn-theme-card.is-active { border-color: var(--cn-hot); box-shadow: 0 0 0 1px var(--cn-hot); }
+	.cn-theme-prev {
+		aspect-ratio: 16/9; border-radius: var(--cn-radius-sm); overflow: hidden; background: var(--cn-deep);
+		display: flex; align-items: center; justify-content: center;
+		font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--cn-faint);
+	}
+	.cn-theme-prev img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	.cn-theme-name { font-size: 14.5px; font-weight: 750; }
+	.cn-theme-desc { font-size: 12px; color: var(--cn-mute); line-height: 1.45; margin-top: 8px; }
+	.cn-theme-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+	.cn-theme-split { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+	.cn-theme-link { color: var(--cn-white); text-decoration: underline; }
+</style>
+
+<div hidden>{% csrf_token %}</div>
+
+<div class="cn-box" style="margin-bottom:22px">
+	<h3>Installed themes</h3>
+	<p class="cn-sub" style="margin-bottom:15px">
+		A theme only changes the look (CSS and images): it survives updates and can be removed at any time.
+	</p>
+
+	<div class="cn-theme-grid">
+		{% for t in themes %}
+		<article class="cn-theme-card{% if t.id == current %} is-active{% endif %}">
+			<div class="cn-theme-prev"{% if t.id != classic_id %} data-no-tr{% endif %}>
+				{% if t.has_preview %}
+					<img src="{% url 'theme_asset' theme_id=t.id path=t.preview %}" alt="" loading="lazy">
+				{% else %}
+					{{ t.name }}
+				{% endif %}
+			</div>
+			<div>
+				<div class="cn-theme-name" data-no-tr>{{ t.name }}</div>
+				{% if t.author or t.version %}
+				<div class="cn-sub" data-no-tr>
+					{% if t.author %}{{ t.author }}{% endif %}{% if t.author and t.version %} · {% endif %}{% if t.version %}v{{ t.version }}{% endif %}
+				</div>
+				{% endif %}
+				{% if t.description %}
+				<p class="cn-theme-desc"{% if t.id != classic_id %} data-no-tr{% endif %}>{{ t.description }}</p>
+				{% endif %}
+			</div>
+			<div class="cn-theme-acts">
+				{% if t.id == current %}
+					<span class="cn-opt" aria-pressed="true">Active</span>
+				{% else %}
+					<button class="cn-mini" type="button" data-theme-activate="{{ t.id }}">Activate</button>
+				{% endif %}
+				{% if t.id != classic_id and t.id != current and upload_allowed %}
+					<button class="cn-mini" type="button" data-theme-delete="{{ t.id }}">Delete</button>
+				{% endif %}
+			</div>
+		</article>
+		{% endfor %}
+	</div>
+</div>
+
+<div class="cn-box">
+	<h3>Install a theme</h3>
+	{% if upload_allowed %}
+	<p class="cn-sub" style="margin-bottom:15px">
+		A ZIP, or the link of a GitHub repository with theme.json in its root or in a single subfolder.
+	</p>
+	<div class="cn-theme-split">
+		<label class="cn-drop" id="cn-theme-drop" for="cn-theme-file">
+			<input type="file" id="cn-theme-file" accept=".zip" hidden>
+			<b>Drop the theme ZIP here</b>
+			<span>or click to choose one (max 10 MB)</span>
+		</label>
+
+		<form id="cn-theme-git" class="cn-field" style="align-content:start">
+			<span>From GitHub</span>
+			<input class="cn-input" type="url" id="cn-theme-url" placeholder="https://github.com/user/vibravid-theme" required>
+			<button class="cn-mini" type="submit" style="justify-self:start">Install from the repository</button>
+		</form>
+	</div>
+	{% else %}
+	<p class="cn-sub" role="note" style="margin-bottom:15px;color:var(--cn-gold)">
+		Disabled: set <code>VIBRAVID_ALLOW_THEME_UPLOAD=1</code> to install or delete themes.
+	</p>
+	{% endif %}
+
+	<p class="cn-sub" id="cn-theme-msg" role="status" style="margin-top:12px;min-height:1.2em"></p>
+	<p class="cn-sub" style="margin-top:10px">
+		Want to make your own? <a class="cn-theme-link" href="{% url 'theme_starter' %}">Download the starter theme</a>
+	</p>
+</div>
+
+<script>
+(function () {
+	"use strict";
+	var msg = document.getElementById("cn-theme-msg");
+	var csrfInput = document.querySelector("[name=csrfmiddlewaretoken]");
+
+	function say(text, kind) {
+		msg.textContent = text;
+		msg.style.color = kind === "good" ? "var(--cn-go)" : kind === "bad" ? "var(--cn-hot)" : "var(--cn-mute)";
+	}
+
+	function post(url, body) {
+		fetch(url, { method: "POST", body: body, headers: { "X-CSRFToken": csrfInput ? csrfInput.value : "" } })
+			.then(function (r) {
+				return r.json().catch(function () { return { success: false, error: "Request failed (HTTP " + r.status + ")." }; });
+			})
+			.then(function (data) {
+				if (!data.success) { say(data.error || "The operation failed, see the log.", "bad"); return; }
+				say("Done, reloading…", "good");
+				location.hash = "themes";  // reopen this tab after the reload
+				location.reload();
+			})
+			.catch(function () { say("Request failed: the server can't be reached.", "bad"); });
+	}
+
+	// The page opens on Overview: coming back with #themes reopens this tab (the tab handler is set up further down).
+	document.addEventListener("DOMContentLoaded", function () {
+		if (location.hash !== "#themes") return;
+		var tab = document.querySelector('button[data-tab="themes"]');
+		if (tab) tab.click();
+	});
+
+	document.addEventListener("click", function (event) {
+		var activate = event.target.closest("[data-theme-activate]");
+		if (activate) {
+			var form = new FormData();
+			form.append("id", activate.getAttribute("data-theme-activate"));
+			post("{% url 'theme_activate' %}", form);
+			return;
+		}
+		var remove = event.target.closest("[data-theme-delete]");
+		if (remove) {
+			var id = remove.getAttribute("data-theme-delete");
+			if (!confirm("Delete the theme '{name}'?".replace("{name}", id))) return;
+			var del = new FormData();
+			del.append("id", id);
+			post("{% url 'theme_delete' %}", del);
+		}
+	});
+
+	function upload(file) {
+		if (!file) return;
+		if (!/\.zip$/i.test(file.name)) { say("A .zip archive is needed.", "bad"); return; }
+		say("Installing…");
+		var body = new FormData();
+		body.append("theme_zip", file);
+		post("{% url 'theme_upload' %}", body);
+	}
+
+	var drop = document.getElementById("cn-theme-drop");
+	var input = document.getElementById("cn-theme-file");
+	if (drop && input) {
+		input.addEventListener("change", function () { upload(input.files[0]); });
+		["dragenter", "dragover"].forEach(function (type) {
+			drop.addEventListener(type, function (e) { e.preventDefault(); drop.classList.add("is-over"); });
+		});
+		["dragleave", "drop"].forEach(function (type) {
+			drop.addEventListener(type, function (e) { e.preventDefault(); drop.classList.remove("is-over"); });
+		});
+		drop.addEventListener("drop", function (e) {
+			upload(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+		});
+	}
+
+	var git = document.getElementById("cn-theme-git");
+	if (git) {
+		git.addEventListener("submit", function (e) {
+			e.preventDefault();
+			var url = document.getElementById("cn-theme-url").value.trim();
+			if (!url) return;
+			say("Downloading from GitHub…");
+			var body = new FormData();
+			body.append("url", url);
+			post("{% url 'theme_install' %}", body);
+		});
+	}
+})();
+</script>

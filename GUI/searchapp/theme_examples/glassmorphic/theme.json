@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "id": "glassmorphic",
+  "name": "Glassmorphic",
+  "version": "1.1.0",
+  "author": "imBxi",
+  "description": "Glass theme for VibraVid: background orbs, cyan accent, translucent panels. CSS only.",
+  "css": "theme.css",
+  "preview": "preview.jpg"
+}

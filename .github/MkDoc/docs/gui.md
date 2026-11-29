@@ -94,6 +94,10 @@ By default the GUI has no login. Set `VIBRAVID_USERNAME` and `VIBRAVID_PASSWORD`
 
 Settings -> *Providers* -> **Add a provider** installs a site module ZIP (`api/upload-service/`) into `VibraVid/services/<name>` and reloads the registry (`api/registry-status/`). It only appears in the GUI dropdown if it ships `GUI/searchapp/api/<service_name>.py`. **Uploaded providers** lists your uploads, each with a **Remove** button (click twice to confirm); built-in services and `imp_service` sources can't be removed. With Docker, uploads live in the container's writable layer and are lost when it is recreated: re-upload or use an `imp_service` source.
 
+### Themes
+
+Settings -> **Themes** switches the look of the GUI. A theme is CSS and images only (no templates, no code), kept in `Conf/themes/<id>/`, so it survives updates; a missing or broken theme falls back to **VibraVid Classic**. Installing a theme from a ZIP or a GitHub repository and deleting one need `VIBRAVID_ALLOW_THEME_UPLOAD=1`; switching between installed themes doesn't. Writing a theme: see `GUI/searchapp/THEMES.md` and the starter theme the tab offers for download.
+
 ### Updates
 
 A banner appears when a newer release exists (`api/version/check/`, cached 1 h); `api/version/update/` applies it ([Docker one-click](docker.md)). `api/binaries/update/` is the GUI counterpart of `--binary-update`. `api/imp-service/refresh/` (the **Refresh external import** button) pulls the newest commit of the `imp_service` repositories and reloads the services. `auto_check_update = false` hides the banner.

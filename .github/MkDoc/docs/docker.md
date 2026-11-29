@@ -38,6 +38,7 @@ Key variables (full list in `.env.example`):
 | `VIBRAVID_BIND` | `0.0.0.0` | Interface the port is published on. `127.0.0.1` = this machine only |
 | `VIBRAVID_USERNAME` / `VIBRAVID_PASSWORD` | unset | Set both to require a login on every GUI page (see [Securing the GUI](#securing-the-gui)) |
 | `VIBRAVID_ALLOW_SERVICE_UPLOAD` | `0` | `1` allows provider ZIP upload, git `imp_service` refresh and editing `[HOOKS]`/`imp_service` from the web UI |
+| `VIBRAVID_ALLOW_THEME_UPLOAD` | `0` | `1` allows installing GUI themes (ZIP or GitHub) and deleting them from Settings -> Themes. A theme is CSS and images, it runs no code |
 | `VIBRAVID_BOT_SECRET` | unset | Token for the Telegram bot (`X-VibraVid-Token`); required for `/coda` when the login is on |
 | `VIBRAVID_VIDEO_DIR` | named volume | Where downloads land on the host (e.g. `/volume2/Movies`) |
 | `VIBRAVID_DB_DIR` | named volume | Host path for the SQLite database |

@@ -1,0 +1,59 @@
+/* ---------------------------------------------------------------------------
+   Starter theme for VibraVid.
+
+   This file is loaded AFTER cinema.css: what you write here wins.
+   No templates needed: the GUI is driven by CSS variables, so changing the
+   colours is one line, and the theme keeps working after updates.
+
+   Main variables (on .cn):
+     --cn-hot    accent: active links, progress bars, focus, badges
+     --cn-white  main text
+     --cn-mute   secondary text
+     --cn-faint  faint text / placeholders
+     --cn-void   base background
+     --cn-deep   slightly lighter background
+     --cn-surf   surfaces (cards, panels)
+     --cn-edge   borders
+     --cn-go / --cn-gold / --cn-amber   states (ok, attention, warning)
+
+   Golden rule: don't touch the size or position of the containers, only
+   colours, backgrounds, radii, shadows and typography. That way an upstream
+   restyle of the GUI doesn't break your theme.
+--------------------------------------------------------------------------- */
+
+/* 1. Accent: the most visible change, in one line. */
+.cn {
+	--cn-hot: #06b6d4;
+}
+
+/* 2. Page background. */
+html {
+	background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+	min-height: 100%;
+}
+body.cn {
+	background: transparent;
+}
+
+/* 3. More "glassy" surfaces. */
+.cn-box,
+.cn-slab,
+.cn-tablewrap,
+.cn-seek {
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.09);
+	border-radius: 14px;
+}
+
+/* 4. Typography. */
+.cn {
+	--cn-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+.cn-page-hd h1 {
+	font-weight: 700;
+	letter-spacing: -0.015em;
+}
+
+/* 5. Theme images: put them in a folder next to this file and reference
+   them as url("assets/my-image.png"). They are served from
+   /theme-assets/<id>/<path> with no other setup. */

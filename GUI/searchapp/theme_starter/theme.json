@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "id": "my-theme",
+  "name": "My theme",
+  "version": "1.0.0",
+  "author": "your name",
+  "description": "A short description shown in Settings > Themes.",
+  "css": "theme.css",
+  "preview": "preview.png"
+}

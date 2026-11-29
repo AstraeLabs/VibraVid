@@ -1,8 +1,7 @@
-{% load static %}
-<!doctype html>
+{% load static theme_tags %}<!doctype html>
 {% comment %}
-	Guscio della UI. Layout tutto in cinema.css, palette fissa (niente
-	selettore temi).
+	UI shell. The layout is all in cinema.css; an installed theme (Settings -> Themes) adds its own stylesheet
+	after cinema.css and only changes the palette and the look, never a template.
 {% endcomment %}
 <html lang="{{ gui_lang|default:'en' }}">
 	<head>
@@ -15,6 +14,7 @@
 		<link rel="apple-touch-icon" href="{% static 'searchapp/img/favicon.png' %}" />
 
 		<link rel="stylesheet" href="{% static 'searchapp/cinema.css' %}" />
+		{% theme_stylesheet %}
 		<style>
 			/* App-update banner: kept inline (not in cinema.css) so it needs no cache-busting of its own -- this file is always served fresh. */
 			.cn-upd-banner {
