@@ -1,10 +1,10 @@
 {
   "api": 1,
   "id": "my-theme",
-  "name": "Il mio tema",
+  "name": "My theme",
   "version": "1.0.0",
-  "author": "tuo nome",
-  "description": "Descrizione breve che compare in Impostazioni > Temi.",
+  "author": "your name",
+  "description": "A short description shown in Settings > Themes.",
   "css": "theme.css",
   "preview": "preview.png"
 }

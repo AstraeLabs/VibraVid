@@ -1,27 +1,12 @@
 /* ─────────────────────────────────────────────────────────────────────────────
    GUI MODS — minimal / glassy skin over the upstream "cinema" UI.
    Loaded after cinema.css. Upstream markup and features stay as they are; this
-   file only re-skins. Delete it (and its <link>) to return to stock.
+   file only re-skins. Settings -> Themes -> Classic returns to stock.
    ───────────────────────────────────────────────────────────────────────────── */
 
-@font-face {
-	font-family: "Inter";
-	src: url("fonts/inter-latin.woff2") format("woff2");
-	font-weight: 100 900;
-	font-display: swap;
-}
-@font-face {
-	font-family: "Inter";
-	src: url("fonts/inter-latin-ext.woff2") format("woff2");
-	font-weight: 100 900;
-	unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB,
-		U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
-	font-display: swap;
-}
-
-/* ── Fondo: gradiente sobre todo el documento ─────────────────────────────
-   Sin `fixed`: con attachment fijo el lienzo se queda en el alto del viewport
-   y en páginas largas asoma el blanco por debajo. */
+/* ── Background: a gradient over the whole document ───────────────────────
+   No `fixed`: with a fixed attachment the canvas stays as tall as the viewport
+   and long pages show white below it. */
 html {
 	background: linear-gradient(135deg, #0f0c29, #302b63, #24243e) no-repeat;
 	background-size: 100% 100%;
@@ -88,7 +73,7 @@ body.cn {
 	}
 }
 
-/* ── Tipografía: editorial, no cartel ─────────────────────────────────────── */
+/* ── Typography: editorial, not a poster ──────────────────────────────────── */
 .cn-page-hd {
 	margin-bottom: 22px;
 }
@@ -121,7 +106,7 @@ body.cn {
 	letter-spacing: 0.16em;
 }
 
-/* ── Barra de navegación: fina ────────────────────────────────────────────── */
+/* ── Navigation bar: thin ─────────────────────────────────────────────────── */
 .cn-top {
 	padding: 10px var(--cn-pad);
 	background: rgba(15, 12, 41, 0.38);
@@ -163,7 +148,7 @@ body.cn {
 	font-size: 11.5px;
 }
 
-/* ── Superficies: cristal, borde fino, sombra suave ───────────────────────── */
+/* ── Surfaces: glass, thin border, soft shadow ────────────────────────────── */
 .cn-box,
 .cn-slab,
 .cn-tablewrap,
@@ -187,7 +172,7 @@ body.cn {
 	padding: 26px var(--cn-pad) 72px;
 }
 
-/* ── Estados vacíos: recuadro punteado ────────────────────────────────────── */
+/* ── Empty states: dotted box ─────────────────────────────────────────────── */
 .cn-empty {
 	padding: 34px 24px;
 	text-align: center;
@@ -197,7 +182,7 @@ body.cn {
 	background: rgba(255, 255, 255, 0.02);
 }
 
-/* ── Chips / filtros ──────────────────────────────────────────────────────── */
+/* ── Chips / filters ──────────────────────────────────────────────────────── */
 .cn-opt {
 	border-radius: 999px;
 	padding: 7px 14px;
@@ -221,7 +206,7 @@ body.cn {
 	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5);
 }
 
-/* ── Botones ──────────────────────────────────────────────────────────────── */
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
 .cn-cta {
 	border-radius: 10px;
 	padding: 12px 22px;
@@ -270,7 +255,7 @@ body.cn {
 	background: rgba(6, 182, 212, 0.3);
 }
 
-/* ── Rejilla y tarjetas ───────────────────────────────────────────────────── */
+/* ── Grid and cards ───────────────────────────────────────────────────────── */
 .cn-grid {
 	grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
 	gap: 24px;
@@ -294,8 +279,8 @@ body.cn {
 	font-size: 11.5px;
 }
 
-/* ── Buscador ─────────────────────────────────────────────────────────────── */
-/* Página de búsqueda: tarjeta estrecha y centrada, como la home original. */
+/* ── Search ───────────────────────────────────────────────────────────────── */
+/* Search page: a narrow, centred card, like the original home page. */
 .cn-seekpage {
 	max-width: 820px;
 	margin-inline: auto;
@@ -332,7 +317,7 @@ body.cn {
 	color: var(--cn-faint);
 }
 
-/* ── Héroe de descargas: alto de cartel, no de póster ─────────────────────── */
+/* ── Downloads hero: banner height, not poster height ─────────────────────── */
 .cn-hero {
 	min-height: 300px;
 	padding: 96px var(--cn-pad) 30px;
@@ -345,7 +330,7 @@ body.cn {
 	margin-top: 8px;
 }
 
-/* ── Pestañas de ajustes ──────────────────────────────────────────────────── */
+/* ── Settings tabs ────────────────────────────────────────────────────────── */
 .cn-switch {
 	gap: 6px;
 }
@@ -369,7 +354,7 @@ body.cn {
 	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5);
 }
 
-/* ── Badges: tipo neutro, "in corso" cian ─────────────────────────────────── */
+/* ── Badges: neutral type, "in progress" in cyan ──────────────────────────── */
 .cn-st.is-type {
 	background: rgba(255, 255, 255, 0.13);
 	color: var(--cn-white);
@@ -388,9 +373,9 @@ body.cn {
 	color: rgba(103, 232, 249, 0.8);
 }
 
-/* ── Selector de episodios / pistas ───────────────────────────────────────── */
-/* El anillo de upstream es cuadrado (inset 3px) dentro de una caja redondeada
-   con overflow:hidden: por eso se veía cortado en las esquinas. */
+/* ── Episode / track picker ───────────────────────────────────────────────── */
+/* Upstream's ring is square (inset 3px) inside a rounded box with
+   overflow:hidden, which is why its corners looked cut off. */
 .cn-ep-art::before {
 	border-radius: inherit;
 }
@@ -410,7 +395,7 @@ body.cn {
 	transform: translateY(-3px) scale(1.015);
 }
 
-/* La casilla vacía solo aparece al marcar (o con foco de teclado). */
+/* The empty checkbox only shows when ticked (or with keyboard focus). */
 .cn-ep-tick {
 	opacity: 0;
 	transform: scale(0.88);
@@ -430,7 +415,7 @@ body.cn {
 	box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.16);
 }
 
-/* Casillas nativas (seleccionar temporada entera, formularios). */
+/* Native checkboxes (select a whole season, forms). */
 .cn-stab-pick input[type="checkbox"],
 .cn-check input[type="checkbox"] {
 	-webkit-appearance: none;
@@ -459,13 +444,13 @@ body.cn {
 	box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.16);
 }
 
-/* Chip de duración: cristal neutro (era rojo fijo). */
+/* Duration chip: neutral glass (it was a fixed red). */
 .cn-ep-dur {
 	background: rgba(0, 0, 0, 0.55);
 	font-weight: 700;
 }
 
-/* ── Mensajes ─────────────────────────────────────────────────────────────── */
+/* ── Messages ─────────────────────────────────────────────────────────────── */
 .cn-msg {
 	border-radius: var(--cn-radius-sm);
 	padding: 11px 16px;
@@ -480,7 +465,7 @@ body.cn {
 	color: #ff8a99;
 }
 
-/* ── Estados de error: rojos, aunque el acento sea cian ───────────────────── */
+/* ── Error states: red, even with a cyan accent ───────────────────────────── */
 .cn-audio-result.is-error {
 	color: #ff8a99;
 }
@@ -490,7 +475,7 @@ body.cn {
 	box-shadow: inset 0 0 0 1px rgba(255, 107, 129, 0.4);
 }
 
-/* ── Scrollbar fina cian ──────────────────────────────────────────────────── */
+/* ── Thin cyan scrollbar ──────────────────────────────────────────────────── */
 .cn ::-webkit-scrollbar {
 	width: 6px;
 	height: 6px;

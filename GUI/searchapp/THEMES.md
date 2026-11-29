@@ -1,24 +1,22 @@
-# Temi della GUI
+# GUI themes
 
-Un tema cambia solo l'aspetto della GUI: **CSS + immagini**, nessun template e
-nessun Python. Per questo continua a funzionare quando il codice cambia.
+A theme only changes how the GUI looks: **CSS and images**, no templates and no Python. That is why it keeps working
+when the code changes.
 
-## Dove vivono
+## Where they live
 
 ```
-<Conf>/themes/<id>/
+Conf/themes/<id>/
     theme.json
     theme.css
-    preview.jpg     (facoltativa)
-    assets/…        (facoltativa)
+    preview.jpg     (optional)
+    assets/…        (optional)
 ```
 
-Stanno nella cartella di configurazione, quindi sopravvivono agli aggiornamenti
-dell'immagine: `docker compose pull` non li tocca.
+They are in the configuration folder, so image updates leave them alone: `docker compose pull` doesn't touch them.
 
-Lo stato del tema attivo è in `<Conf>/themes/.active`. Se il tema scelto viene
-eliminato o il manifest non è valido, la GUI ricade su **VibraVid Classic** (la
-grafica di serie, nessun override) invece di rompersi.
+The active theme is recorded in `Conf/themes/.active`. If that theme is deleted or its manifest is not valid, the GUI
+falls back to **VibraVid Classic** (the stock look, no overrides) instead of breaking.
 
 ## Manifest
 
@@ -29,70 +27,78 @@ grafica di serie, nessun override) invece di rompersi.
   "name": "Glassmorphic",
   "version": "1.1.0",
   "author": "imBxi",
-  "description": "Una riga che descrive il tema",
+  "description": "One line about the theme",
   "css": "theme.css",
   "preview": "preview.jpg"
 }
 ```
 
-| campo | obbligatorio | note |
+| field | required | notes |
 |---|---|---|
-| `api` | no (default 1) | versione del formato; un tema con `api` più alta viene rifiutato |
-| `id` | sì | minuscolo, `a-z 0-9 - _`, 2-40 caratteri, uguale al nome della cartella |
-| `name` | sì | nome mostrato in Impostazioni → Temi |
-| `version` | no | mostrata accanto al nome |
-| `css` | no (default `theme.css`) | percorso del foglio di stile dentro il tema |
-| `preview` | no | immagine 16:9 per la scheda |
+| `api` | no (default 1) | format version; a theme with a higher `api` is refused |
+| `id` | yes | lowercase `a-z 0-9 - _`, 2-40 characters, same as the folder name |
+| `name` | yes | the name shown in Settings → Themes |
+| `version` / `author` / `description` | no | shown on the theme's card |
+| `css` | no (default `theme.css`) | the stylesheet, a `.css` file inside the theme |
+| `preview` | no | a 16:9 image inside the theme, for the card |
 
-## Come si carica
+A `css` or `preview` path that leaves the theme folder (`../…`, an absolute path) is refused.
 
-Il tema viene incluso **dopo** `cinema.css`:
+## How it is loaded
+
+The theme comes **after** `cinema.css`:
 
 ```html
-<link rel="stylesheet" href="/theme-assets/<id>/theme.css">
+<link rel="stylesheet" href="/theme-assets/<id>/theme.css?v=…">
 ```
 
-La palette della GUI è fatta di variabili CSS su `body.cn`:
+`/theme.css` redirects to the same file (an empty stylesheet when Classic is active).
 
-| variabile | uso |
+The GUI palette is a set of CSS variables on `.cn` (the `<body>`):
+
+| variable | used for |
 |---|---|
-| `--cn-hot` | accento (link attivi, progressi, focus, badge) |
-| `--cn-white` / `--cn-mute` / `--cn-faint` | testo |
-| `--cn-void` / `--cn-deep` | sfondi |
-| `--cn-surf` / `--cn-surf-2` / `--cn-edge` | superfici e bordi |
-| `--cn-go` / `--cn-gold` / `--cn-amber` | stati |
+| `--cn-hot` | accent (active links, progress, focus, badges) |
+| `--cn-white` / `--cn-mute` / `--cn-faint` | text |
+| `--cn-void` / `--cn-deep` | backgrounds |
+| `--cn-surf` / `--cn-surf-2` / `--cn-edge` | surfaces and borders |
+| `--cn-go` / `--cn-gold` / `--cn-amber` | states |
 
-Un cambio di accento è una riga:
+A new accent is one line:
 
 ```css
 .cn { --cn-hot: #06b6d4; }
 ```
 
-Gli asset si richiamano **relativi**, perché il foglio viene servito dalla
-cartella del tema: `url("assets/sfondo.png")` funziona senza percorsi assoluti.
+Assets are referenced **relative** to the stylesheet, because it is served from the theme's folder:
+`url("assets/background.png")` works with no absolute path. Theme files are served with
+`X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`, so an SVG opened on its own runs no
+script.
 
-## Installazione
+## Installing
 
-Impostazioni → **Temi**:
+Settings → **Themes**:
 
-- trascina lo ZIP del tema, oppure
-- incolla il link di un repository GitHub (`https://github.com/utente/repo`,
-  anche `/tree/<branch>`): viene scaricato il tarball, non serve `git`.
+- drop the theme's ZIP, or
+- paste the link of a GitHub repository (`https://github.com/user/repo`, also `/tree/<branch>`): its tarball is
+  downloaded, no `git` needed.
 
-L'upload è protetto da `VIBRAVID_ALLOW_THEME_UPLOAD=1`, separato da
-`VIBRAVID_ALLOW_SERVICE_UPLOAD` perché un tema non esegue codice sul server.
-Attivare/disattivare un tema già installato è sempre permesso; Classic non si
-può eliminare.
+`theme.json` can be in the root or in a single subfolder. Only `.css`, images (`.png .jpg .jpeg .webp .gif .svg .ico`),
+fonts (`.woff .woff2 .ttf .otf`) and `.json .md .txt` are installed; anything else (`LICENSE`, `.github/`, macOS
+`__MACOSX/`) is left out. Limits: 10 MB per archive, 6 MB per file, 400 files.
 
-## Esempi
+Installing and deleting need `VIBRAVID_ALLOW_THEME_UPLOAD=1`, a switch separate from `VIBRAVID_ALLOW_SERVICE_UPLOAD`
+because a theme runs no code on the server. Switching between installed themes is always allowed; Classic can't be
+deleted.
 
-- `GUI/searchapp/theme_starter/` — scheletro minimo, anche scaricabile dalla
-  scheda Temi (*Scarica il tema di esempio*).
-- `GUI/searchapp/theme_examples/glassmorphic/` — tema completo usato come
-  riferimento: sfondo con orbes, accento ciano, pannelli traslucidi.
+## Examples
 
-## Limiti voluti
+- `GUI/searchapp/theme_starter/`: a minimal skeleton, also downloadable from the Themes tab
+  (*Download the starter theme*).
+- `GUI/searchapp/theme_examples/glassmorphic/`: a complete theme to use as a reference (background orbs, cyan accent,
+  translucent panels).
 
-Niente override dei template Django. È la scelta che rende i temi
-indipendenti dagli aggiornamenti: un tema che tocca gli HTML si rompe appena
-upstream ristruttura una pagina, un tema CSS no.
+## Limits on purpose
+
+No overrides of the Django templates. That is what keeps themes independent of updates: a theme that touches the HTML
+breaks as soon as upstream restructures a page, a CSS theme doesn't.

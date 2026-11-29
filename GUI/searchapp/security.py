@@ -38,6 +38,11 @@ def service_upload_allowed() -> bool:
     return _env("VIBRAVID_ALLOW_SERVICE_UPLOAD").lower() in {"1", "true", "yes", "on"}
 
 
+def theme_upload_allowed() -> bool:
+    """Installing/deleting GUI themes: a switch of its own, since a theme is CSS and runs no code on the server."""
+    return _env("VIBRAVID_ALLOW_THEME_UPLOAD").lower() in {"1", "true", "yes", "on"}
+
+
 def check_credentials(username: str, password: str) -> bool:
     expected_user = _env("VIBRAVID_USERNAME")
     expected_password = os.environ.get("VIBRAVID_PASSWORD") or ""
@@ -109,7 +114,16 @@ def require_service_upload(view):
     return wrapper
 
 
-def theme_upload_allowed() -> bool:
-    """Upload/eliminazione temi: interruttore separato da quello dei provider,
-    perché un tema è CSS e non esegue codice sul server."""
-    return _env("VIBRAVID_ALLOW_THEME_UPLOAD").lower() in {"1", "true", "yes", "on"}
+def require_theme_upload(view):
+    """Refuse the view unless ``VIBRAVID_ALLOW_THEME_UPLOAD`` is on (it installs or deletes a theme)."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not theme_upload_allowed():
+            return JsonResponse({
+                "success": False,
+                "error": "Disabled: set VIBRAVID_ALLOW_THEME_UPLOAD=1 to install or delete themes.",
+            }, status=403)
+        return view(request, *args, **kwargs)
+
+    return wrapper

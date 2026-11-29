@@ -1,9 +1,7 @@
-{% load static %}
-	{% load theme_tags %}
-<!doctype html>
+{% load static theme_tags %}<!doctype html>
 {% comment %}
-	Guscio della UI. Layout tutto in cinema.css, palette fissa (niente
-	selettore temi).
+	UI shell. The layout is all in cinema.css; an installed theme (Settings -> Themes) adds its own stylesheet
+	after cinema.css and only changes the palette and the look, never a template.
 {% endcomment %}
 <html lang="{{ gui_lang|default:'en' }}">
 	<head>

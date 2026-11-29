@@ -1,4 +1,5 @@
 {% extends "searchapp/cinema_base.html" %}
+{% load theme_tags %}
 
 {% comment %}
 	Sistema = quadro d'insieme + impostazioni, in una pagina sola (§1 e §7.1).
@@ -36,7 +37,7 @@
 		<button type="button" data-tab="login"  aria-selected="false">login.toml</button>
 		<button type="button" data-tab="arr"    aria-selected="false">ARR</button>
 		<button type="button" data-tab="plug"   aria-selected="false">Extensions</button>
-		<button type="button" data-tab="themes" aria-selected="false">Temi</button>
+		<button type="button" data-tab="themes" aria-selected="false">Themes</button>
 	</div>
 
 	{# ── QUADRO ─────────────────────────────────────────────────────────── #}
@@ -319,6 +320,11 @@
 		</div>
 	</section>
 
+	{# ── THEMES ─────────────────────────────────────────────────────────── #}
+	<section class="cn-panel" data-panel="themes" hidden>
+		{% theme_panel %}
+	</section>
+
 </div>
 {% endblock %}
 
@@ -329,11 +335,6 @@
 	non interpolati in una stringa JS: `config.toml` è testo scritto dall'utente,
 	e dentro un template literal una sequenza `${...}` verrebbe eseguita.
 {% endcomment %}
-	{% load theme_tags %}
-	<section class="cn-panel" data-panel="themes" hidden>
-		{% theme_panel %}
-	</section>
-
 {{ config_content|json_script:"cn-src-config" }}
 {{ config_arr|json_script:"cn-src-arr" }}
 {{ login_content|json_script:"cn-src-login" }}
