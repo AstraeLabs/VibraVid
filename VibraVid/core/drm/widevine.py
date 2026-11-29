@@ -190,20 +190,18 @@ def _get_widevine_keys(
     cert_set = False
     if isinstance(cdm, AnalChromeCdm) and pssh_list and not license_certificate:
         try:
-            probe_pssh = pssh_list[0]["pssh"]
-            probe_challenge = cdm.get_license_challenge(session_id, PSSH(probe_pssh))
-            if probe_challenge and len(probe_challenge) <= 16:
-                real_cert = None
-                if license_request_fn is not None:
-                    real_cert = license_request_fn(probe_challenge, pssh_list[0])
-                elif license_url:
-                    probe_resp, _ = _post_widevine_payload(license_url, probe_challenge, headers, license_data)
-                    if probe_resp.status_code == 200:
-                        real_cert = _unwrap_license_payload(probe_resp) or probe_resp.content
-                if real_cert:
-                    cdm.set_service_certificate(session_id, real_cert)
-                    cert_set = True
-                    console.print("[dim]Service certificate negotiated live with the license server (Privacy Mode).")
+            probe_challenge = b"\x08\x04"
+            real_cert = None
+            if license_request_fn is not None:
+                real_cert = license_request_fn(probe_challenge, pssh_list[0])
+            elif license_url:
+                probe_resp, _ = _post_widevine_payload(license_url, probe_challenge, headers, license_data)
+                if probe_resp.status_code == 200:
+                    real_cert = _unwrap_license_payload(probe_resp) or probe_resp.content
+            if real_cert:
+                cdm.set_service_certificate(session_id, real_cert)
+                cert_set = True
+                console.print("[dim]Service certificate negotiated live with the license server (Privacy Mode).")
         except Exception as e:
             logger.debug(f"Live certificate negotiation failed, falling back to a static certificate: {e}")
 

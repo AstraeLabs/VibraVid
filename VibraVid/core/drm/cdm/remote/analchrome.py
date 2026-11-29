@@ -87,6 +87,8 @@ class AnalChromeCdm:
         has_cert, cert_b64 = self._pending_cert.get(session_id, (False, None))
         if has_cert:
             payload["certificate"] = cert_b64
+        elif self._backend == "win" and not remote_sid:
+            return b"\x08\x04"
 
         r = self._http.post(f"{self.host}/challenge", json=payload, timeout=15)
         if r.status_code != 200:
