@@ -1,0 +1,59 @@
+/* ---------------------------------------------------------------------------
+   Tema di esempio per VibraVid.
+
+   Questo file viene caricato DOPO cinema.css: quello che scrivi qui vince.
+   Non servono template: la GUI è guidata da variabili CSS, quindi cambiare i
+   colori è una riga, e il tema continua a funzionare dopo gli aggiornamenti.
+
+   Variabili principali (su body.cn):
+     --cn-hot    accento: link attivi, barre di avanzamento, focus, badge
+     --cn-white  testo principale
+     --cn-mute   testo secondario
+     --cn-faint  testo tenue / placeholder
+     --cn-void   sfondo di base
+     --cn-deep   sfondo leggermente più chiaro
+     --cn-surf   superfici (card, pannelli)
+     --cn-edge   bordi
+     --cn-go / --cn-gold / --cn-amber   stati (ok, attenzione, avviso)
+
+   Regola d'oro: non toccare dimensioni o posizioni dei contenitori, solo
+   colori, sfondi, raggi, ombre e tipografia. Così un restyle della GUI
+   upstream non ti rompe il tema.
+--------------------------------------------------------------------------- */
+
+/* 1. Accento — il cambio più visibile con una riga. */
+.cn {
+	--cn-hot: #06b6d4;
+}
+
+/* 2. Sfondo della pagina. */
+html {
+	background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+	min-height: 100%;
+}
+body.cn {
+	background: transparent;
+}
+
+/* 3. Superfici più "di cristallo". */
+.cn-box,
+.cn-slab,
+.cn-tablewrap,
+.cn-seek {
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.09);
+	border-radius: 14px;
+}
+
+/* 4. Tipografia. */
+.cn {
+	--cn-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+.cn-page-hd h1 {
+	font-weight: 700;
+	letter-spacing: -0.015em;
+}
+
+/* 5. Immagini del tema: mettile in una cartella accanto a questo file e
+   richiamale con url("assets/mia-immagine.png"). Vengono servite da
+   /theme-assets/<percorso> senza altre configurazioni. */

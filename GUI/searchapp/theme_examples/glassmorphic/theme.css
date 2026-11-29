@@ -1,0 +1,507 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   GUI MODS — minimal / glassy skin over the upstream "cinema" UI.
+   Loaded after cinema.css. Upstream markup and features stay as they are; this
+   file only re-skins. Delete it (and its <link>) to return to stock.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+@font-face {
+	font-family: "Inter";
+	src: url("fonts/inter-latin.woff2") format("woff2");
+	font-weight: 100 900;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Inter";
+	src: url("fonts/inter-latin-ext.woff2") format("woff2");
+	font-weight: 100 900;
+	unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB,
+		U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+	font-display: swap;
+}
+
+/* ── Fondo: gradiente sobre todo el documento ─────────────────────────────
+   Sin `fixed`: con attachment fijo el lienzo se queda en el alto del viewport
+   y en páginas largas asoma el blanco por debajo. */
+html {
+	background: linear-gradient(135deg, #0f0c29, #302b63, #24243e) no-repeat;
+	background-size: 100% 100%;
+	min-height: 100%;
+}
+
+.cn {
+	--cn-void: #0f0c29;
+	--cn-deep: #14122f;
+	--cn-surf: rgba(255, 255, 255, 0.05);
+	--cn-surf-2: rgba(255, 255, 255, 0.085);
+	--cn-edge: rgba(255, 255, 255, 0.09);
+
+	--cn-white: #f4f6fb;
+	--cn-mute: #a8b0c6;
+	--cn-faint: #6e7691;
+
+	--cn-hot: #06b6d4;
+	--cn-cool: #636678;
+
+	--cn-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont,
+		"Helvetica Neue", Arial, sans-serif;
+
+	--cn-pad: 44px;
+	--cn-radius-sm: 9px;
+	--cn-radius: 14px;
+
+	background: transparent;
+}
+
+body.cn {
+	background: transparent;
+	min-height: 100vh;
+}
+
+.cn::before {
+	content: "";
+	position: fixed;
+	inset: -15%;
+	z-index: -1;
+	pointer-events: none;
+	background:
+		radial-gradient(38% 38% at 8% 2%, rgba(255, 107, 107, 0.3), transparent 70%),
+		radial-gradient(45% 45% at 92% 88%, rgba(108, 92, 231, 0.36), transparent 72%),
+		radial-gradient(34% 34% at 55% 55%, rgba(0, 206, 201, 0.24), transparent 70%);
+	filter: blur(60px);
+	animation: cn-orbs 24s ease-in-out infinite;
+}
+@keyframes cn-orbs {
+	0%,
+	100% {
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	33% {
+		transform: translate3d(3%, -3%, 0) scale(1.06);
+	}
+	66% {
+		transform: translate3d(-3%, 2%, 0) scale(0.96);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.cn::before {
+		animation: none;
+	}
+}
+
+/* ── Tipografía: editorial, no cartel ─────────────────────────────────────── */
+.cn-page-hd {
+	margin-bottom: 22px;
+}
+.cn-page-hd h1 {
+	font-size: clamp(25px, 2.4vw, 32px);
+	font-weight: 700;
+	letter-spacing: -0.015em;
+}
+.cn-page-hd p {
+	margin-top: 9px;
+	font-size: 13.5px;
+}
+.cn-blast {
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+.cn-seek-label {
+	font-size: clamp(22px, 2.4vw, 30px);
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	margin-bottom: 16px;
+}
+.cn-big .cn-v {
+	font-size: 30px;
+	font-weight: 800;
+	letter-spacing: -0.03em;
+}
+.cn-tag {
+	font-size: 10.5px;
+	letter-spacing: 0.16em;
+}
+
+/* ── Barra de navegación: fina ────────────────────────────────────────────── */
+.cn-top {
+	padding: 10px var(--cn-pad);
+	background: rgba(15, 12, 41, 0.38);
+	-webkit-backdrop-filter: blur(18px) saturate(150%);
+	backdrop-filter: blur(18px) saturate(150%);
+}
+.cn-top.is-float {
+	background: transparent;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+.cn-wordmark {
+	font-size: 17px;
+	letter-spacing: -0.03em;
+}
+.cn-vtag {
+	font-size: 11px;
+	font-weight: 600;
+}
+.cn-menu a {
+	font-size: 13px;
+	padding: 6px 11px;
+}
+.cn-menu a[aria-current="page"] {
+	color: var(--cn-hot);
+}
+.cn-menu a[aria-current="page"]::after {
+	content: none;
+}
+.cn-top-right {
+	gap: 12px;
+}
+.cn-top-right .cn-donate {
+	font-size: 12.5px;
+}
+.cn-lang {
+	background: rgba(255, 255, 255, 0.05);
+	border-color: rgba(255, 255, 255, 0.12);
+	font-size: 11.5px;
+}
+
+/* ── Superficies: cristal, borde fino, sombra suave ───────────────────────── */
+.cn-box,
+.cn-slab,
+.cn-tablewrap,
+.cn-manual-request,
+.cn-seek {
+	background: rgba(255, 255, 255, 0.045);
+	border: 1px solid rgba(255, 255, 255, 0.09);
+	border-radius: var(--cn-radius);
+	box-shadow: 0 22px 50px -34px rgba(0, 0, 0, 0.85);
+	-webkit-backdrop-filter: blur(14px) saturate(130%);
+	backdrop-filter: blur(14px) saturate(130%);
+}
+.cn-slab {
+	padding: 18px 22px;
+	gap: 30px;
+}
+.cn-box {
+	padding: 20px 22px;
+}
+.cn-pad {
+	padding: 26px var(--cn-pad) 72px;
+}
+
+/* ── Estados vacíos: recuadro punteado ────────────────────────────────────── */
+.cn-empty {
+	padding: 34px 24px;
+	text-align: center;
+	border: 1px dashed rgba(255, 255, 255, 0.14);
+	border-radius: var(--cn-radius);
+	color: var(--cn-mute);
+	background: rgba(255, 255, 255, 0.02);
+}
+
+/* ── Chips / filtros ──────────────────────────────────────────────────────── */
+.cn-opt {
+	border-radius: 999px;
+	padding: 7px 14px;
+	font-size: 12.5px;
+	font-weight: 600;
+	background: rgba(255, 255, 255, 0.05);
+	color: var(--cn-mute);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.cn-opt:hover {
+	color: var(--cn-white);
+	background: rgba(255, 255, 255, 0.09);
+}
+.cn-opt[aria-pressed="true"] {
+	background: rgba(6, 182, 212, 0.18);
+	color: #67e8f9;
+	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5);
+}
+.cn-opt.is-toggle[aria-expanded="true"] {
+	color: #67e8f9;
+	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5);
+}
+
+/* ── Botones ──────────────────────────────────────────────────────────────── */
+.cn-cta {
+	border-radius: 10px;
+	padding: 12px 22px;
+	font-size: 13px;
+	font-weight: 750;
+	letter-spacing: 0.01em;
+	background: linear-gradient(90deg, #0891b2, #06b6d4 55%, #3b82f6);
+	color: var(--cn-white);
+	transition:
+		filter 0.15s ease,
+		transform 0.15s ease;
+}
+.cn-cta:hover {
+	background: linear-gradient(90deg, #0891b2, #06b6d4 55%, #3b82f6);
+	filter: brightness(1.14);
+}
+.cn-cta:active {
+	transform: scale(0.985);
+}
+.cn-cta.is-ghost {
+	background: transparent;
+	color: #67e8f9;
+	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.42);
+}
+.cn-cta.is-ghost:hover {
+	background: rgba(6, 182, 212, 0.12);
+}
+.cn-mini {
+	border-radius: var(--cn-radius-sm);
+	padding: 8px 12px;
+	font-size: 12px;
+	font-weight: 700;
+	background: rgba(255, 255, 255, 0.075);
+	color: var(--cn-white);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+.cn-mini:hover {
+	background: rgba(255, 255, 255, 0.14);
+}
+.cn-mini.is-mark {
+	background: rgba(6, 182, 212, 0.2);
+	color: #67e8f9;
+	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.42);
+}
+.cn-mini.is-mark:hover {
+	background: rgba(6, 182, 212, 0.3);
+}
+
+/* ── Rejilla y tarjetas ───────────────────────────────────────────────────── */
+.cn-grid {
+	grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+	gap: 24px;
+}
+.cn-poster {
+	border-radius: var(--cn-radius);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.cn-ptitle {
+	font-size: 17px;
+	font-weight: 800;
+	letter-spacing: -0.02em;
+}
+.cn-pmeta {
+	font-size: 11px;
+	letter-spacing: 0.03em;
+}
+.cn-ring {
+	background: rgba(0, 0, 0, 0.5);
+	font-weight: 700;
+	font-size: 11.5px;
+}
+
+/* ── Buscador ─────────────────────────────────────────────────────────────── */
+/* Página de búsqueda: tarjeta estrecha y centrada, como la home original. */
+.cn-seekpage {
+	max-width: 820px;
+	margin-inline: auto;
+	padding-top: 34px;
+}
+.cn-seekpage form {
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 18px;
+	padding: 24px;
+	box-shadow: 0 26px 60px -40px rgba(0, 0, 0, 0.9);
+	-webkit-backdrop-filter: blur(16px) saturate(130%);
+	backdrop-filter: blur(16px) saturate(130%);
+}
+.cn-seek.is-hero input {
+	padding: 17px 22px;
+	font-size: clamp(16px, 1.6vw, 19px);
+}
+.cn-seek.is-hero .cn-cta {
+	padding-left: 26px;
+	padding-right: 26px;
+}
+.cn-seek input {
+	font-weight: 500;
+}
+.cn-seek:focus-within {
+	box-shadow:
+		inset 0 0 0 1px rgba(34, 211, 238, 0.6),
+		0 22px 50px -34px rgba(0, 0, 0, 0.85);
+}
+.cn-seek-hint {
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--cn-faint);
+}
+
+/* ── Héroe de descargas: alto de cartel, no de póster ─────────────────────── */
+.cn-hero {
+	min-height: 300px;
+	padding: 96px var(--cn-pad) 30px;
+}
+.cn-hero h1 {
+	font-size: clamp(26px, 3vw, 40px) !important;
+}
+.cn-hero h1 em {
+	font-size: 0.5em;
+	margin-top: 8px;
+}
+
+/* ── Pestañas de ajustes ──────────────────────────────────────────────────── */
+.cn-switch {
+	gap: 6px;
+}
+.cn-switch button {
+	border-radius: 999px;
+	padding: 8px 16px;
+	font-size: 13px;
+	font-weight: 650;
+	letter-spacing: -0.005em;
+	background: rgba(255, 255, 255, 0.05);
+	color: var(--cn-mute);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.cn-switch button:hover {
+	color: var(--cn-white);
+	background: rgba(255, 255, 255, 0.09);
+}
+.cn-switch button[aria-selected="true"] {
+	background: rgba(6, 182, 212, 0.18);
+	color: #67e8f9;
+	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5);
+}
+
+/* ── Badges: tipo neutro, "in corso" cian ─────────────────────────────────── */
+.cn-st.is-type {
+	background: rgba(255, 255, 255, 0.13);
+	color: var(--cn-white);
+	font-weight: 700;
+}
+.cn-st.is-run {
+	background: rgba(6, 182, 212, 0.22);
+	color: #67e8f9;
+}
+.cn-stab.is-active {
+	background: rgba(6, 182, 212, 0.18);
+	color: #67e8f9;
+	box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5);
+}
+.cn-stab.is-active .cn-stab-s {
+	color: rgba(103, 232, 249, 0.8);
+}
+
+/* ── Selector de episodios / pistas ───────────────────────────────────────── */
+/* El anillo de upstream es cuadrado (inset 3px) dentro de una caja redondeada
+   con overflow:hidden: por eso se veía cortado en las esquinas. */
+.cn-ep-art::before {
+	border-radius: inherit;
+}
+.cn-ep input:checked + .cn-ep-art {
+	box-shadow:
+		0 0 0 1px rgba(103, 232, 249, 0.7),
+		0 12px 30px -14px rgba(6, 182, 212, 0.85);
+	transform: scale(1.015);
+	transition:
+		transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1),
+		box-shadow 0.18s ease;
+}
+.cn-ep input:checked + .cn-ep-art::before {
+	box-shadow: inset 0 0 0 1px rgba(103, 232, 249, 0.5);
+}
+.cn-ep:hover input:checked + .cn-ep-art {
+	transform: translateY(-3px) scale(1.015);
+}
+
+/* La casilla vacía solo aparece al marcar (o con foco de teclado). */
+.cn-ep-tick {
+	opacity: 0;
+	transform: scale(0.88);
+	transition:
+		opacity 0.14s ease,
+		transform 0.14s ease,
+		background 0.13s ease,
+		box-shadow 0.13s ease;
+}
+.cn-ep input:checked + .cn-ep-art .cn-ep-tick,
+.cn-ep input:focus-visible + .cn-ep-art .cn-ep-tick {
+	opacity: 1;
+	transform: none;
+}
+.cn-ep input:checked + .cn-ep-art .cn-ep-tick {
+	background: var(--cn-hot);
+	box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.16);
+}
+
+/* Casillas nativas (seleccionar temporada entera, formularios). */
+.cn-stab-pick input[type="checkbox"],
+.cn-check input[type="checkbox"] {
+	-webkit-appearance: none;
+	appearance: none;
+	margin: 0;
+	width: 16px;
+	height: 16px;
+	border-radius: 5px;
+	background: rgba(255, 255, 255, 0.03);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+	cursor: pointer;
+	transition:
+		background 0.13s ease,
+		box-shadow 0.13s ease;
+}
+.cn-stab-pick input[type="checkbox"]:hover,
+.cn-check input[type="checkbox"]:hover {
+	background: rgba(255, 255, 255, 0.08);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+.cn-stab-pick input[type="checkbox"]:checked,
+.cn-check input[type="checkbox"]:checked {
+	background: var(--cn-hot)
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E")
+		center / 13px no-repeat;
+	box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.16);
+}
+
+/* Chip de duración: cristal neutro (era rojo fijo). */
+.cn-ep-dur {
+	background: rgba(0, 0, 0, 0.55);
+	font-weight: 700;
+}
+
+/* ── Mensajes ─────────────────────────────────────────────────────────────── */
+.cn-msg {
+	border-radius: var(--cn-radius-sm);
+	padding: 11px 16px;
+	font-size: 13px;
+	font-weight: 550;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.cn-msg.is-bad {
+	background: rgba(255, 45, 85, 0.1);
+	border-color: rgba(255, 107, 129, 0.28);
+	color: #ff8a99;
+}
+
+/* ── Estados de error: rojos, aunque el acento sea cian ───────────────────── */
+.cn-audio-result.is-error {
+	color: #ff8a99;
+}
+.cn-st.is-dead {
+	background: rgba(255, 45, 85, 0.1);
+	color: #ff8a99;
+	box-shadow: inset 0 0 0 1px rgba(255, 107, 129, 0.4);
+}
+
+/* ── Scrollbar fina cian ──────────────────────────────────────────────────── */
+.cn ::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+.cn ::-webkit-scrollbar-track {
+	background: transparent;
+}
+.cn ::-webkit-scrollbar-thumb {
+	background: rgba(8, 145, 178, 0.35);
+	border-radius: 10px;
+}
+.cn ::-webkit-scrollbar-thumb:hover {
+	background: rgba(8, 145, 178, 0.65);
+}

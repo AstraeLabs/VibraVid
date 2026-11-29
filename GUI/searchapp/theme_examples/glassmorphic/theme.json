@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "id": "glassmorphic",
+  "name": "Glassmorphic",
+  "version": "1.1.0",
+  "author": "imBxi",
+  "description": "Tema cristallo per VibraVid: sfondo con orbes, accento ciano, pannelli traslucidi. Solo CSS.",
+  "css": "theme.css",
+  "preview": "preview.jpg"
+}

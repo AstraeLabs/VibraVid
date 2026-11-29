@@ -107,3 +107,9 @@ def require_service_upload(view):
         return view(request, *args, **kwargs)
 
     return wrapper
+
+
+def theme_upload_allowed() -> bool:
+    """Upload/eliminazione temi: interruttore separato da quello dei provider,
+    perché un tema è CSS e non esegue codice sul server."""
+    return _env("VIBRAVID_ALLOW_THEME_UPLOAD").lower() in {"1", "true", "yes", "on"}

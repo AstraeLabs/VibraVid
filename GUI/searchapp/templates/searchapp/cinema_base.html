@@ -1,4 +1,5 @@
 {% load static %}
+	{% load theme_tags %}
 <!doctype html>
 {% comment %}
 	Guscio della UI. Layout tutto in cinema.css, palette fissa (niente
@@ -15,6 +16,7 @@
 		<link rel="apple-touch-icon" href="{% static 'searchapp/img/favicon.png' %}" />
 
 		<link rel="stylesheet" href="{% static 'searchapp/cinema.css' %}" />
+		{% theme_stylesheet %}
 		<style>
 			/* App-update banner: kept inline (not in cinema.css) so it needs no cache-busting of its own -- this file is always served fresh. */
 			.cn-upd-banner {

@@ -36,6 +36,7 @@
 		<button type="button" data-tab="login"  aria-selected="false">login.toml</button>
 		<button type="button" data-tab="arr"    aria-selected="false">ARR</button>
 		<button type="button" data-tab="plug"   aria-selected="false">Extensions</button>
+		<button type="button" data-tab="themes" aria-selected="false">Temi</button>
 	</div>
 
 	{# ── QUADRO ─────────────────────────────────────────────────────────── #}
@@ -328,6 +329,11 @@
 	non interpolati in una stringa JS: `config.toml` è testo scritto dall'utente,
 	e dentro un template literal una sequenza `${...}` verrebbe eseguita.
 {% endcomment %}
+	{% load theme_tags %}
+	<section class="cn-panel" data-panel="themes" hidden>
+		{% theme_panel %}
+	</section>
+
 {{ config_content|json_script:"cn-src-config" }}
 {{ config_arr|json_script:"cn-src-arr" }}
 {{ login_content|json_script:"cn-src-login" }}

@@ -96,4 +96,14 @@ urlpatterns = [
     path("api/remote/session/<str:session_id>/keys/", api_remote.remote_keys, name="remote_keys"),
     path("api/remote/session/<str:session_id>/refresh/", api_remote.remote_refresh, name="remote_refresh"),
     path("api/remote/session/<str:session_id>/", api_remote.remote_close, name="remote_close"),
+
+    # Temi GUI
+    path("theme.css", views.theme_css, name="theme_css"),
+    path("theme-assets/<str:theme_id>/<path:path>", views.theme_asset, name="theme_asset"),
+    path("api/themes/", views.theme_list, name="theme_list"),
+    path("api/themes/activate/", views.theme_activate, name="theme_activate"),
+    path("api/themes/delete/", views.theme_delete, name="theme_delete"),
+    path("api/themes/upload/", views.theme_upload, name="theme_upload"),
+    path("api/themes/install/", views.theme_install, name="theme_install"),
+    path("api/themes/starter/", views.theme_starter, name="theme_starter"),
 ]

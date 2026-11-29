@@ -89,6 +89,9 @@ services:
       # Off by default. 1 = allow uploading provider ZIPs, importing git sources and editing
       # [HOOKS] / imp_service from the web UI. All of them run code on the server.
       VIBRAVID_ALLOW_SERVICE_UPLOAD: "${VIBRAVID_ALLOW_SERVICE_UPLOAD:-0}"
+      # Themes: GUI skins (CSS + images). Separate from the switch above because a theme runs no
+      # code on the server. Activating an installed theme works without this; uploading/deleting needs it.
+      VIBRAVID_ALLOW_THEME_UPLOAD: "${VIBRAVID_ALLOW_THEME_UPLOAD:-0}"
       # Shared secret the Telegram bot sends as X-VibraVid-Token (needed to keep /coda working once the login is on)
       VIBRAVID_BOT_SECRET: "${VIBRAVID_BOT_SECRET:-}"
 
