@@ -20,6 +20,7 @@ from VibraVid.core.utils.language import (
 from VibraVid.setup import binary_paths, get_ffmpeg_path, get_mkvmerge_path
 from VibraVid.utils import config_manager, internet_manager
 from VibraVid.utils.media.image_cache import get_cached_tmdb_image
+from VibraVid.utils.system.tool_error import format_tool_failure
 
 from .capture import capture_ffmpeg_real_time
 from .helper.audio import (
@@ -55,6 +56,7 @@ from .helper.sub import (
     SubtitleDispositionInfo,
     build_subtitle_disposition_args,
     convert_subtitle,
+    default_audio_language,
     extract_vtt_from_wvtt_mp4,
     find_default_subtitle,
     get_configured_disposition_language,
@@ -304,11 +306,11 @@ def video_track_name(video_path: str, hybrid: bool = False, quality: str = "") -
     return " ".join(part for part in (quality, "(HYBRID)" if hybrid else "") if part)
 
 
-def mkvmerge_subtitle_args(subtitle_tracks: list[dict[str, Any]]) -> list[str]:
+def mkvmerge_subtitle_args(subtitle_tracks: list[dict[str, Any]], audio_lang: str = "") -> list[str]:
     """mkvmerge args appending every subtitle track, with language, forced / hearing-impaired flags and the configured default."""
     args: list[str] = []
     infos = [SubtitleDispositionInfo.from_track(s) for s in subtitle_tracks]
-    default_idx = find_default_subtitle(infos, SUBTITLE_DISPOSITION_LANGUAGE)  # none by default
+    default_idx = find_default_subtitle(infos, SUBTITLE_DISPOSITION_LANGUAGE, audio_lang=audio_lang)  # none by default
     for idx, (subtitle, info) in enumerate(zip(subtitle_tracks, infos, strict=True)):
         sub_path = subtitle["path"]
         sub_ext = os.path.splitext(sub_path)[1].lower().lstrip(".")
@@ -349,7 +351,7 @@ def _strip_drm_boxes(src_path: str) -> str:
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if result.returncode != 0 or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
-            logger.warning(f"[strip_drm_boxes] ffmpeg strip failed (rc={result.returncode}), falling back to original. stderr: {result.stderr[-400:]}")
+            logger.warning(f"[strip_drm_boxes] {format_tool_failure('ffmpeg', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}; falling back to original")
             return src_path
     except Exception as exc:
         logger.warning(f"[strip_drm_boxes] exception during strip, falling back: {exc}")
@@ -1004,7 +1006,7 @@ def _join_media_ffmpeg(
         ffmpeg_cmd.extend([f"-disposition:a:{i}", "default" if i == 0 else "0"])
 
     subtitle_codec_args: list[str] = []
-    default_sub_idx = find_default_subtitle([SubtitleDispositionInfo.from_track(s) for s in subtitle_tracks], SUBTITLE_DISPOSITION_LANGUAGE)
+    default_sub_idx = find_default_subtitle([SubtitleDispositionInfo.from_track(s) for s in subtitle_tracks], SUBTITLE_DISPOSITION_LANGUAGE, audio_lang=default_audio_language(audio_tracks))
     for idx, subtitle in enumerate(subtitle_tracks):
         sub_path = subtitle["path"]
         sub_ext = os.path.splitext(sub_path)[1].lower().lstrip(".")
@@ -1066,6 +1068,7 @@ def _join_media_ffmpeg(
         build_subtitle_disposition_args(
             [SubtitleDispositionInfo.from_track(subtitle) for subtitle in subtitle_tracks],
             SUBTITLE_DISPOSITION_LANGUAGE,
+            audio_lang=default_audio_language(audio_tracks),
         )
     )
 
@@ -1092,6 +1095,7 @@ def _join_media_ffmpeg(
     _exit_code = result_json.get("exit_code")
     if _exit_code:
         _tail = "\n".join(result_json.get("last_lines") or [])
+        result_json["error_line"] = format_tool_failure("ffmpeg", _exit_code, stderr=result_json.get("last_lines"))
         logger.error(f"Join Media ffmpeg exited with code {_exit_code} -> {out_path} in {time.monotonic() - _join_t0:.1f}s\n{_tail}")
     else:
         logger.info(f"Join Media finished -> {out_path} in {time.monotonic() - _join_t0:.1f}s")
@@ -1134,7 +1138,7 @@ def _join_media_mkvmerge(
         clean_audio_path = _strip_drm_boxes(audio_track["path"])
         cmd += _mkvmerge_add_track("audio", clean_audio_path, lang_code, track_title_and_iso_lang(audio_track)[0], default=(i == 0))
 
-    cmd += mkvmerge_subtitle_args(subtitle_tracks)
+    cmd += mkvmerge_subtitle_args(subtitle_tracks, default_audio_language(audio_tracks))
     cmd += mkvmerge_attach_args(collect_font_attachments([s["path"] for s in subtitle_tracks], out_path))
 
     logger.info(f"Running Join Media (mkvmerge) command: {' '.join(cmd)}")
@@ -1143,6 +1147,9 @@ def _join_media_mkvmerge(
     print("")
     result_json = capture_ffmpeg_real_time(cmd, "[yellow]MKVMERGE [cyan]Join media", total_duration, output_path=out_path)
     logger.info(f"Join Media (mkvmerge) finished -> {out_path} in {time.monotonic() - _join_t0:.1f}s")
+    _exit_code = (result_json or {}).get("exit_code")
+    if _exit_code and _exit_code != 1:
+        result_json["error_line"] = format_tool_failure("mkvmerge", _exit_code, stderr=result_json.get("last_lines"))
 
     if chapter_file:
         try:

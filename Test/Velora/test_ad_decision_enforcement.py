@@ -12,6 +12,33 @@ from VibraVid.core.manifest.stream import Segment, Stream
 from VibraVid.core.velora.base import BaseMediaDownloader
 from VibraVid.core.velora.util._hls import parse_hls_variant_playlist
 
+_HLS_TWO_MAPS = """#EXTM3U
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="https://cdn.example/init-main.mp4"
+#EXTINF:6.0,
+seg-0.ts
+#EXTINF:6.0,
+seg-1.ts
+#EXT-X-MAP:URI="https://cdn.example/init-ads.mp4"
+#EXTINF:6.0,
+ad-0.ts
+#EXT-X-ENDLIST
+"""
+_HLS_RANGED = """#EXTM3U
+#EXT-X-TARGETDURATION:6
+#EXTINF:6.0,
+https://cdn.example/content/a-00000.ts
+#EXTINF:6.0,
+https://cdn.example/content/a-00001.ts
+#EXT-X-DISCONTINUITY
+#EXTINF:6.0,
+https://cdn.example/ads/ad_bumper-00000.ts
+#EXT-X-DISCONTINUITY
+#EXTINF:6.0,
+https://cdn.example/content/a-00002.ts
+#EXT-X-ENDLIST
+"""
+
 
 def _seg(period_idx: int, n: int = 1) -> list[Segment]:
     return [Segment(url=f"https://cdn.example/p{period_idx}-s{i}.m4s", number=i, period_idx=period_idx) for i in range(n)]
@@ -88,20 +115,6 @@ def test_dash_overlapping_same_lang_tracks_are_not_merged():
     assert len([s for s in kept if s.type == "audio"]) == 2
 
 
-_HLS_TWO_MAPS = """#EXTM3U
-#EXT-X-TARGETDURATION:6
-#EXT-X-MAP:URI="https://cdn.example/init-main.mp4"
-#EXTINF:6.0,
-seg-0.ts
-#EXTINF:6.0,
-seg-1.ts
-#EXT-X-MAP:URI="https://cdn.example/init-ads.mp4"
-#EXTINF:6.0,
-ad-0.ts
-#EXT-X-ENDLIST
-"""
-
-
 def test_hls_block_filter_applies_service_decision():
     segs, init = parse_hls_variant_playlist(
         _HLS_TWO_MAPS, "https://cdn.example/",
@@ -114,22 +127,6 @@ def test_hls_block_filter_applies_service_decision():
 def test_hls_without_filter_keeps_dominant_block():
     segs, _ = parse_hls_variant_playlist(_HLS_TWO_MAPS, "https://cdn.example/")
     assert len(segs) == 2  # legacy behavior unchanged
-
-
-_HLS_RANGED = """#EXTM3U
-#EXT-X-TARGETDURATION:6
-#EXTINF:6.0,
-https://cdn.example/content/a-00000.ts
-#EXTINF:6.0,
-https://cdn.example/content/a-00001.ts
-#EXT-X-DISCONTINUITY
-#EXTINF:6.0,
-https://cdn.example/ads/ad_bumper-00000.ts
-#EXT-X-DISCONTINUITY
-#EXTINF:6.0,
-https://cdn.example/content/a-00002.ts
-#EXT-X-ENDLIST
-"""
 
 
 def test_hls_seg_idx_marks_playlist_order():

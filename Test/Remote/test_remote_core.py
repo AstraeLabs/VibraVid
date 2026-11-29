@@ -32,6 +32,14 @@ from VibraVid.remote.server import (
 )
 
 BIG_MANIFEST = "#EXTM3U\n" + "#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://cdn.test/seg.m3u8\n" * 400
+SETTINGS = ServeSettings(
+    sites=frozenset({"appletv", "disney", "hbomax"}),
+    users={
+        "key-alice": RemoteUser("alice", frozenset({"appletv", "primevideo"}), True),
+        "key-bob": RemoteUser("bob"),
+    },
+)
+SONG = dict(title="Song", artist="Artist", album="Album", year="2020", track_number=3, genre="Pop", cover_url="https://c/x.jpg", album_artist="Artist", lyrics=None)
 
 
 # ── wire models ───────────────────────────────────────────────────────────────
@@ -163,15 +171,6 @@ def test_pick_remote_server_rules(tmp_path):
 
 
 # ── auth / allowlists ─────────────────────────────────────────────────────────
-
-SETTINGS = ServeSettings(
-    sites=frozenset({"appletv", "disney", "hbomax"}),
-    users={
-        "key-alice": RemoteUser("alice", frozenset({"appletv", "primevideo"}), True),
-        "key-bob": RemoteUser("bob"),
-    },
-)
-
 
 def test_authenticate_matches_exact_keys_only():
     assert authenticate(SETTINGS, "key-alice").username == "alice"
@@ -512,9 +511,6 @@ def test_parse_server_options():
 
 
 # ── songs: what the service does after the download travels to the client ────────────────────────────────────────────
-
-SONG = dict(title="Song", artist="Artist", album="Album", year="2020", track_number=3, genre="Pop", cover_url="https://c/x.jpg", album_artist="Artist", lyrics=None)
-
 
 def test_the_song_post_processing_is_captured_not_run(tmp_path):
     from VibraVid.core.muxing.helper.audio import process_song

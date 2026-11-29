@@ -48,6 +48,14 @@ _SITE_ALIASES: dict[str, str] = {
     "realtime": "aurora",
     "dmax": "aurora",
 }
+__all__ = [
+    "get_available_sites",
+    "get_api",
+    "is_site_available",
+    "normalize_site",
+    "get_load_errors",
+    "reset_site_categories_cache",
+]
 
 
 def _disabled_sites() -> set:
@@ -228,13 +236,3 @@ def is_site_available(site: str) -> bool:
         True if site is available
     """
     return normalize_site(site) in _API_REGISTRY
-
-
-__all__ = [
-    "get_available_sites",
-    "get_api",
-    "is_site_available",
-    "normalize_site",
-    "get_load_errors",
-    "reset_site_categories_cache",
-]

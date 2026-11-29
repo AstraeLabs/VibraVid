@@ -24,6 +24,7 @@ _PROVIDER_LABELS = {
     "streamingcommunity": "StreamingCommunity",
     "tubitv": "Tubi TV"
 }
+__all__ = ["provider"]
 
 
 @register.filter
@@ -39,6 +40,3 @@ def provider(alias: str) -> str:
 
     words = key.replace("_", " ").replace("-", " ").split()
     return " ".join(w[:1].upper() + w[1:] if w.islower() else w for w in words)
-
-
-__all__ = ["provider"]

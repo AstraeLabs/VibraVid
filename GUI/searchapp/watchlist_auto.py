@@ -21,6 +21,10 @@ _loop_started = False
 _loop_lock = threading.Lock()
 _interval_changed = threading.Event()
 WATCHLIST_INTERVALS = (15, 30, 60, 120, 240, 360, 720, 1440)
+_pending_downloads: set[tuple] = set()
+_pending_lock = threading.Lock()
+_scan_lock = threading.Lock()
+_completion_lock = threading.Lock()
 
 
 def _get_interval_seconds() -> int:
@@ -52,12 +56,6 @@ def _get_season_episode_count(seasons, season_number: int) -> int | None:
 
 def _should_start_loop() -> bool:
     return any(cmd in sys.argv for cmd in ("runserver", "runserver_plus"))
-
-
-_pending_downloads: set[tuple] = set()
-_pending_lock = threading.Lock()
-_scan_lock = threading.Lock()
-_completion_lock = threading.Lock()
 
 
 def _record_result(future, item_id, key, reservation, quality):

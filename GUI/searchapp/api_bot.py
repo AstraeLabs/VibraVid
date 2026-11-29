@@ -29,6 +29,10 @@ from .views import (
 
 log = logging.getLogger("searchapp.api_bot")
 BOT_TOKEN_HEADER = "X-VibraVid-Token"
+__all__ = [
+    'bot_search', 'bot_seasons', 'bot_download', 'bot_sites', 'bot_cancel',
+    'bot_status', 'bot_logs',
+]
 
 
 def _bot_secret() -> str:
@@ -356,9 +360,3 @@ def bot_logs(request: HttpRequest) -> JsonResponse:
         collected = [ln for ln in collected if any(k in ln for k in keys)]
 
     return JsonResponse({"file": used, "lines": collected[-lines:]})
-
-
-__all__ = [
-    'bot_search', 'bot_seasons', 'bot_download', 'bot_sites', 'bot_cancel',
-    'bot_status', 'bot_logs',
-]

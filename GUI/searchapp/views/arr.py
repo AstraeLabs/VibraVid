@@ -16,6 +16,7 @@ from ..models import ArrMediaRequest, ArrProcessingQueue
 from ._shared import _is_recent_webhook, _mark_native_webhook_seen
 
 logger = logging.getLogger(__name__)
+__all__ = ['arr_stack', 'seerr_webhook', 'sonarr_webhook', 'radarr_webhook', 'arr_status', 'arr_trigger_sync', 'arr_delete_request']
 
 
 @require_http_methods(["GET"])
@@ -589,6 +590,3 @@ def arr_delete_request(request: HttpRequest, queue_id: int) -> JsonResponse:
     except Exception as exc:
         logger.exception("Failed to delete ARR queue entry %s: %s", queue_id, exc)
         return JsonResponse({"status": "error", "message": "Could not delete ARR request"}, status=500)
-
-
-__all__ = ['arr_stack', 'seerr_webhook', 'sonarr_webhook', 'radarr_webhook', 'arr_status', 'arr_trigger_sync', 'arr_delete_request']

@@ -22,6 +22,10 @@ DOWNLOADERS = {"HLS_Downloader", "DASH_Downloader", "ISM_Downloader", "MP4_Downl
 LOGIN_RECEIVERS = {"config_manager.login", "login", "login_cfg", "login_data_cfg"}
 LOGIN_READS = {"get", "get_section", "has_section", "get_int", "get_bool", "get_list", "get_dict"}
 HTTP_LIBS = {"requests", "httpx", "curl_cffi", "urllib", "cloudscraper", "websocket", "websockets", "aiohttp"}
+SHAPES = {
+    # Mediaset exchanges a stored caToken + persona id for its token: the block must have that shape to reach the network.
+    "mediasetinfinity": lambda p: {"mediasetinfinity": {"rtilogin_acd": {"caToken": f"{p}-caToken", "persona": {"id": f"{p}-persona"}}}},
+}
 
 
 # ── static reading ────────────────────────────────────────────────────────────
@@ -208,12 +212,6 @@ class Recorder:
         import builtins
 
         builtins.input = ask
-
-
-SHAPES = {
-    # Mediaset exchanges a stored caToken + persona id for its token: the block must have that shape to reach the network.
-    "mediasetinfinity": lambda p: {"mediasetinfinity": {"rtilogin_acd": {"caToken": f"{p}-caToken", "persona": {"id": f"{p}-persona"}}}},
-}
 
 
 def markers(prefix: str, scan: dict, site: str) -> dict:

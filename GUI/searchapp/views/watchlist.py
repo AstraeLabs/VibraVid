@@ -14,6 +14,7 @@ from ..models import WatchlistItem
 from ._shared import _to_bool, _update_single_item
 
 logger = logging.getLogger(__name__)
+__all__ = ['set_watchlist_polling_interval', 'add_to_watchlist', 'remove_from_watchlist', 'clear_watchlist', 'update_watchlist_auto', 'update_watchlist_item', 'update_all_watchlist', 'run_watchlist_auto_now', 'watchlist_status']
 
 
 def _usable_quality(request: HttpRequest, source_alias: str, quality: str) -> str:
@@ -231,5 +232,3 @@ def watchlist_status(request: HttpRequest) -> JsonResponse:
         "scanning": watchlist_scan_running(),
         "items": list(WatchlistItem.objects.values("id", "auto_status")),
     })
-
-__all__ = ['set_watchlist_polling_interval', 'add_to_watchlist', 'remove_from_watchlist', 'clear_watchlist', 'update_watchlist_auto', 'update_watchlist_item', 'update_all_watchlist', 'run_watchlist_auto_now', 'watchlist_status']

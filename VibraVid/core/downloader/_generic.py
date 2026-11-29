@@ -23,6 +23,7 @@ from VibraVid.core.muxing.helper.sub.convert import convert_subtitle
 from VibraVid.core.muxing.helper.sub.disposition import (
     SubtitleDispositionInfo,
     build_subtitle_disposition_args,
+    default_audio_language,
     get_configured_disposition_language,
 )
 from VibraVid.core.muxing.helper.video.ts import audio_editlist_args, is_mpegts_file
@@ -707,7 +708,7 @@ class Generic_Downloader(BaseDownloader):
             cmd += [f"-metadata:s:s:{i}", f"language={iso_lang}"]
             cmd += [f"-metadata:s:s:{i}", f"handler_name={title}"]
 
-        cmd += build_subtitle_disposition_args(subtitle_infos, get_configured_disposition_language())
+        cmd += build_subtitle_disposition_args(subtitle_infos, get_configured_disposition_language(), audio_lang=default_audio_language(audio_tracks))
 
         cmd += ["-c", "copy"]
         if subtitle_paths:
@@ -1951,6 +1952,7 @@ class Generic_Downloader(BaseDownloader):
         ]
 
         # ── 4) Concurrent download (clean Ctrl+C)
+        self._warn_low_disk([s for md, _ in self._active for s in md.streams])
         if self.download_id:
             download_tracker.update_status(self.download_id, "Downloading ...")
 
@@ -2001,7 +2003,7 @@ class Generic_Downloader(BaseDownloader):
         if self._force_quit.is_set():
             return self._fail("cancelled")
         if not final_file:
-            return self._fail(self.error or "Merge failed")
+            return self._fail(self._with_free_space(self.error or "Merge failed"))
 
         self._finalize(final_file=final_file)
         return DownloadResult(self.output_path, False, self.error or None)

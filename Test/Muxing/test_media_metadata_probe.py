@@ -10,6 +10,12 @@ import pytest
 from VibraVid.core.downloader._media_tokens import FILE_PROBE_KEYS, media_token_values, resolve_media_tokens, strip_media_tokens
 from VibraVid.core.muxing.helper.video import metadata as md
 
+VIDEO = {"codec_type": "video", "codec_name": "hevc", "width": 3840, "height": 2160, "avg_frame_rate": "24000/1001", "pix_fmt": "yuv420p10le",
+         "color_transfer": "smpte2084", "profile": "Main 10", "level": 153, "display_aspect_ratio": "16:9", "field_order": "progressive",
+         "duration": "10.0"}
+AUDIO = {"codec_type": "audio", "codec_name": "eac3", "channels": 6, "channel_layout": "5.1(side)", "sample_rate": "48000", "tags": {"language": "ita"}}
+META = {"quality": "1080p", "video_codec": "H.265", "fps": 23.976, "video_bitrate": 1_211_865, "hdr": "HDR10", "bit_depth": 10, "audio_channels": "5.1"}
+
 
 @pytest.mark.parametrize("value, expected", [("24000/1001", 23.976), ("25/1", 25.0), ("0/0", 0.0), ("", 0.0), (None, 0.0), ("abc", 0.0)])
 def test_parse_rate(value, expected):
@@ -78,12 +84,6 @@ def _run(monkeypatch, tmp_path, ffprobe_json, packets="", mkvmerge_json=None, na
     monkeypatch.setattr(md, "get_mkvmerge_path", lambda: "mkvmerge")
     monkeypatch.setattr(md.subprocess, "run", fake_run)
     return md.get_media_metadata.__wrapped__(str(media), **kwargs), calls
-
-
-VIDEO = {"codec_type": "video", "codec_name": "hevc", "width": 3840, "height": 2160, "avg_frame_rate": "24000/1001", "pix_fmt": "yuv420p10le",
-         "color_transfer": "smpte2084", "profile": "Main 10", "level": 153, "display_aspect_ratio": "16:9", "field_order": "progressive",
-         "duration": "10.0"}
-AUDIO = {"codec_type": "audio", "codec_name": "eac3", "channels": 6, "channel_layout": "5.1(side)", "sample_rate": "48000", "tags": {"language": "ita"}}
 
 
 def test_every_new_field_is_filled(monkeypatch, tmp_path):
@@ -175,9 +175,6 @@ def test_a_file_without_video_keeps_the_empty_defaults(monkeypatch, tmp_path):
 
 
 # ── name tokens ──────────────────────────────────────────────────────────────
-
-META = {"quality": "1080p", "video_codec": "H.265", "fps": 23.976, "video_bitrate": 1_211_865, "hdr": "HDR10", "bit_depth": 10, "audio_channels": "5.1"}
-
 
 def test_token_values():
     values = media_token_values(META)

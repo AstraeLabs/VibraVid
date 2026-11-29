@@ -10,6 +10,8 @@ from VibraVid.core.muxing import retag
 from VibraVid.core.muxing.retag import build_container_tags, retag_file
 from VibraVid.setup import get_ffmpeg_path, get_ffprobe_path
 
+TAGS = {"title": "[VibraVid] Film ò & <x>", "comment": "[VibraVid] Ep", "encoder": "VibraVid", "show": "My Show", "season_number": "2", "episode_sort": "7"}
+
 
 @pytest.fixture
 def ctx(monkeypatch):
@@ -146,9 +148,6 @@ def _make(tmp_path, name):
         path,
     )
     return path
-
-
-TAGS = {"title": "[VibraVid] Film ò & <x>", "comment": "[VibraVid] Ep", "encoder": "VibraVid", "show": "My Show", "season_number": "2", "episode_sort": "7"}
 
 
 def test_retag_mkv_in_place(tmp_path, have_ffmpeg):

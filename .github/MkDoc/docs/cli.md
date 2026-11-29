@@ -46,6 +46,8 @@ python manual.py ... --extension mp4           # container (overrides PROCESS.ex
 
 Full filter syntax: [Stream selection filters](configuration.md#stream-selection-filters).
 
+Every download option (`-sv/-sa/-ss`, `--extension`, `--use_proxy`, `--proxy-scope`, `--close-console`, `--max-speed`, `--sidecars`, `--metadata-provider`, `--cdm`, ...) applies **to this run only**: `config.toml` is never written. All of them are checked before the search starts, and every problem is printed at once (for example `-sv "r=1080p"`: the native `r=` takes the height in pixels, `r=1080`). The GUI and the TUI apply the same options through the same check.
+
 ## Console, proxy, progress
 
 ```bash

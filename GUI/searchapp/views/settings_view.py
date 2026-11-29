@@ -23,6 +23,7 @@ from ..security import require_service_upload, service_upload_allowed
 MAX_SERVICE_ZIP_BYTES = 50 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
+__all__ = ['upload_service_zip', 'remove_service_view', 'save_settings']
 
 
 def _reload_service_registries(names: list[str]) -> list[str]:
@@ -411,6 +412,3 @@ def save_settings(request: HttpRequest) -> JsonResponse:
             "success": False,
             "error": "Errore nel salvataggio: dettaglio nel log."
         }, status=500)
-
-
-__all__ = ['upload_service_zip', 'remove_service_view', 'save_settings']

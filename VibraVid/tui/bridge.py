@@ -14,6 +14,8 @@ from typing import NamedTuple
 from VibraVid.services._base import load_search_functions
 
 logger = logging.getLogger(__name__)
+LOGIN_REQUIRED = ("amazon_music", "crunchyroll", "timvision")
+SCOPE_USE_FOR = {"anime": {"anime"}, "film": {"film_serie"}, "serie": {"film_serie", "serie", "anime"}, "music": {"song"}}
 
 
 class SiteInfo(NamedTuple):
@@ -168,10 +170,6 @@ def available_adapters() -> list[str]:
     return api.get_available_sites()
 
 
-# Sites that return nothing (or fail) without an account, so the global search leaves them out until one is set up.
-LOGIN_REQUIRED = ("amazon_music", "crunchyroll", "timvision")
-
-
 def has_login(site: str) -> bool:
     """Whether *site* needs no account, or has a credential in login.toml or a cached session."""
     if site not in LOGIN_REQUIRED:
@@ -186,10 +184,6 @@ def has_login(site: str) -> bool:
         isinstance(cached, dict) and (cached.get("access_token") or cached.get("refresh_token"))
         for cached in (disk_cache.load(site, "token"), disk_cache.load(site, "token_tv"))
     )
-
-
-# Home category -> the `_useFor` groups of the sites worth searching for it ("global" = all of them)
-SCOPE_USE_FOR = {"anime": {"anime"}, "film": {"film_serie"}, "serie": {"film_serie", "serie", "anime"}, "music": {"song"}}
 
 
 def global_search_sites(scope: str = "global") -> tuple[list[str], list[str]]:
@@ -258,26 +252,27 @@ def get_seasons(site: str, item) -> list | None:
 
 
 def start_download(site: str, item, season: str | None = None, episodes: str | None = None) -> bool:
-    """Start a download via the GUI adapter layer."""
+    """Start a download via the GUI adapter layer, with the same RunPlan options the GUI applies (this thread only)."""
+    from VibraVid.core.run_plan import RunPlan
     from VibraVid.core.ui.manual_tracks import manual_track_broker
     from VibraVid.core.ui.tracker import context_tracker
     from VibraVid.utils import config_manager
 
     manual = not config_manager.config.get_bool("DOWNLOAD", "auto_select")
     download_id = f"{site}_{uuid.uuid4().hex}" if manual else None
-    if manual:
-        context_tracker.manual_tracks = True
-        context_tracker.defer_manual_tracks = False
-        context_tracker.video_quality = None
-        context_tracker.download_id = download_id
-    try:
-        with capture_stdio() as (out_buf, err_buf):
-            started = _get_api(site).start_download(item, season=season, episodes=episodes)
-        if not started:
-            raise RuntimeError(_printed_reason(out_buf, err_buf) or "the download did not start")
-        return True
-    finally:
+    run_plan = RunPlan.from_mapping({"manual_tracks": True} if manual else {}).check()
+    with run_plan.apply():
         if manual:
-            context_tracker.manual_tracks = False
-            context_tracker.download_id = None
-            manual_track_broker.forget(download_id)
+            context_tracker.defer_manual_tracks = False
+            context_tracker.video_quality = None
+            context_tracker.download_id = download_id
+        try:
+            with capture_stdio() as (out_buf, err_buf):
+                started = _get_api(site).start_download(item, season=season, episodes=episodes)
+            if not started:
+                raise RuntimeError(_printed_reason(out_buf, err_buf) or "the download did not start")
+            return True
+        finally:
+            if manual:
+                context_tracker.download_id = None
+                manual_track_broker.forget(download_id)

@@ -8,6 +8,7 @@ from pathlib import Path
 from VibraVid.core.decryptor._models import detect_encryption_info
 from VibraVid.core.utils.codec import get_codec_extension
 from VibraVid.setup import get_ffmpeg_path, get_ffprobe_path
+from VibraVid.utils.system.tool_error import format_tool_failure
 
 logger = logging.getLogger(__name__)
 _UNSUPPORTED_FFMPEG_AUDIO_TAGS = {
@@ -135,7 +136,7 @@ def fix_container_mismatch(path: str) -> str:
             os.remove(path)
             logger.info(f"[audio] container mismatch fixed: .{current_ext} -> .{correct_ext} ({codec})")
             return fixed_path
-        logger.error(f"[audio] container fix failed (rc={result.returncode}): {(result.stderr or '')[-300:]}")
+        logger.error(f"[audio] container fix: {format_tool_failure('ffmpeg', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}")
     except Exception:
         logger.exception(f"[audio] container fix crashed for {os.path.basename(path)}")
 

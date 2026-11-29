@@ -25,6 +25,17 @@ from searchapp.api.base import Entries
 from searchapp.arr.downloader_service import ArrDownloaderService
 from VibraVid.utils.media import anime_id_map
 
+_AOT_PART1 = Entries(
+    name="Attack on Titan 3",
+    type="TV",
+    raw_data={"mal_id": 35760, "anilist_id": 99147, "episodes_count": 12},
+)
+_AOT_PART2 = Entries(
+    name="Attack on Titan 3 Part 2",
+    type="TV",
+    raw_data={"mal_id": 38524, "anilist_id": 104578, "episodes_count": 10},
+)
+
 
 @pytest.fixture
 def animeunity_api(monkeypatch):
@@ -217,18 +228,6 @@ def test_animeworld_fetch_external_ids_missing_links_returns_none(animeworld_api
 
 
 # ── Split-cour disambiguation ("Part 1" vs "Part 2") ────────────────────────
-
-_AOT_PART1 = Entries(
-    name="Attack on Titan 3",
-    type="TV",
-    raw_data={"mal_id": 35760, "anilist_id": 99147, "episodes_count": 12},
-)
-_AOT_PART2 = Entries(
-    name="Attack on Titan 3 Part 2",
-    type="TV",
-    raw_data={"mal_id": 38524, "anilist_id": 104578, "episodes_count": 10},
-)
-
 
 @pytest.fixture
 def arr_service():

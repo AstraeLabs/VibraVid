@@ -5,6 +5,7 @@ import os
 import subprocess
 
 from VibraVid.setup import get_ffmpeg_path
+from VibraVid.utils.system.tool_error import format_tool_failure
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ def extract_embedded_cc(video_path: str, output_srt_path: str, instream_id: str 
     work_path = os.path.join(video_dir, work_name)
 
     if result.returncode != 0:
-        logger.warning(f"extract_embedded_cc: ffmpeg failed (rc={result.returncode}): {result.stderr.strip()[:300]}")
+        logger.warning(f"extract_embedded_cc: {format_tool_failure('ffmpeg', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}")
         if os.path.exists(work_path):
             try:
                 os.remove(work_path)

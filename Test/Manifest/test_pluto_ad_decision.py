@@ -119,6 +119,62 @@ seg-0.ts
 seg-1.ts
 #EXT-X-ENDLIST
 """
+_HLS_RANGES = """#EXTM3U
+#EXT-X-TARGETDURATION:6
+#EXTINF:5.0,
+https://siloh-ns1.plutotv.net/497_Sony_Pictures/clip/EP123_Title/hls/0-100/hls_2400-00000.ts
+#EXT-X-DISCONTINUITY
+#EXTINF:5.0,
+https://siloh-ns1.plutotv.net/618_Pluto_TV_OandO/clip/BUM456_plutotv_ad_bumper_it_05sec/hls/0-end/hls_2400-00000.ts
+#EXT-X-DISCONTINUITY
+#EXTINF:5.0,
+https://siloh-ns1.plutotv.net/497_Sony_Pictures/clip/EP123_Title/hls/100-200/hls_2400-00001.ts
+#EXT-X-ENDLIST
+"""
+# JIT-wrapped renditions percent-encode the asset path: the decision must
+# decode before grouping or the dominant-group rule misfires (audio case).
+_HLS_JIT = """#EXTM3U
+#EXT-X-TARGETDURATION:6
+#EXTINF:5.0,
+https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F497_Sony_Pictures%2Fclip%2FEP123_Title%2Fhls%2F0-100)/sign/aaa
+#EXTINF:5.0,
+https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F497_Sony_Pictures%2Fclip%2FEP123_Title%2Fhls%2F0-100)/sign/bbb
+#EXT-X-DISCONTINUITY
+#EXTINF:5.0,
+https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F618_Pluto_TV_OandO%2Fclip%2FBUM456_plutotv_ad_bumper_it_05sec%2Fhls%2F0-end)/sign/ccc
+#EXT-X-DISCONTINUITY
+#EXTINF:5.0,
+https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F497_Sony_Pictures%2Fclip%2FEP123_Title%2Fhls%2F100-200)/sign/ddd
+#EXT-X-ENDLIST
+"""
+_ISM_AD = """<?xml version="1.0" encoding="utf-8"?>
+<SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="1509000000" TimeScale="10000000">
+  <StreamIndex Type="video" Url="QualityLevels({bitrate})/Fragments(video={start time})" Name="video">
+    <QualityLevel Index="0" Bitrate="1900000" FourCC="H264" MaxWidth="960" MaxHeight="540" />
+    <c t="0" d="50000000" r="131" />
+    <c d="50000000" r="160" />
+    <c d="50000000" r="8" />
+  </StreamIndex>
+  <StreamIndex Type="audio" Url="QualityLevels({bitrate})/Fragments(audio={start time})" Name="audio" Language="it">
+    <QualityLevel Index="0" Bitrate="103000" FourCC="AACL" SamplingRate="48000" Channels="2" />
+    <c t="0" d="50000000" r="131" />
+    <c d="50000000" r="160" />
+    <c d="50000000" r="8" />
+  </StreamIndex>
+  <StreamIndex Type="audio" Url="QualityLevels({bitrate})/Fragments(ad-preroll={start time})" Name="ad-preroll" Language="en">
+    <QualityLevel Index="0" Bitrate="103000" FourCC="AACL" SamplingRate="48000" Channels="2" />
+    <c t="0" d="50000000" r="1" />
+  </StreamIndex>
+</SmoothStreamingMedia>
+"""
+_ISM_CLEAN = """<?xml version="1.0" encoding="utf-8"?>
+<SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="1509000000" TimeScale="10000000">
+  <StreamIndex Type="video" Url="QualityLevels({bitrate})/Fragments(video={start time})" Name="video">
+    <QualityLevel Index="0" Bitrate="1900000" FourCC="H264" MaxWidth="960" MaxHeight="540" />
+    <c t="0" d="50000000" r="301" />
+  </StreamIndex>
+</SmoothStreamingMedia>
+"""
 
 
 def test_dash_drops_video_only_mid_period():
@@ -158,20 +214,6 @@ def test_unknown_kind_is_noop():
     assert pluto_ad_decision("ism-unknown-kind", "whatever", None) == {}
 
 
-_HLS_RANGES = """#EXTM3U
-#EXT-X-TARGETDURATION:6
-#EXTINF:5.0,
-https://siloh-ns1.plutotv.net/497_Sony_Pictures/clip/EP123_Title/hls/0-100/hls_2400-00000.ts
-#EXT-X-DISCONTINUITY
-#EXTINF:5.0,
-https://siloh-ns1.plutotv.net/618_Pluto_TV_OandO/clip/BUM456_plutotv_ad_bumper_it_05sec/hls/0-end/hls_2400-00000.ts
-#EXT-X-DISCONTINUITY
-#EXTINF:5.0,
-https://siloh-ns1.plutotv.net/497_Sony_Pictures/clip/EP123_Title/hls/100-200/hls_2400-00001.ts
-#EXT-X-ENDLIST
-"""
-
-
 def test_hls_discontinuity_ad_range_dropped_by_seg_idx():
     decision = pluto_ad_decision("hls", _HLS_RANGES, None)
     assert decision.get("drop_seg_idx") == [1]
@@ -182,58 +224,9 @@ def test_hls_single_range_without_markers_is_noop():
     assert pluto_ad_decision("hls", _HLS_CLEAN, None) == {}
 
 
-# JIT-wrapped renditions percent-encode the asset path: the decision must
-# decode before grouping or the dominant-group rule misfires (audio case).
-_HLS_JIT = """#EXTM3U
-#EXT-X-TARGETDURATION:6
-#EXTINF:5.0,
-https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F497_Sony_Pictures%2Fclip%2FEP123_Title%2Fhls%2F0-100)/sign/aaa
-#EXTINF:5.0,
-https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F497_Sony_Pictures%2Fclip%2FEP123_Title%2Fhls%2F0-100)/sign/bbb
-#EXT-X-DISCONTINUITY
-#EXTINF:5.0,
-https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F618_Pluto_TV_OandO%2Fclip%2FBUM456_plutotv_ad_bumper_it_05sec%2Fhls%2F0-end)/sign/ccc
-#EXT-X-DISCONTINUITY
-#EXTINF:5.0,
-https://siloh-ns1.plutotv.net/v1/jit/c(ts)/p(%2F497_Sony_Pictures%2Fclip%2FEP123_Title%2Fhls%2F100-200)/sign/ddd
-#EXT-X-ENDLIST
-"""
-
-
 def test_hls_jit_encoded_urls_group_and_drop_correctly():
     decision = pluto_ad_decision("hls", _HLS_JIT, None)
     assert decision.get("drop_seg_idx") == [2]
-
-
-_ISM_AD = """<?xml version="1.0" encoding="utf-8"?>
-<SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="1509000000" TimeScale="10000000">
-  <StreamIndex Type="video" Url="QualityLevels({bitrate})/Fragments(video={start time})" Name="video">
-    <QualityLevel Index="0" Bitrate="1900000" FourCC="H264" MaxWidth="960" MaxHeight="540" />
-    <c t="0" d="50000000" r="131" />
-    <c d="50000000" r="160" />
-    <c d="50000000" r="8" />
-  </StreamIndex>
-  <StreamIndex Type="audio" Url="QualityLevels({bitrate})/Fragments(audio={start time})" Name="audio" Language="it">
-    <QualityLevel Index="0" Bitrate="103000" FourCC="AACL" SamplingRate="48000" Channels="2" />
-    <c t="0" d="50000000" r="131" />
-    <c d="50000000" r="160" />
-    <c d="50000000" r="8" />
-  </StreamIndex>
-  <StreamIndex Type="audio" Url="QualityLevels({bitrate})/Fragments(ad-preroll={start time})" Name="ad-preroll" Language="en">
-    <QualityLevel Index="0" Bitrate="103000" FourCC="AACL" SamplingRate="48000" Channels="2" />
-    <c t="0" d="50000000" r="1" />
-  </StreamIndex>
-</SmoothStreamingMedia>
-"""
-
-_ISM_CLEAN = """<?xml version="1.0" encoding="utf-8"?>
-<SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="1509000000" TimeScale="10000000">
-  <StreamIndex Type="video" Url="QualityLevels({bitrate})/Fragments(video={start time})" Name="video">
-    <QualityLevel Index="0" Bitrate="1900000" FourCC="H264" MaxWidth="960" MaxHeight="540" />
-    <c t="0" d="50000000" r="301" />
-  </StreamIndex>
-</SmoothStreamingMedia>
-"""
 
 
 def test_ism_ad_streamindex_detected():

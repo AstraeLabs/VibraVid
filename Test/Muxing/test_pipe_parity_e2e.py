@@ -33,6 +33,7 @@ DIRTY_CHAPTERS = [
     {"name": "Part 2 again", "seconds": 10},
     {"name": "Past the end", "seconds": 999},
 ]
+AUDIO_REF = [("ref", "it-it")]
 
 
 def _ffmpeg(*args):
@@ -111,9 +112,6 @@ def _pipe(media, monkeypatch, tmp_path, audios, chapters=None) -> tuple[dict, li
     assert run.returncode == 0, run.stderr.decode(errors="replace")[-600:]
     host._cleanup_streaming_mux_chapter_file()
     return _summary(plan.output_path), plan.cmd
-
-
-AUDIO_REF = [("ref", "it-it")]
 
 
 def _sidecar(folder) -> list[str]:

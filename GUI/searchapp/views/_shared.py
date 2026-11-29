@@ -1,6 +1,7 @@
 # 06.06.25
 
 import concurrent.futures
+import contextlib
 import inspect
 import json
 import logging
@@ -19,6 +20,7 @@ from searchapp.api import get_api, get_available_sites, get_site_categories
 from searchapp.api.base import Entries
 
 from VibraVid.cli.command.equivalent_command import equivalent_command_builder
+from VibraVid.core.run_plan import RunPlan
 from VibraVid.core.ui.manual_tracks import manual_track_broker
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.utils.audio_selection import (
@@ -58,6 +60,20 @@ _recent_webhooks = {}
 _recent_webhooks_lock = threading.Lock()
 _WEBHOOK_DEDUP_WINDOW = 300
 _GLOBAL_SEARCH_TIMEOUT = 45
+_MEDIA_KINDS = {
+    'film': 'movie', 'movie': 'movie', 'ova': 'movie',
+    'tv': 'series', 'serie': 'series', 'series': 'series', 'show': 'series',
+    'ona': 'series', 'tv short': 'series', 'special': 'series',
+    'song': 'song', 'track': 'song', 'music': 'song',
+    'album': 'album',
+    'book': 'book', 'ebook': 'book', 'audiobook': 'book',
+    'live': 'live',
+}
+_DIRECT_KINDS = {'movie', 'song', 'book'}
+_FILTER_GROUPS = {'album': 'song'}
+_update_check_cache: dict = {}
+_UPDATE_CHECK_TTL = 3600
+__all__ = ['_recent_webhooks', '_recent_webhooks_lock', '_WEBHOOK_DEDUP_WINDOW', '_GLOBAL_SEARCH_TIMEOUT', '_is_recent_webhook', '_mark_native_webhook_seen', '_MEDIA_KINDS', '_DIRECT_KINDS', '_FILTER_GROUPS', '_is_anime_source', '_media_item_to_display_dict', '_accepts_audio_format', '_to_bool', '_resolve_global_sites', '_run_global_search', '_log_gui_equivalent_command', '_run_download_in_thread', '_handle_series_download', '_tag_anime_entries', '_update_single_item', '_conf_dir', '_update_check_cache', '_UPDATE_CHECK_TTL']
 
 
 def _mark_task_failed(download_id: str, title: str, site: str, media_type: str, error: str) -> None:
@@ -102,19 +118,6 @@ def _mark_native_webhook_seen(tmdb_id, source: str):
     if not tmdb_id:
         return
     _is_recent_webhook(tmdb_id, source=source, window_seconds=_WEBHOOK_DEDUP_WINDOW, touch=True)
-
-
-_MEDIA_KINDS = {
-    'film': 'movie', 'movie': 'movie', 'ova': 'movie',
-    'tv': 'series', 'serie': 'series', 'series': 'series', 'show': 'series',
-    'ona': 'series', 'tv short': 'series', 'special': 'series',
-    'song': 'song', 'track': 'song', 'music': 'song',
-    'album': 'album',
-    'book': 'book', 'ebook': 'book', 'audiobook': 'book',
-    'live': 'live',
-}
-_DIRECT_KINDS = {'movie', 'song', 'book'}
-_FILTER_GROUPS = {'album': 'song'}
 
 
 def _known_series_tmdb_id(raw: Any) -> int | None:
@@ -273,6 +276,11 @@ def _run_download_in_thread(
 
     poster = poster or item_payload.get('poster')
     download_id = f"{site}_{uuid.uuid4().hex}"
+    run_plan = RunPlan.from_mapping({
+        "audio_filter": audio_filter,
+        "video_quality": None if manual_tracks else quality,
+        "manual_tracks": bool(manual_tracks),
+    })
     planned_episodes = None
     if season and str(season).isdigit() and episodes:
         try:
@@ -321,6 +329,7 @@ def _run_download_in_thread(
             return False
         _acquire_download_slot()
         slot_held = True
+        plan_scope = contextlib.ExitStack()
 
         def _release_slot_for_manual_choice():
             nonlocal slot_held
@@ -341,9 +350,7 @@ def _run_download_in_thread(
                 return False
 
             # Set context for downloaders in this thread
-            context_tracker.audio_filter = audio_filter
-            context_tracker.video_quality = None if manual_tracks else quality
-            context_tracker.manual_tracks = bool(manual_tracks)
+            plan_scope.enter_context(run_plan.check().apply())
             context_tracker.defer_manual_tracks = False
             context_tracker.manual_track_on_wait = _release_slot_for_manual_choice if manual_tracks else None
             context_tracker.manual_track_on_confirm = _acquire_slot_after_manual_choice if manual_tracks else None
@@ -422,9 +429,7 @@ def _run_download_in_thread(
         finally:
             _remove_scheduled_download(download_id)
             download_tracker.clear_stop_request(download_id)
-            context_tracker.video_quality = None
-            context_tracker.audio_filter = None
-            context_tracker.manual_tracks = False
+            plan_scope.close()  # restores audio_filter / video_quality / manual_tracks
             context_tracker.defer_manual_tracks = False
             context_tracker.manual_track_on_wait = None
             context_tracker.manual_track_on_confirm = None
@@ -637,8 +642,3 @@ def _update_single_item(item: WatchlistItem) -> bool:
 
 def _conf_dir() -> str:
     return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "Conf")
-
-
-_update_check_cache: dict = {}
-_UPDATE_CHECK_TTL = 3600
-__all__ = ['_recent_webhooks', '_recent_webhooks_lock', '_WEBHOOK_DEDUP_WINDOW', '_GLOBAL_SEARCH_TIMEOUT', '_is_recent_webhook', '_mark_native_webhook_seen', '_MEDIA_KINDS', '_DIRECT_KINDS', '_FILTER_GROUPS', '_is_anime_source', '_media_item_to_display_dict', '_accepts_audio_format', '_to_bool', '_resolve_global_sites', '_run_global_search', '_log_gui_equivalent_command', '_run_download_in_thread', '_handle_series_download', '_tag_anime_entries', '_update_single_item', '_conf_dir', '_update_check_cache', '_UPDATE_CHECK_TTL']

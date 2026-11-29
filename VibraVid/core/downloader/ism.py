@@ -287,6 +287,7 @@ class ISM_Downloader(BaseDownloader):
 
         self._create_media_players()
 
+        self._warn_low_disk(streams)
         self._update_status("Downloading ...")
         print()
 

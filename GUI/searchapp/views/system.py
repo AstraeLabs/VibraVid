@@ -15,6 +15,10 @@ from ..security import require_service_upload
 from ._shared import _UPDATE_CHECK_TTL, _update_check_cache
 
 logger = logging.getLogger(__name__)
+__all__ = [
+    'registry_status', 'site_cli_options_schema', 'reload_config',
+    'check_updates', 'trigger_binaries_update', 'refresh_external_import', 'trigger_update',
+]
 
 
 @require_http_methods(["GET"])
@@ -196,8 +200,3 @@ def trigger_update(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"success": False, "message": str(exc)}, status=500)
 
     return JsonResponse(result)
-
-__all__ = [
-    'registry_status', 'site_cli_options_schema', 'reload_config',
-    'check_updates', 'trigger_binaries_update', 'refresh_external_import', 'trigger_update',
-]

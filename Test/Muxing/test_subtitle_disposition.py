@@ -73,3 +73,47 @@ def test_disposition_lang_matches_requires_both_values():
 def test_disposition_lang_matches_respects_flag_subset():
     assert disposition_lang_matches("it-it_forced", "ita_forced") is True
     assert disposition_lang_matches("it-it", "ita_forced") is False
+
+
+# ── PROCESS.default_subtitle_type ────────────────────────────────────────────
+
+from VibraVid.core.muxing.helper.sub.disposition import find_default_subtitle, parse_default_subtitle_types  # noqa: E402
+
+
+def test_types_parse_in_order_with_aliases_and_unknown_words():
+    assert parse_default_subtitle_types("normal, cc, forced") == (["normal", "sdh", "forced"], [])
+    assert parse_default_subtitle_types(["SDH", "full", "bogus"]) == (["sdh", "normal"], ["bogus"])
+    assert parse_default_subtitle_types("") == ([], [])
+    assert parse_default_subtitle_types(None) == ([], [])
+
+
+def test_no_types_keeps_the_language_rule():
+    tracks = [_info("en-us"), _info("it-it_forced"), _info("it-it")]
+    assert find_default_subtitle(tracks, "ita_forced", types=[]) == 1
+    assert find_default_subtitle(tracks, "", types=[]) is None
+
+
+def test_first_type_that_the_title_has_wins():
+    tracks = [_info("it-it_forced"), _info("it-it_sdh"), _info("it-it")]
+    assert find_default_subtitle(tracks, "ita", types=["normal", "sdh"]) == 2
+    assert find_default_subtitle(tracks, "ita", types=["sdh", "normal"]) == 1
+    assert find_default_subtitle([_info("it-it_forced"), _info("it-it_sdh")], "ita", types=["normal", "sdh"]) == 1
+
+
+def test_with_a_language_only_its_tracks_count_and_the_first_is_the_fallback():
+    tracks = [_info("en-us"), _info("it-it_sdh")]
+    assert find_default_subtitle(tracks, "ita", types=["normal"]) == 1
+
+
+def test_without_a_language_a_forced_track_counts_only_in_the_audio_language():
+    tracks = [_info("en-us_forced"), _info("it-it_forced"), _info("en-us")]
+    assert find_default_subtitle(tracks, "", types=["forced"], audio_lang="ita") == 1
+    assert find_default_subtitle(tracks, "", types=["forced"], audio_lang="") is None
+    assert find_default_subtitle(tracks, "", types=["forced", "normal"], audio_lang="jpn") == 2
+
+
+def test_the_chosen_track_keeps_its_own_flags():
+    args = build_subtitle_disposition_args([_info("it-it"), _info("it-it_sdh")], "ita", types=["sdh"])
+    assert args[-2:] == ["-disposition:s:1", "default+hearing_impaired"]
+    args = build_subtitle_disposition_args([_info("it-it_forced"), _info("en-us")], "", types=["forced"], audio_lang="ita")
+    assert args[-2:] == ["-disposition:s:0", "default+forced"]

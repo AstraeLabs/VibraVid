@@ -18,15 +18,15 @@ LICENSE_URL = "https://license.test/wv"
 LICENSE_HEADERS = {"X-Lic": "1"}
 LICENSE_DATA = {"extra": "data"}
 CERT = "Y2VydA=="
+WV = [{"pssh": "wvpssh", "kid": "aa" * 16, "type": "Widevine"}]
+PR = [{"pssh": "prpssh", "kid": "bb" * 16, "type": "PlayReady"}]
+FP = [{"uri": "skd://x", "kid": "cc" * 16, "type": "FairPlay"}]
+CLASSES = [HLS_Downloader, DASH_Downloader, ISM_Downloader]
+IDS = ["hls", "dash", "ism"]
 
 
 def _request_fn(challenge, headers):  # pragma: no cover - identity only matters
     return b""
-
-
-WV = [{"pssh": "wvpssh", "kid": "aa" * 16, "type": "Widevine"}]
-PR = [{"pssh": "prpssh", "kid": "bb" * 16, "type": "PlayReady"}]
-FP = [{"uri": "skd://x", "kid": "cc" * 16, "type": "FairPlay"}]
 
 
 class FakeManager:
@@ -72,10 +72,6 @@ def _stub(manager, preference=DRMType.WIDEVINE, key=None, request_fn=_request_fn
 
 def _fetch(cls, stub, psshs):
     return cls._fetch_keys(stub, psshs)
-
-
-CLASSES = [HLS_Downloader, DASH_Downloader, ISM_Downloader]
-IDS = ["hls", "dash", "ism"]
 
 
 @pytest.mark.parametrize("cls", CLASSES, ids=IDS)

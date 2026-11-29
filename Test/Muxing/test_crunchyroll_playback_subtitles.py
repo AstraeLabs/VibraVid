@@ -24,6 +24,8 @@ EN_DUB = {
     "subtitles": {"en-US": {"format": "ass", "language": "en-US", "url": "https://example.test/enus.ass"}},
     "captions": {"en-US": {"format": "vtt", "language": "en-US", "url": "https://example.test/enus.vtt"}},
 }
+BASE = "https://cr-play-service.prd.crunchyrollsvc.com/v1/manifest/G8WUN/static/majin/e000jajp"
+HARD_LOCALES = ["en-US", "de-DE", "es-419", "fr-FR", "it-IT", "pt-BR"]
 
 
 def _client(payloads, deauthed):
@@ -126,10 +128,6 @@ def test_main_version_is_asked_after_the_dub_slot_is_released():
 
 
 # --- versions only served with burned-in subtitles (the ja-JP one) ---
-
-BASE = "https://cr-play-service.prd.crunchyrollsvc.com/v1/manifest/G8WUN/static/majin/e000jajp"
-HARD_LOCALES = ["en-US", "de-DE", "es-419", "fr-FR", "it-IT", "pt-BR"]
-
 
 def _manifest(segment):
     return f"{BASE}/{segment}/cenc/dash/manifest.mpd?token=x"

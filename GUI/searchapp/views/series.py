@@ -19,6 +19,7 @@ from ._shared import _handle_series_download, _is_anime_source
 from .cinema import _duotone
 
 logger = logging.getLogger(__name__)
+__all__ = ['series_detail']
 
 
 @require_http_methods(["GET", "POST"])
@@ -166,5 +167,3 @@ def series_detail(request: HttpRequest) -> HttpResponse:
     except Exception as e:
         messages.error(request, f"Error loading details: {e}")
         return redirect("search_home")
-
-__all__ = ['series_detail']

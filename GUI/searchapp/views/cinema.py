@@ -14,6 +14,9 @@ from .._library_paths import titleize_name
 from ..models import WatchlistItem
 
 logger = logging.getLogger(__name__)
+__all__ = [
+    "cinema_download", "cinema_search", "cinema_watchlist", "cinema_system", "cinema_logs",
+]
 
 
 def _duotone(text: str) -> tuple[str, str]:
@@ -210,8 +213,3 @@ def cinema_logs(request: HttpRequest) -> HttpResponse:
     return render(request, "searchapp/cinema_logs.html", {
         "nav_active": "logs",
     })
-
-
-__all__ = [
-    "cinema_download", "cinema_search", "cinema_watchlist", "cinema_system", "cinema_logs",
-]

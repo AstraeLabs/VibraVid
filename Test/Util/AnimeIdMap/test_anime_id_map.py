@@ -12,18 +12,6 @@ sys.path.insert(0, str(workspace_root))
 from VibraVid.utils.media import anime_id_map
 
 _results = {"pass": 0, "fail": 0}
-
-
-def check(name: str, got, expected) -> None:
-    ok = got == expected
-    _results["pass" if ok else "fail"] += 1
-    status = "[PASS]" if ok else "[FAIL]"
-    print(f"{status} {name}")
-    if not ok:
-        print(f"        expected: {expected!r}")
-        print(f"        got:      {got!r}")
-
-
 _FIXTURE_ENTRIES = [
     {
         "type": "TV",
@@ -58,6 +46,18 @@ _FIXTURE_ENTRIES = [
         "mal_id": 11111,
     },
 ]
+_AOT_PART1 = {"mal_id": 35760, "anilist_id": 99147, "episodes_count": 12}  # offset 0 (implicit)
+_AOT_PART2 = {"mal_id": 38524, "anilist_id": 104578, "episodes_count": 10}  # offset 12
+
+
+def check(name: str, got, expected) -> None:
+    ok = got == expected
+    _results["pass" if ok else "fail"] += 1
+    status = "[PASS]" if ok else "[FAIL]"
+    print(f"{status} {name}")
+    if not ok:
+        print(f"        expected: {expected!r}")
+        print(f"        got:      {got!r}")
 
 
 def _reset_state():
@@ -170,10 +170,6 @@ def run_toggle_and_resilience_tests():
         anime_id_map.lookup(mal_id=306),
         {"themoviedb_id": {"tv": 12144}, "season": {"tvdb": 1, "tmdb": 1}, "episode_offset": None},
     )
-
-
-_AOT_PART1 = {"mal_id": 35760, "anilist_id": 99147, "episodes_count": 12}  # offset 0 (implicit)
-_AOT_PART2 = {"mal_id": 38524, "anilist_id": 104578, "episodes_count": 10}  # offset 12
 
 
 def _use_split_cour_fixture():

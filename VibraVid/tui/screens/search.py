@@ -926,7 +926,7 @@ class SearchScreen(Screen):
             self.app.notify(t("could_not_build_cmd"), severity="error")
             return
 
-        cmd_str = f"python main.py {' '.join(argv)}"
+        cmd_str = builder.format_command(argv)
         success, msg = copy_to_clipboard(cmd_str)
         if success:
             self.app.notify(f"{t('cli_command_copied')}\n{cmd_str}", severity="information")

@@ -11,6 +11,9 @@ from VibraVid.services._base.site_extra_args import persisted_site_options
 from VibraVid.services._base.site_loader import load_search_functions
 from VibraVid.utils import config_manager
 
+_SCRAPER_CACHE_TTL = 900  # 15 minutes — allows the GUI to see new episodes without a container restart
+_OPTION_METHODS = ("search", "get_series_metadata", "start_download")
+
 
 @dataclass
 class Entries:
@@ -72,10 +75,6 @@ class Season:
     @property
     def episode_count(self) -> int:
         return len(self.episodes)
-
-
-_SCRAPER_CACHE_TTL = 900  # 15 minutes — allows the GUI to see new episodes without a container restart
-_OPTION_METHODS = ("search", "get_series_metadata", "start_download")
 
 
 def _with_login_args(method):

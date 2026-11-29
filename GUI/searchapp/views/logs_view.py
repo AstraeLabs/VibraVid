@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 _CATEGORY_DIRS = {"logs": ".cache/logs", "arr": ".cache/arr"}
 _TAIL_BLOCK = 64 * 1024
 _TAIL_MAX_BYTES = 8 * 1024 * 1024
+__all__ = ["logs_list", "logs_content", "logs_clear"]
 
 def _log_dirs() -> dict[str, Path]:
     root = getattr(settings, "PROJECT_ROOT", None)
@@ -120,6 +121,3 @@ def logs_clear(request: HttpRequest) -> JsonResponse:
         except OSError:
             failed.append(path.name)
     return JsonResponse({"cleared": cleared, "failed": failed}, status=500 if failed else 200)
-
-
-__all__ = ["logs_list", "logs_content", "logs_clear"]

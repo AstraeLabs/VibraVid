@@ -67,6 +67,17 @@ class ConfigAccessor:
         self._repair_callback = repair_callback
         self._repair_attempted = False
         self.honors_scope = False
+        self._run_overrides: dict[tuple[str, str], Any] = {}
+
+    def set_run_override(self, section: str, key: str, value: Any) -> None:
+        """Use *value* for section.key in this process until cleared; config.toml is never touched (see RunPlan)."""
+        self._run_overrides[(section, key)] = value
+
+    def clear_run_override(self, section: str, key: str) -> None:
+        self._run_overrides.pop((section, key), None)
+
+    def run_overrides(self) -> dict[tuple[str, str], Any]:
+        return dict(self._run_overrides)
 
     def _scoped_section(self, section: str):
         """The forwarded section for this thread's remote request, or ``None`` when the stored config applies."""
@@ -209,6 +220,11 @@ class ConfigAccessor:
             if default is not _MISSING:
                 return default
             raise ValueError(f"Key '{key}' not found in section '{section}' of {self._cache_prefix} configuration")
+
+        if self._run_overrides:
+            override = self._run_overrides.get((section, key), _MISSING)
+            if override is not _MISSING:
+                return self._convert_to_data_type(override, data_type)
 
         # Check if the value is in the cache
         if self._cache_enabled and cache_key in self._cache:

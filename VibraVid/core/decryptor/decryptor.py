@@ -16,6 +16,7 @@ from typing import Any
 
 from VibraVid.core.ui.bar_manager import console
 from VibraVid.setup import get_ffmpeg_path, get_flux_path
+from VibraVid.utils.system.tool_error import format_tool_failure
 
 from ._models import EncryptionInfo, detect_encryption_info
 from ._subprocess_runner import _ENGINE_LOG_LEVELS, _log_engine_output_enabled, _strip_profile_lines, run_with_progress
@@ -534,9 +535,9 @@ class Decryptor:
                 )
 
                 if result.returncode != 0:
-                    msg = _strip_profile_lines(result.stderr).strip() if result.stderr else "Unknown error"
-                    logger.error(f"flux live decryption failed: {msg}")
-                    return False, f"Error flux: {msg}", None
+                    msg = format_tool_failure("flux", result.returncode, result.stdout, _strip_profile_lines(result.stderr or ""))
+                    logger.error(f"live decryption: {msg}")
+                    return False, msg, None
 
                 size = os.path.getsize(guard.safe_output_path) if os.path.exists(guard.safe_output_path) else 0
                 if size <= 0:
@@ -756,7 +757,7 @@ class Decryptor:
                     creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
                 )
                 if result.returncode != 0 or not os.path.exists(guard.safe_output_path) or os.path.getsize(guard.safe_output_path) <= 0:
-                    logger.debug(f"flux clear_init failed (rc={result.returncode}): {(result.stderr or '')[-200:]}")
+                    logger.debug(f"flux clear_init: {format_tool_failure('flux', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}")
                     return False
                 guard.finalize()
                 return True

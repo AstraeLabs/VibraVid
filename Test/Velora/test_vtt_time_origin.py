@@ -7,6 +7,7 @@ from VibraVid.core.manifest.stream import Stream
 from VibraVid.core.velora.util._subtitle_segments import merge_vtt_files
 
 LOG = logging.getLogger("test_vtt_time_origin")
+SEGMENTS = [{"url": "https://example.test/sub-1.vtt"}]
 
 
 def _vtt(tmp_path, name, cues):
@@ -55,9 +56,6 @@ def test_cue_straddling_the_origin_is_clamped_to_zero(tmp_path):
     merged = merge_vtt_files([seg], LOG, time_origin=3600.0)
     assert _starts(merged) == ["00:00:00.000"]
     assert "00:00:02.000" in merged
-
-
-SEGMENTS = [{"url": "https://example.test/sub-1.vtt"}]
 
 
 def _track(**extra):

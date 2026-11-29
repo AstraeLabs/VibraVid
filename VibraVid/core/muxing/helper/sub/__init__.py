@@ -11,6 +11,7 @@ from .detect import (
 from .disposition import (
     SubtitleDispositionInfo,
     build_subtitle_disposition_args,
+    default_audio_language,
     disposition_lang_matches,
     find_default_subtitle,
     get_configured_disposition_language,
@@ -35,6 +36,7 @@ __all__ = [
     "extract_embedded_cc",
     "SubtitleDispositionInfo",
     "build_subtitle_disposition_args",
+    "default_audio_language",
     "disposition_lang_matches",
     "find_default_subtitle",
     "get_configured_disposition_language",

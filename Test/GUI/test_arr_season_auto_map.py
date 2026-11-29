@@ -22,6 +22,19 @@ import pytest
 
 from searchapp.arr.downloader_service import ArrDownloaderService
 
+TMDB_S17 = {
+    1: "Le nuove coppie", 2: "Matrimonio", 3: "Luna di miele", 4: "Nuovi equilibri", 5: "Problemi di coppia?",
+    6: "Le convivenze", 7: "La reunion", 8: "La scelta finale", 9: "E poi…",
+}
+PROVIDER_SEASONS = {
+    13: {1: "Episodio 1", 2: "Episodio 2", 3: "Episodio 3", 4: "Episodio 4", 5: "Episodio 5", 6: "Episodio 6",
+         7: "La reunion", 8: "La scelta finale", 9: "E poi…"},
+    14: {1: "Il primo matrimonio", 2: "Matrimonio", 3: "Luna di miele", 4: "Nuovi equilibri",
+         5: "Problemi di coppia?", 6: "Le convivenze", 7: "La reunion"},
+}
+SONARR_DATES = {1: "2026-09-02", 2: "2026-09-02", 3: "2026-09-09", 4: "2026-09-16"}
+SERIE_S17 = {"id": 1, "title": "X", "seasons": [{"number": 17, "episodes": [{"id": 1, "episodeNumber": 1}]}]}
+
 def test_renumber_downloaded_files(tmp_path):
     started = time.time()
     video = tmp_path / "Matrimonio S14E02 [1080p].mkv"
@@ -49,18 +62,6 @@ def test_renumber_ignores_old_files_and_missing_marker(tmp_path):
 
 
 # ── automatic match by episode title (provider lacks the season) ──────────
-
-TMDB_S17 = {
-    1: "Le nuove coppie", 2: "Matrimonio", 3: "Luna di miele", 4: "Nuovi equilibri", 5: "Problemi di coppia?",
-    6: "Le convivenze", 7: "La reunion", 8: "La scelta finale", 9: "E poi…",
-}
-PROVIDER_SEASONS = {
-    13: {1: "Episodio 1", 2: "Episodio 2", 3: "Episodio 3", 4: "Episodio 4", 5: "Episodio 5", 6: "Episodio 6",
-         7: "La reunion", 8: "La scelta finale", 9: "E poi…"},
-    14: {1: "Il primo matrimonio", 2: "Matrimonio", 3: "Luna di miele", 4: "Nuovi equilibri",
-         5: "Problemi di coppia?", 6: "Le convivenze", 7: "La reunion"},
-}
-
 
 @pytest.mark.parametrize("ep", [2, 3, 4, 5, 6, 7])
 def test_auto_match_by_title(ep):
@@ -157,9 +158,6 @@ def test_provider_lacks_season(monkeypatch):
 
 # ── TMDB id resolved from air dates ───────────────────────────────────────
 
-SONARR_DATES = {1: "2026-09-02", 2: "2026-09-02", 3: "2026-09-09", 4: "2026-09-16"}
-
-
 def test_air_dates_match_same_season():
     tmdb = {1: "2026-09-02", 2: "2026-09-02", 3: "2026-09-09", 4: "2026-09-16", 5: "2026-09-23"}
     assert ArrDownloaderService._air_dates_match(SONARR_DATES, tmdb) is True
@@ -223,9 +221,6 @@ def test_resolution_refuses_ambiguous_or_missing(monkeypatch):
 
 
 # ── Sonarr tmdbId vs tvdbId disagree ──────────────────────────────────────
-
-SERIE_S17 = {"id": 1, "title": "X", "seasons": [{"number": 17, "episodes": [{"id": 1, "episodeNumber": 1}]}]}
-
 
 def test_identity_conflict_resolved_by_the_candidate_with_the_same_air_dates(monkeypatch):
     tmdb = _FakeTmdb({10: {1: "2020-01-01", 2: "2020-01-08"}, 20: dict(SONARR_DATES)}, [])

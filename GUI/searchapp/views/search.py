@@ -18,6 +18,7 @@ from ..forms import DownloadForm, SearchForm
 from ._shared import _known_series_tmdb_id, _media_item_to_display_dict, _resolve_global_sites, _run_global_search
 
 logger = logging.getLogger(__name__)
+__all__ = ['search', 'resolve_tmdb_posters']
 
 
 @require_http_methods(["GET", "POST"])
@@ -224,6 +225,3 @@ def resolve_tmdb_posters(request: HttpRequest) -> JsonResponse:
         posters.update(episode_art)
 
     return JsonResponse({"posters": posters, "episode_info": episode_info})
-
-
-__all__ = ['search', 'resolve_tmdb_posters']

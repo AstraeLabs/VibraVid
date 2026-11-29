@@ -22,6 +22,7 @@ _ASS_HEAD = (
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
     "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
 )
+SUBTITLES_ENG_FIRST = ["English [CC]", "English [SDH]", "Italian", "Italian [Forced]", "French [CC]"]
 
 
 def write_ass(path, fonts):
@@ -246,9 +247,6 @@ def test_join_media_end_to_end_with_all_subtitle_kinds(world, monkeypatch, engin
     assert "TestFont.ttf" in attachments and "ForcedFont.ttf" in attachments and "CcFont.otf" in attachments and "Arial.ttf" in attachments
     assert len(attachments) == len(set(attachments))
     assert not cover
-
-
-SUBTITLES_ENG_FIRST = ["English [CC]", "English [SDH]", "Italian", "Italian [Forced]", "French [CC]"]
 
 
 @pytest.mark.parametrize("engine", ENGINES)

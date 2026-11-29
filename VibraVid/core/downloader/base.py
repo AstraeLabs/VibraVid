@@ -40,6 +40,7 @@ from VibraVid.services._base.sidecars import Sidecars
 from VibraVid.setup import get_ffmpeg_path
 from VibraVid.utils import config_manager, os_manager
 from VibraVid.utils.hooks import execute_hooks
+from VibraVid.utils.system.disk_space import free_space_note, is_no_space_error, low_disk_warning
 from VibraVid.utils.system.proc import run_logged
 
 console = Console()
@@ -321,6 +322,21 @@ class BaseDownloader:
         if self.download_id:
             download_tracker.update_status(self.download_id, text)
 
+    def _warn_low_disk(self, streams) -> None:
+        """Print one warning line when the temp/output volume looks too small for the selected tracks (never stops the download)."""
+        decrypt_after = any_selected_encrypted(streams) and not live_decrypt_allowed()
+        warning = low_disk_warning(streams, self.output_dir, self.output_path, decrypt_after)
+        if warning:
+            logger.warning(warning)
+            console.print(f"[yellow][!] {warning}")
+
+    def _with_free_space(self, error: str) -> str:
+        """*error* plus the free space of the temp volume when the disk ran out of space."""
+        if not is_no_space_error(error) and not is_no_space_error(getattr(self, "last_merge_result", None)):
+            return error
+        note = free_space_note(self.output_dir)
+        return f"{error} ({note})" if note and note not in error else error
+
     def _new_media_downloader(self, url: str, headers: dict, manifest_content: str | None, manifest_protocol: str, **extra) -> MediaDownloader:
         """MediaDownloader for this download: only url/headers/content/protocol change between HLS, DASH and ISM, the rest is download-wide."""
         return MediaDownloader(
@@ -443,7 +459,7 @@ class BaseDownloader:
             if self.download_id and download_tracker.is_stopped(self.download_id):
                 return self._fail("cancelled")
             
-            merge_error = self.error or "Merge failed"
+            merge_error = self._with_free_space(self.error or "Merge failed")
             logger.error(merge_error)
             return self._fail(merge_error)
 
@@ -754,7 +770,10 @@ class BaseDownloader:
             self.error = "The video track is much shorter than the audio (its merge was cut short); no file was muxed and the temporary files were kept"
 
         if not self._merge_output_ok(merged_file):
+            if not self.error and (result_json or {}).get("error_line"):
+                self.error = result_json["error_line"]
             return None
+        
         # Chapters are already baked into merged_file by join_media() above — no separate _inject_chapters() pass needed.
         return self._embed_poster(merged_file)
 

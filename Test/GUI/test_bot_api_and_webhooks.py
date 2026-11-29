@@ -30,6 +30,14 @@ from searchapp.arr import arr_service
 
 SECRET = "s3cret-token"
 HEADER = api_bot.BOT_TOKEN_HEADER
+# --- /api/bot/*: shared secret --------------------------------------------------------------------------------------------
+BOT_GET = ["/api/bot/sites/", "/api/bot/status/", "/api/bot/logs/"]
+BOT_POST = ["/api/bot/search/", "/api/bot/seasons/", "/api/bot/download/", "/api/bot/cancel/"]
+WEBHOOKS = [
+    ("/api/arr/webhook/seerr/", "seerr", "enable_seerr_webhook"),
+    ("/api/arr/webhook/sonarr/", "sonarr_webhook", "enable_sonarr_webhook"),
+    ("/api/arr/webhook/radarr/", "radarr_webhook", "enable_radarr_webhook"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -40,11 +48,6 @@ def client():
 
 def _post(client, url, body, **headers):
     return client.post(url, data=json.dumps(body), content_type="application/json", **headers)
-
-
-# --- /api/bot/*: shared secret --------------------------------------------------------------------------------------------
-BOT_GET = ["/api/bot/sites/", "/api/bot/status/", "/api/bot/logs/"]
-BOT_POST = ["/api/bot/search/", "/api/bot/seasons/", "/api/bot/download/", "/api/bot/cancel/"]
 
 
 @pytest.mark.parametrize("url", BOT_GET)
@@ -105,13 +108,6 @@ def test_bot_get_endpoints_refuse_post(client, monkeypatch, url):
 
 
 # --- ARR webhooks ------------------------------------------------------------------------------------------------------------
-
-WEBHOOKS = [
-    ("/api/arr/webhook/seerr/", "seerr", "enable_seerr_webhook"),
-    ("/api/arr/webhook/sonarr/", "sonarr_webhook", "enable_sonarr_webhook"),
-    ("/api/arr/webhook/radarr/", "radarr_webhook", "enable_radarr_webhook"),
-]
-
 
 def _arr_config(monkeypatch, **overrides):
     config = {"enabled": True, "enable_seerr_webhook": True, "enable_sonarr_webhook": True, "enable_radarr_webhook": True}

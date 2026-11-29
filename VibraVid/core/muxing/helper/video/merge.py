@@ -13,6 +13,8 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from VibraVid.utils.system.tool_error import format_tool_failure
+
 logger = logging.getLogger(__name__)
 _COPY_BUFSIZE_DEFAULT = 2 * 1024 * 1024
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -255,7 +257,7 @@ def _run_concat_demuxer(valid: list[Path], output_path: Path, log: logging.Logge
         t0 = time.monotonic()
         result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if result.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size == 0:
-            log.warning(f"[concat_demux_merge] ffmpeg concat failed (rc={result.returncode}): {result.stderr[-400:]}")
+            log.warning(f"[concat_demux_merge] concat: {format_tool_failure('ffmpeg', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}")
             tmp_out.unlink(missing_ok=True)
             return False
 

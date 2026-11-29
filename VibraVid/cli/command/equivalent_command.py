@@ -107,8 +107,7 @@ class EquivalentCommandBuilder:
         for dest, value in (options or {}).items():
             if value is None or value is False or value == "":
                 continue
-            flag = "--" + str(dest).replace("_", "-")
-            parts += self._flag_and_value(flag, value)
+            parts += self._flag_and_value(self._flag_for(dest), value)
 
         return " ".join(parts)
 
@@ -126,13 +125,24 @@ class EquivalentCommandBuilder:
         for dest, value in (options or {}).items():
             if value is None or value is False or value == "":
                 continue
-            flag = "--" + str(dest).replace("_", "-")
+            flag = self._flag_for(dest)
             if value is True:
                 parts.append(flag)
             else:
                 parts += [flag, str(value)]
 
         return parts
+
+    def format_command(self, argv: Iterable[Any]) -> str:
+        """``python manual.py <argv>`` with every argument quoted when the shell would split it (for copy/paste)."""
+        return " ".join(["python", self._program_name, *(self._quote_if_needed(a) for a in argv)])
+
+    @staticmethod
+    def _flag_for(dest: str) -> str:
+        """The real flag of *dest*: RunPlan options keep their own names (-sv, --use_proxy, --no-vault-cache...), the rest are --dest-with-dashes."""
+        from VibraVid.core.run_plan import flag_for
+
+        return flag_for(str(dest)) or "--" + str(dest).replace("_", "-")
 
     def log_equivalent_command_from_params(self, *args, **kwargs) -> None:
         """Build and log the equivalent command from explicit params, if a site is set."""

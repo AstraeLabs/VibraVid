@@ -793,6 +793,7 @@ class DASH_Downloader(BaseDownloader):
         if SKIP_DOWNLOAD or context_tracker.skip_download or context_tracker.capture_keys is not None or context_tracker.export_file is not None:
             return self._skip_download_result()
 
+        self._warn_low_disk(streams)
         self._update_status("Downloading ...")
         print()
 

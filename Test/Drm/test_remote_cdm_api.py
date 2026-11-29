@@ -315,4 +315,6 @@ def test_analchrome_live_service_cert_negotiation_over_license_url(monkeypatch):
     )
     assert keys is not None and keys.get_keys_list() == [f"{KID_A}:{KEY_A}"]
     assert lic_posts == [("https://license.test/nagra", b"\x08\x04"), ("https://license.test/nagra", b"ENC-CHAL")]
-    assert len(cdm_calls) == 3
+    # the certificate probe is sent to the license server only: the CDM gets the real challenge and the license
+    assert [url.rsplit("/", 1)[-1] for url, _ in cdm_calls] == ["challenge", "parse"]
+    assert cdm_calls[0][1]["certificate"] == base64.b64encode(b"NAGRA-CERT").decode()

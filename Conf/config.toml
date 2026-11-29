@@ -62,6 +62,7 @@ select_video = "best"
 #   "1ita|2eng"        numbered slots, exclusive priority (skips the download if none is found)
 #   "ita|best"         language with fallback to the best track
 #   "ita,MP4A"         language + codec
+#   "ita|eng,AAC;ger,EAC3"  groups separated by ";", each with its own codec (ita+eng in AAC, ger in E-AC-3)
 #   "b=64-192:f=best"  bitrate range (kbps)
 #   "best", "worst", "all", "default", "non-default", "false" (no audio)
 select_audio = "ita|eng"
@@ -118,6 +119,7 @@ param_final = [
     "copy",
 ]
 subtitle_disposition_language = "it-it_forced"
+default_subtitle_type = ""
 merge_audio = true
 merge_subtitle = true
 # "auto", "on" or "off"

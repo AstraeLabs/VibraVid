@@ -22,6 +22,7 @@ _TRAILING_NUM = re.compile(r"[\s\-_]+\d{1,2}$")
 _cache: dict[str, tuple[float, frozenset]] = {}
 _cache_lock = threading.Lock()
 _probe_cache: dict[tuple, str] = {}
+__all__ = ["owned_episodes", "forget"]
 
 
 def _norm(name: str) -> str:
@@ -180,6 +181,3 @@ def forget(series_name: str | None = None) -> None:
             _cache.clear()
         else:
             _cache.pop(series_name, None)
-
-
-__all__ = ["owned_episodes", "forget"]

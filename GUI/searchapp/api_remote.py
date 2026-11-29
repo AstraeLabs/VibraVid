@@ -45,6 +45,12 @@ ANONYMOUS = RemoteUser(username="anonymous")
 
 _store: SessionStore | None = None
 _jobs: JobStore | None = None
+_fallback_apis: dict = {}
+__all__ = [
+    "remote_health", "remote_sites", "remote_site_info", "remote_search", "remote_seasons",
+    "remote_resolve", "remote_license", "remote_keys", "remote_refresh", "remote_close",
+    "remote_login_start", "remote_login", "remote_login_answer",
+]
 
 
 def _job_store() -> JobStore:
@@ -66,8 +72,6 @@ def _forget_scrapers(scope: str) -> None:
 
 isolation.on_forget(_forget_scrapers)
 isolation.install_guards()
-
-_fallback_apis: dict = {}
 
 
 def _fallback_sites() -> list[str]:
@@ -507,10 +511,3 @@ def remote_login_answer(request: HttpRequest, job_id: str) -> JsonResponse:
     except RemoteError as exc:
         return _error(str(exc), exc.status or 500)
     return JsonResponse({"accepted": True})
-
-
-__all__ = [
-    "remote_health", "remote_sites", "remote_site_info", "remote_search", "remote_seasons",
-    "remote_resolve", "remote_license", "remote_keys", "remote_refresh", "remote_close",
-    "remote_login_start", "remote_login", "remote_login_answer",
-]

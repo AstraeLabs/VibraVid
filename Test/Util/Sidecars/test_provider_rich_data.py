@@ -36,6 +36,22 @@ TMDB_MOVIE = {
         ],
     },
 }
+TVDB_DETAIL = {
+    "name": "The Irishman", "year": "2019", "runtime": 209, "image": "/banners/p.jpg", "originalCountry": "usa",
+    "genres": [{"name": "Crime"}], "status": {"name": "Released"},
+    "companies": {"studio": [{"name": "Netflix"}], "production": [{"name": "Tribeca"}, {"name": "Netflix"}], "distributor": [{"name": "Nope"}]},
+    "contentRatings": [{"country": "arg", "name": "SAM16"}, {"country": "usa", "name": "R"}, {"country": "ita", "name": "T"}],
+    "trailers": [{"url": "https://www.youtube.com/watch?v=abc"}],
+    "characters": [
+        {"personName": "Al", "name": "Jimmy", "peopleType": "Actor", "sort": 2, "personImgURL": "https://i/al.jpg"},
+        {"personName": "Robert", "name": "Frank", "peopleType": "Actor", "sort": 1},
+        {"personName": "Martin", "peopleType": "Director"},
+        {"personName": "Steve", "peopleType": "Writer"},
+        {"personName": "Producer", "peopleType": "Producer"},
+    ],
+    "artworks": [{"type": 14, "image": "/a/low.jpg", "score": 1}, {"type": 14, "image": "/a/high.jpg", "score": 9}, {"type": 15, "image": "/a/bg.jpg", "score": 5}],
+    "remoteIds": [{"sourceName": "IMDB", "id": "tt1302006"}],
+}
 
 
 def _tmdb(monkeypatch, responses):
@@ -177,24 +193,6 @@ def test_imdb_series_record_and_status(monkeypatch):
 
 
 # ── TVDB ──────────────────────────────────────────────────────────────────
-
-TVDB_DETAIL = {
-    "name": "The Irishman", "year": "2019", "runtime": 209, "image": "/banners/p.jpg", "originalCountry": "usa",
-    "genres": [{"name": "Crime"}], "status": {"name": "Released"},
-    "companies": {"studio": [{"name": "Netflix"}], "production": [{"name": "Tribeca"}, {"name": "Netflix"}], "distributor": [{"name": "Nope"}]},
-    "contentRatings": [{"country": "arg", "name": "SAM16"}, {"country": "usa", "name": "R"}, {"country": "ita", "name": "T"}],
-    "trailers": [{"url": "https://www.youtube.com/watch?v=abc"}],
-    "characters": [
-        {"personName": "Al", "name": "Jimmy", "peopleType": "Actor", "sort": 2, "personImgURL": "https://i/al.jpg"},
-        {"personName": "Robert", "name": "Frank", "peopleType": "Actor", "sort": 1},
-        {"personName": "Martin", "peopleType": "Director"},
-        {"personName": "Steve", "peopleType": "Writer"},
-        {"personName": "Producer", "peopleType": "Producer"},
-    ],
-    "artworks": [{"type": 14, "image": "/a/low.jpg", "score": 1}, {"type": 14, "image": "/a/high.jpg", "score": 9}, {"type": 15, "image": "/a/bg.jpg", "score": 5}],
-    "remoteIds": [{"sourceName": "IMDB", "id": "tt1302006"}],
-}
-
 
 def _tvdb(monkeypatch, detail):
     monkeypatch.setattr("VibraVid.services._base.metadata.tvdb.tvdb_client.extended", lambda i, mt, full=False: detail if full else None)

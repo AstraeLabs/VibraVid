@@ -28,6 +28,49 @@ from django.urls import resolve, reverse
 
 from searchapp import urls as app_urls
 
+# --- the wrong HTTP method is rejected before the view does anything ------------------------------------------------------
+POST_ONLY = [
+    "/download/",
+    "/api/available-qualities/",
+    "/series-metadata/",
+    "/watchlist/add/",
+    "/watchlist/remove/1/",
+    "/watchlist/update/1/",
+    "/watchlist/update-all/",
+    "/watchlist/auto/1/",
+    "/watchlist/auto-run/",
+    "/watchlist/auto-interval/",
+    "/watchlist/clear/",
+    "/api/save-settings/",
+    "/api/reload-config/",
+    "/api/upload-service/",
+    "/api/remove-service/",
+    "/api/logs/clear/",
+    "/api/arr/webhook/seerr/",
+    "/api/arr/webhook/sonarr/",
+    "/api/arr/webhook/radarr/",
+    "/api/arr/trigger-sync/",
+    "/api/arr/queue/1/delete/",
+    "/api/version/update/",
+    "/api/binaries/update/",
+    "/api/kill-download/",
+    "/api/remove-queued-download/",
+    "/api/clear-queued-downloads/",
+    "/api/kill-and-clear-queue/",
+    "/api/stop-all-downloads/",
+    "/api/clear-history/",
+    "/api/resolve-tmdb-posters/",
+]
+GET_ONLY = [
+    "/api/registry-status/",
+    "/api/site-cli-options/",
+    "/api/logs/list/",
+    "/api/logs/content/",
+    "/api/arr/status/",
+    "/arr-stack/",
+    "/api/version/check/",
+]
+
 
 @pytest.fixture(scope="module")
 def client():
@@ -79,50 +122,6 @@ def test_site_cli_options_requires_a_site(client):
 
     assert response.status_code == 400
     assert "site" in response.json()["error"]
-
-
-# --- the wrong HTTP method is rejected before the view does anything ------------------------------------------------------
-POST_ONLY = [
-    "/download/",
-    "/api/available-qualities/",
-    "/series-metadata/",
-    "/watchlist/add/",
-    "/watchlist/remove/1/",
-    "/watchlist/update/1/",
-    "/watchlist/update-all/",
-    "/watchlist/auto/1/",
-    "/watchlist/auto-run/",
-    "/watchlist/auto-interval/",
-    "/watchlist/clear/",
-    "/api/save-settings/",
-    "/api/reload-config/",
-    "/api/upload-service/",
-    "/api/remove-service/",
-    "/api/logs/clear/",
-    "/api/arr/webhook/seerr/",
-    "/api/arr/webhook/sonarr/",
-    "/api/arr/webhook/radarr/",
-    "/api/arr/trigger-sync/",
-    "/api/arr/queue/1/delete/",
-    "/api/version/update/",
-    "/api/binaries/update/",
-    "/api/kill-download/",
-    "/api/remove-queued-download/",
-    "/api/clear-queued-downloads/",
-    "/api/kill-and-clear-queue/",
-    "/api/stop-all-downloads/",
-    "/api/clear-history/",
-    "/api/resolve-tmdb-posters/",
-]
-GET_ONLY = [
-    "/api/registry-status/",
-    "/api/site-cli-options/",
-    "/api/logs/list/",
-    "/api/logs/content/",
-    "/api/arr/status/",
-    "/arr-stack/",
-    "/api/version/check/",
-]
 
 
 @pytest.mark.parametrize("url", POST_ONLY)

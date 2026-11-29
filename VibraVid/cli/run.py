@@ -20,12 +20,16 @@ from VibraVid.cli.command.limits import add_limit_arguments, apply_limits
 from VibraVid.cli.command.queue import add_queue_arguments, handle_queue_dispatch
 from VibraVid.cli.site_menu import SiteMenu
 from VibraVid.core.downloader.util._export import get_written_exports
-from VibraVid.core.ui.bar_manager import DownloadBarManager
+from VibraVid.core.run_plan import (  # noqa: F401 (normalize_lang_list: kept importable from here)
+    RunPlan,
+    RunPlanError,
+    normalize_lang_list,
+)
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.services._base import load_search_functions
 from VibraVid.services._base.site_extra_args import resolve_persisted_site_options
 from VibraVid.services._base.site_loader import site_codes
-from VibraVid.setup import CLI_ORIGIN, parse_cdm_cli, validate_cdm_settings
+from VibraVid.setup import CLI_ORIGIN, validate_cdm_settings
 from VibraVid.setup.binary_paths import binary_paths
 from VibraVid.setup.system import (
     _initialize_paths,
@@ -59,8 +63,6 @@ COLOR_MAP = {"anime": "red", "serie": "dark_orange", "song": "grey35", "live": "
 CATEGORY_ALIASES = {"film_serie": "serie"}  # services declaring Film_Serie are listed under Serie
 CATEGORY_LABELS = {"serie": "Serie/Film"}
 
-CLOSE_CONSOLE = config_manager.config.get_bool("DEFAULT", "close_console")
-PERSISTENT_ARGS = {"use_proxy", "proxy_scope", "extension", "close_console"}
 _VERSION_FLAGS = {
     "FFmpeg": ["-version"],
     "FFprobe": ["-version"],
@@ -306,52 +308,11 @@ def setup_argument_parser(search_functions, site_module=None, extra_site_modules
     return parser, site_option_dests
 
 
-def normalize_lang_list(spec: str) -> str:
-    """Accept comma-separated plain language lists ("it,en") as the "it|en" the track filters expect."""
-    return spec if any(c in spec for c in "=:") else "|".join(t for t in re.split(r"[,|\s]+", spec) if t)
-
-
-def apply_config_updates(args):
-    """Apply command line arguments to configuration."""
-    arg_mappings = {
-        "video": "DOWNLOAD.select_video",
-        "audio": "DOWNLOAD.select_audio",
-        "subtitle": "DOWNLOAD.select_subtitle",
-        "use_proxy": "REQUESTS.use_proxy",
-        "use_curl_cffi": "DOWNLOAD.use_curl_cffi_segments",
-        "max_speed_mbps": "DOWNLOAD.max_speed_mbps",
-        "write_sidecars": "DOWNLOAD.write_sidecars",
-        "metadata_provider": "DEFAULT.metadata_provider",
-        "proxy_scope": "REQUESTS.proxy_scope",
-        "extension": "PROCESS.extension",
-        "close_console": "DEFAULT.close_console",
-    }
-
-    persistent_updates = {}
-    session_updates = {}
-
-    for arg_name, config_key in arg_mappings.items():
-        val = getattr(args, arg_name, None)
-        if val is None:
-            continue
-
-        if arg_name == "close_console" and isinstance(val, str):
-            val = val.lower() == "true"
-
-        if arg_name in ("audio", "subtitle"):
-            val = normalize_lang_list(val)
-
-        if arg_name in PERSISTENT_ARGS:
-            persistent_updates[config_key] = val
-        else:
-            session_updates[config_key] = val
-
-    for key, value in {**persistent_updates, **session_updates}.items():
-        section, option = key.split(".")
-        config_manager.config.set_key(section, option, value)
-
-    if persistent_updates:
-        config_manager.save_config()
+def apply_config_updates(args) -> RunPlan:
+    """Check and apply this run's download options (-sv/-sa/-ss, --extension, --cdm, ...): for this run only, config.toml is never written."""
+    plan = RunPlan.from_args(args).check()
+    plan.apply_for_process()
+    return plan
 
 
 def _apply_interactive_site_options(selected_module_name, site_module_name):
@@ -629,21 +590,13 @@ def show_dependencies(search_functions):
         console.print(f"  {status} [yellow]{device_name}:[/] [white]{path_display}[/]")
 
 
-def _check_cdm_settings(args) -> None:
-    """Apply ``--cdm`` and report broken ``cdm`` settings now, instead of when the keys are first needed (a bad ``--cdm`` stops the run)."""
-    try:
-        context_tracker.cdm_override = parse_cdm_cli(getattr(args, "cdm", None))
-    except ValueError as exc:
-        console.print(f"[red]{exc}")
-        sys.exit(1)
-
-    problems = validate_cdm_settings(context_tracker.cdm_override)
-    cli_problems = [p for p in problems if f"in {CLI_ORIGIN}" in p]
-    for problem in problems:
+def _report_cdm_settings() -> None:
+    """Warn now about broken ``cdm`` settings in login.toml / config.toml, instead of when the keys are first needed (a bad ``--cdm`` already stopped the run in the RunPlan check)."""
+    for problem in validate_cdm_settings(context_tracker.cdm_override):
+        if f"in {CLI_ORIGIN}" in problem:
+            continue
         logger.warning(problem)
-        console.print(f"[{'red' if problem in cli_problems else 'yellow'}]{problem}")
-    if cli_problems:
-        sys.exit(1)
+        console.print(f"[yellow]{problem}")
 
 
 def main():
@@ -781,26 +734,18 @@ def main():
                 console.print(f"[{style}]{tool}: {result.get('message')}")
             return
 
-        apply_config_updates(args)
+        # This run's download options, checked all at once and applied for this run only (never saved)
+        try:
+            apply_config_updates(args)
+        except RunPlanError as exc:
+            for line in exc.errors:
+                console.print(f"[red]{line}")
+            logger.error(f"Invalid options: {exc}")
+            sys.exit(1)
 
         # Propagate CLI download limits to the service flow
         apply_limits(args)
-        context_tracker.bypass_vault_cache = getattr(args, "bypass_vault_cache", None)
-        _check_cdm_settings(args)
-        context_tracker.http_version = getattr(args, "http_version", None)
-        DownloadBarManager.configure(getattr(args, "progress_mode", None), getattr(args, "progress_interval", None))
-        context_tracker.skip_decrypt = bool(getattr(args, "skip_decrypt", False))
-        context_tracker.no_livemux = bool(getattr(args, "no_livemux", False))
-        context_tracker.force_livemux = bool(getattr(args, "force_livemux", False))
-        context_tracker.no_live_decrypt = bool(getattr(args, "no_live_decrypt", False))
-        context_tracker.no_concurrent = bool(getattr(args, "no_concurrent", False))
-        context_tracker.skip_no_match = bool(getattr(args, "skip_no_match", False))
-        context_tracker.log_engine_output = getattr(args, "log_decryptor_output", None)
-        context_tracker.anonymize_keys = bool(getattr(args, "abc", False))
-        context_tracker.resolve_only = bool(getattr(args, "resolve_only", False))
-        context_tracker.skip_download = bool(getattr(args, "skip_download", False))
-        context_tracker.export_file = getattr(args, "export_file", None)
-        context_tracker.export_minimal = bool(getattr(args, "export_minimal", False))
+        _report_cdm_settings()
         site_module_name = site_module.__name__.rsplit(".", 1)[-1] if site_module is not None else None
         context_tracker.site_options = build_site_options(args, parser, site_option_dests, site_module_name)
 

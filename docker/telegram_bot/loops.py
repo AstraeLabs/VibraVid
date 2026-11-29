@@ -9,6 +9,8 @@ from telethon.errors import MessageNotModifiedError, RPCError
 from docker.telegram_bot import state
 from docker.telegram_bot.common import _esc, _remember, gui_get
 
+__all__ = ['download_monitor_loop']
+
 
 async def download_monitor_loop() -> None:
     """Follows downloads triggered via /scarica by polling the GUI."""
@@ -158,6 +160,3 @@ async def download_monitor_loop() -> None:
                     pass
             except Exception:  # noqa: BLE001 - a broken job must not stop the monitor for the others
                 state.log.exception("Download monitor error %s", did)
-
-
-__all__ = ['download_monitor_loop']

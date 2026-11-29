@@ -26,6 +26,13 @@ from docker.telegram_bot.common import (
     set_user_site,
 )
 
+__all__ = [
+    'cmd_start', 'cmd_scarica', 'on_scarica_query_text', 'on_remote_pick',
+    'on_season_pick', 'on_episode_page', 'on_season_all', 'on_episode_pick',
+    'cmd_sito', 'on_site_page', 'on_site_pick', 'on_research', 'cmd_log',
+    'on_cancel_download', 'cmd_annulla', 'cmd_coda', 'cmd_stato',
+]
+
 
 async def cmd_start(event) -> None:
     if not is_allowed(event):
@@ -45,7 +52,6 @@ async def cmd_start(event) -> None:
     raise events.StopPropagation
 
 
-
 async def cmd_scarica(event) -> None:
     if not is_allowed(event):
         return await deny(event)
@@ -56,7 +62,6 @@ async def cmd_scarica(event) -> None:
         raise events.StopPropagation
     await _do_scarica_search(event, query)
     raise events.StopPropagation
-
 
 
 async def on_scarica_query_text(event) -> None:
@@ -82,7 +87,6 @@ async def on_scarica_query_text(event) -> None:
     title = f"🔎 Searching: <b>{_esc(text)}</b>\nWhich site?\n\n" + title
     await event.respond(title, buttons=buttons, parse_mode="html")
     raise events.StopPropagation
-
 
 
 async def on_remote_pick(event) -> None:
@@ -129,7 +133,6 @@ async def on_remote_pick(event) -> None:
     )
 
 
-
 async def on_season_pick(event) -> None:
     await event.answer()
     if not is_allowed(event):
@@ -142,7 +145,6 @@ async def on_season_pick(event) -> None:
         return
     head, buttons = _episode_view(item.get("title", "?"), token, idx, season, int(count or 0), 0)
     await event.edit(head, buttons=buttons, parse_mode="html")
-
 
 
 async def on_episode_page(event) -> None:
@@ -162,7 +164,6 @@ async def on_episode_page(event) -> None:
         pass
 
 
-
 async def on_season_all(event) -> None:
     await event.answer()
     if not is_allowed(event):
@@ -177,7 +178,6 @@ async def on_season_all(event) -> None:
     await _start_remote_download(event, item, season, "*", expected=expected)
 
 
-
 async def on_episode_pick(event) -> None:
     await event.answer()
     if not is_allowed(event):
@@ -189,7 +189,6 @@ async def on_episode_pick(event) -> None:
         await event.edit("Selection expired. Redo /scarica.")
         return
     await _start_remote_download(event, item, season, episode, expected=1)
-
 
 
 async def cmd_sito(event) -> None:
@@ -209,7 +208,6 @@ async def cmd_sito(event) -> None:
     raise events.StopPropagation
 
 
-
 async def on_site_page(event) -> None:
     await event.answer()
     if not is_allowed(event):
@@ -225,7 +223,6 @@ async def on_site_page(event) -> None:
         await event.edit(title, buttons=buttons, parse_mode="html")
     except MessageNotModifiedError:
         pass
-
 
 
 async def on_site_pick(event) -> None:
@@ -259,7 +256,6 @@ async def on_site_pick(event) -> None:
         pass
 
 
-
 async def on_research(event) -> None:
     await event.answer()
     if not is_allowed(event):
@@ -269,7 +265,6 @@ async def on_research(event) -> None:
         await event.edit("No recent search. Use /scarica <title>.")
         return
     await _do_scarica_search(event, query)
-
 
 
 async def cmd_log(event) -> None:
@@ -326,7 +321,6 @@ async def cmd_log(event) -> None:
     raise events.StopPropagation
 
 
-
 async def on_cancel_download(event) -> None:
     await event.answer()
     if not is_allowed(event):
@@ -354,7 +348,6 @@ async def on_cancel_download(event) -> None:
     await event.edit(f"❌ Cancelled: <b>{title}</b>.", parse_mode="html")
 
 
-
 async def cmd_annulla(event) -> None:
     if not is_allowed(event):
         return await deny(event)
@@ -371,7 +364,6 @@ async def cmd_annulla(event) -> None:
         buttons.append([Button.inline(f"❌ {info['title']}"[:60], f"dc:{ctok}")])
     await event.respond("Which download do you want to cancel?", buttons=buttons)
     raise events.StopPropagation
-
 
 
 async def cmd_coda(event) -> None:
@@ -408,7 +400,6 @@ async def cmd_coda(event) -> None:
     raise events.StopPropagation
 
 
-
 async def cmd_stato(event) -> None:
     if not is_allowed(event):
         return await deny(event)
@@ -433,11 +424,3 @@ async def cmd_stato(event) -> None:
     lines.append(f"  • Downloads: {slots.get('active', 0)}/{slots.get('max', 1)} active slots · {data.get('queued', 0)} queued")
     await event.respond("\n".join(lines), parse_mode="html")
     raise events.StopPropagation
-
-
-__all__ = [
-    'cmd_start', 'cmd_scarica', 'on_scarica_query_text', 'on_remote_pick',
-    'on_season_pick', 'on_episode_page', 'on_season_all', 'on_episode_pick',
-    'cmd_sito', 'on_site_page', 'on_site_pick', 'on_research', 'cmd_log',
-    'on_cancel_download', 'cmd_annulla', 'cmd_coda', 'cmd_stato',
-]

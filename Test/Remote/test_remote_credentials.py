@@ -53,6 +53,12 @@ SERVER_LOGIN = {
     "cs": {"netflixid": "SERVER-NETFLIX"},
     "Provider": {"tmdb": "SERVER-TMDB"},
 }
+_DEFAULT_LOGIN = object()
+PAYLOAD = {"name": "A Show", "type": "tv", "id": "2"}
+SEASONS = [
+    {"number": 1, "name": "Stagione 1", "episodes": [{"number": 1, "name": "Pilot"}, {"number": 2, "name": "Two"}]},
+    {"number": 3, "name": "Stagione 3", "episodes": [{"number": 1, "name": "Back"}]},
+]
 
 
 def client_login():
@@ -201,8 +207,6 @@ def test_writes_stay_in_the_overlay_and_never_reach_the_servers_file(monkeypatch
     assert overlay["zz_probe"]["token"] == "ROTATED"
     assert config_manager.login._config_dict["zz_probe"]["token"] == "STORED"
     assert not login_file.exists()
-
-
 
 
 # ── module state of a service ─────────────────────────────────────────────────
@@ -389,9 +393,6 @@ def live(api):
     server.server_close()
 
 
-_DEFAULT_LOGIN = object()
-
-
 @pytest.fixture
 def make(live):
     updates = []
@@ -412,9 +413,6 @@ def make(live):
 
     build.updates = updates
     return build
-
-
-PAYLOAD = {"name": "A Show", "type": "tv", "id": "2"}
 
 
 def test_the_server_acts_with_the_clients_token_not_its_own(make, api):
@@ -499,8 +497,6 @@ def test_rotated_tokens_come_back_to_the_client_and_never_touch_the_servers_logi
     assert {"appletv": {"token": "ROTATED-BY-LICENSE"}} in make.updates
     assert SERVER_LOGIN["appletv"]["token"] == "SERVER-OWN-TOKEN"
     assert config_manager.login._config_dict.get("appletv", {}).get("token") != "ROTATED-1"
-
-
 
 
 def test_the_servers_scraper_cache_is_keyed_by_identity(api):
@@ -758,12 +754,6 @@ def test_rows_without_raw_data_still_get_a_table_entry(monkeypatch):
 
 # ── seasons and episodes: the project's own selection ─────────────────────────
 
-SEASONS = [
-    {"number": 1, "name": "Stagione 1", "episodes": [{"number": 1, "name": "Pilot"}, {"number": 2, "name": "Two"}]},
-    {"number": 3, "name": "Stagione 3", "episodes": [{"number": 1, "name": "Back"}]},
-]
-
-
 def test_remote_series_looks_like_a_service_scraper():
     series = remote_cli.RemoteSeries("Show", 2020, SEASONS)
 
@@ -902,8 +892,6 @@ def test_replayed_login_lines_are_identical_to_a_local_run(printed, monkeypatch)
         assert line in local
 
 
-
-
 def test_a_failed_refresh_is_replayed(printed):
     with Login.recording(events := []):
         Login.refresh_try()
@@ -930,7 +918,6 @@ def test_an_anonymous_client_sees_anonymous(make, api, printed):
     make(login={}).search("appletv", "x")
 
     assert "Login type: Anonymous" in printed.getvalue()
-
 
 
 # ── the server stores nothing: the cache is the client's, carried in memory ──────────────────────────────────────────

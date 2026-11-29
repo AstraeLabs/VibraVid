@@ -31,6 +31,7 @@ REGISTRY = {
     "remote_playready_2": STOCK_PLAYREADY,
     "tagged": {**STOCK_PLAYREADY, "system": "widevine"},
 }
+QUALITY_RULES = [{"min_height": 1080, "cdm": "remote_widevine_1"}, {"cdm": "mine.wvd"}]
 
 
 class FakeSearcher:
@@ -133,9 +134,6 @@ def test_reserved_remote_ids_are_rejected(setup_cdm):
     setup_cdm("search", registry={"Search": DL_WIDEVINE})
     with pytest.raises(ValueError, match="reserved"):
         resolve_cdm("mysite")
-
-
-QUALITY_RULES = [{"min_height": 1080, "cdm": "remote_widevine_1"}, {"cdm": "mine.wvd"}]
 
 
 @pytest.mark.parametrize(

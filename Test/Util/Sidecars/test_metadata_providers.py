@@ -31,6 +31,7 @@ IMDB_MOVIE = {
     "genres": {"genres": [{"text": "Crime"}, {"text": "Drama"}]},
     "ratingsSummary": {"aggregateRating": 7.8},
 }
+TVDB_HIT = {"tvdb_id": "14156", "name": "The Irishman", "year": "2019", "aliases": [], "remote_ids": []}
 
 
 def _title(**fields):
@@ -187,9 +188,6 @@ def test_imdb_is_always_available():
 
 
 # ── TVDB provider ─────────────────────────────────────────────────────────
-
-TVDB_HIT = {"tvdb_id": "14156", "name": "The Irishman", "year": "2019", "aliases": [], "remote_ids": []}
-
 
 def test_tvdb_availability_follows_the_key(monkeypatch):
     monkeypatch.setattr("VibraVid.services._base.metadata.tvdb.tvdb_client._api_key", "")

@@ -36,7 +36,9 @@ v720.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2"
 v1080.m3u8
 """
-
+REMOTE_L1 = {"type": "custom_api_1", "secret": "k", "device_name": "L1"}
+RESOLVED_L1 = {**REMOTE_L1, "id": "remote_l1"}  # what resolve_cdm hands out: the block plus its id
+RULES = [{"min_height": 1080, "cdm": "remote_l1"}, {"cdm": "mine.wvd"}]
 
 
 def _variant_playlist(height: int) -> str:
@@ -59,11 +61,6 @@ def offline_variant_playlists(monkeypatch):
 
     monkeypatch.setattr(HLSParser, "parse_variant", parse_variant)
     monkeypatch.setattr(HLSParser, "_probe_init_segment", lambda *_: None)
-
-
-REMOTE_L1 = {"type": "custom_api_1", "secret": "k", "device_name": "L1"}
-RESOLVED_L1 = {**REMOTE_L1, "id": "remote_l1"}  # what resolve_cdm hands out: the block plus its id
-RULES = [{"min_height": 1080, "cdm": "remote_l1"}, {"cdm": "mine.wvd"}]
 
 
 class FakeSearcher:

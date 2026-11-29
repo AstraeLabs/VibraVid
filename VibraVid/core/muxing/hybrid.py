@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 
 from VibraVid.core.decryptor._subprocess_runner import run_with_progress
 from VibraVid.core.muxing.capture import capture_ffmpeg_real_time
@@ -22,6 +23,7 @@ from VibraVid.core.muxing.helper.video import get_media_metadata, is_mpegts_file
 from VibraVid.core.muxing.merge import (
     _mkvmerge_add_track,
     _mkvmerge_lang_flag,
+    default_audio_language,
     mkvmerge_chapters_args,
     mkvmerge_subtitle_args,
     prepare_chapters,
@@ -32,6 +34,7 @@ from VibraVid.core.utils.language import track_title_and_iso_lang
 from VibraVid.setup import get_dovi_tool_path, get_ffmpeg_path, get_ffprobe_path, get_mkvmerge_path
 from VibraVid.utils import config_manager, os_manager
 from VibraVid.utils.system.proc import run_logged
+from VibraVid.utils.system.tool_error import format_tool_failure, tool_name
 
 console = Console()
 
@@ -46,14 +49,9 @@ def _run_command(cmd: list[str], description: str) -> bool:
         capture_output=True, text=True, check=False, encoding="utf-8", errors="replace",
     )
     if result.returncode != 0:
-        stderr = (result.stderr or "").strip()
-        stdout = (result.stdout or "").strip()
-        if stderr:
-            logger.error(f"{description} failed: {stderr}")
-        elif stdout:
-            logger.error(f"{description} failed: {stdout}")
-        else:
-            logger.error(f"{description} failed with exit code {result.returncode}")
+        line = format_tool_failure(tool_name(cmd), result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))
+        logger.error(f"{description}: {line}")
+        console.print(f"[red]{description}: {escape(line)}")
         return False
     return True
 
@@ -523,7 +521,7 @@ def build_hybrid_output(
             _mkvmerge_add_track("audio", str(track_path), _mkvmerge_lang_flag(track), track_title_and_iso_lang(track)[0], default=(idx == 0))
         )
 
-    mux_cmd.extend(mkvmerge_subtitle_args([t for t in subtitle_tracks if Path(str(t.get("path") or "")).is_file()]))
+    mux_cmd.extend(mkvmerge_subtitle_args([t for t in subtitle_tracks if Path(str(t.get("path") or "")).is_file()], default_audio_language(audio_tracks)))
 
     if chapters:
         chapters = prepare_chapters(chapters, get_video_duration(str(base_path)), str(output_file.parent))

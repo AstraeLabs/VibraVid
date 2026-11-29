@@ -343,6 +343,7 @@ param_audio = ["-c:a", "libopus", "-b:a", "128k"]
 param_song = []
 param_final = ["-c", "copy"]
 subtitle_disposition_language = "it-it_forced"
+default_subtitle_type = ""
 merge_audio = true
 merge_subtitle = true
 force_subtitle = "auto"
@@ -362,6 +363,7 @@ extension = "mkv"
 | `param_final` | `["-c", "copy"]` | Final FFmpeg parameters; when set, takes precedence over `param_video`/`param_audio` |
 | `merge_audio`, `merge_subtitle` | `true` | Merge all audio / subtitle tracks into the output file |
 | `subtitle_disposition_language` | `"it-it_forced"` | Subtitle track to mark default/forced |
+| `default_subtitle_type` | `""` | Subtitle types that can take the *default* flag, in order: `forced`, `normal`, `sdh` (`cc` counts as `sdh`), e.g. `["normal", "sdh"]`. The first track of the first type the title has gets the flag. With `subtitle_disposition_language` only the tracks in that language count (its first track is the fallback); without it a forced track counts only in the language of the default audio. The chosen track keeps its forced / hearing-impaired flags. An unknown word is ignored with a warning. Empty: only `subtitle_disposition_language` decides |
 | `mux_dtsx` | `false` | Keep DTS:X/Atmos-lossless audio instead of dropping it at selection (ffmpeg can't demux DTS:X: needs mkvmerge) |
 | `normalize_timestamps` | `true` | After the merge, re-mux each downloaded fMP4 track with ffmpeg (`-c copy`) to reset its fragment timestamps. It is a full extra pass over the file (about 20 s for 9 GB). `false` skips it: use it with the streaming mux, where the output is already written. The cheap in-place rebase and the fix applied during the final join are not affected |
 | `extension` | `"mkv"` | Output container: `"mkv"` or `"mp4"` (CLI overrides per run) |

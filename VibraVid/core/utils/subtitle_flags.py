@@ -26,6 +26,16 @@ _ROLE_FORCED = {"forced-subtitle", "forced_subtitle", "forced"}
 _ROLE_CAPTION = {"caption", "captions"}
 _HLS_TRANSCRIBES = "transcribes-spoken-dialog"
 _HLS_DESCRIBES_SOUND = "describes-music-and-sound"
+_KIND_TO_FLAG = {
+    "forced": "forced",
+    "cc": "cc",
+    "closed_captions": "cc",
+    "closed_caption": "cc",
+    "sdh": "sdh",
+    "hearing_impaired": "hi",
+    "hard_of_hearing": "hi",
+    "hi": "hi",
+}
 
 
 @dataclass(frozen=True)
@@ -225,18 +235,6 @@ def flags_satisfy(have: SubFlags | Iterable[str], wanted: Iterable[str]) -> bool
         elif flag not in have_set:
             return False
     return True
-
-
-_KIND_TO_FLAG = {
-    "forced": "forced",
-    "cc": "cc",
-    "closed_captions": "cc",
-    "closed_caption": "cc",
-    "sdh": "sdh",
-    "hearing_impaired": "hi",
-    "hard_of_hearing": "hi",
-    "hi": "hi",
-}
 
 
 def flags_from_kind(kind: str, *, forced: bool = False) -> SubFlags:

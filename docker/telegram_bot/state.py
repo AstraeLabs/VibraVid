@@ -20,7 +20,31 @@ logging.basicConfig(
 
 log = logging.getLogger("telegram_bot")
 _LOGBUF: deque[str] = deque(maxlen=500)
-
+client: TelegramClient | None = None
+DEFAULT_SITE = "__all__"
+PREFS_FILE = STATE_DIR / "prefs.json"
+_prefs: dict[str, str] = {}
+_last_query: dict[int, str] = {}
+_awaiting_scarica_query: set[int] = set()
+_awaiting_site_search: dict[int, str] = {}
+_site_opts: list[dict] = []
+_site_opts_ts: float = 0.0
+SITE_OPTS_TTL = 300
+_pending: dict[str, dict] = {}
+PENDING_TIMEOUT = 6 * 3600
+FINALIZE_GRACE_SECONDS = 180
+SETTLE_SECONDS = 90
+__all__ = [
+    'CONFIG_PATH', 'STATE_DIR', 'PAGE_SIZE', 'EP_PAGE_SIZE', 'EP_COLS', 'log',
+    '_LOGBUF', '_RingHandler', '_ring', 'Config', 'cfg', 'client', '_REMOTE',
+    'DEFAULT_SITE', 'PREFS_FILE', '_prefs', '_last_query', '_awaiting_scarica_query',
+    '_awaiting_site_search', '_SITEOPTS_STORE', '_site_opts', '_site_opts_ts',
+    'SITE_OPTS_TTL', '_pending', '_CANCEL_TOKENS', 'PENDING_TIMEOUT',
+    'FINALIZE_GRACE_SECONDS', 'SETTLE_SECONDS',
+]
+_REMOTE: OrderedDict[str, list[dict]] = OrderedDict()
+_SITEOPTS_STORE: OrderedDict[str, list[dict]] = OrderedDict()
+_CANCEL_TOKENS: "OrderedDict[str, str]" = OrderedDict()
 
 
 class _RingHandler(logging.Handler):
@@ -31,13 +55,11 @@ class _RingHandler(logging.Handler):
             pass
 
 
-
 _ring = _RingHandler()
 _ring.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s", "%H:%M:%S"))
 _ring.setLevel(logging.INFO)
 logging.getLogger().addHandler(_ring)
 logging.getLogger("telethon").setLevel(logging.WARNING)
-
 
 
 class Config:
@@ -117,35 +139,4 @@ class Config:
         return str(self._get("gui_url", "TG_GUI_URL", "http://vibravid:8000")).rstrip("/")
 
 
-
 cfg = Config()
-client: TelegramClient | None = None
-_REMOTE: OrderedDict[str, list[dict]] = OrderedDict()
-DEFAULT_SITE = "__all__"
-PREFS_FILE = STATE_DIR / "prefs.json"
-_prefs: dict[str, str] = {}
-_last_query: dict[int, str] = {}
-_awaiting_scarica_query: set[int] = set()
-_awaiting_site_search: dict[int, str] = {}
-
-
-_SITEOPTS_STORE: OrderedDict[str, list[dict]] = OrderedDict()
-_site_opts: list[dict] = []
-_site_opts_ts: float = 0.0
-SITE_OPTS_TTL = 300
-
-_pending: dict[str, dict] = {}
-_CANCEL_TOKENS: "OrderedDict[str, str]" = OrderedDict()
-PENDING_TIMEOUT = 6 * 3600
-FINALIZE_GRACE_SECONDS = 180
-SETTLE_SECONDS = 90
-
-
-__all__ = [
-    'CONFIG_PATH', 'STATE_DIR', 'PAGE_SIZE', 'EP_PAGE_SIZE', 'EP_COLS', 'log',
-    '_LOGBUF', '_RingHandler', '_ring', 'Config', 'cfg', 'client', '_REMOTE',
-    'DEFAULT_SITE', 'PREFS_FILE', '_prefs', '_last_query', '_awaiting_scarica_query',
-    '_awaiting_site_search', '_SITEOPTS_STORE', '_site_opts', '_site_opts_ts',
-    'SITE_OPTS_TTL', '_pending', '_CANCEL_TOKENS', 'PENDING_TIMEOUT',
-    'FINALIZE_GRACE_SECONDS', 'SETTLE_SECONDS',
-]

@@ -64,6 +64,7 @@ MAX_COOLDOWN_WAIT = 120.0
 _cooldown_lock = threading.Lock()
 _cooldown_until = 0.0
 LICENSE_LOCK = threading.Lock()
+_BURNED_IN_SEGMENT = re.compile(r"/([a-z0-9]{2,8})/cenc/")
 
 
 def resolve_crunchyroll_locale(force: bool = False) -> str:
@@ -160,9 +161,6 @@ def license_bytes(response) -> bytes:
     if not content:
         raise CrunchyrollError("Crunchyroll returned an empty license response")
     return content
-
-
-_BURNED_IN_SEGMENT = re.compile(r"/([a-z0-9]{2,8})/cenc/")
 
 
 def _locale_key(locale: str) -> str:

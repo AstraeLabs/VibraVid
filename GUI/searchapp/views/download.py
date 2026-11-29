@@ -16,6 +16,7 @@ from ..forms import DownloadForm
 from ._shared import _run_download_in_thread
 
 logger = logging.getLogger(__name__)
+__all__ = ['series_metadata', 'start_download', 'available_qualities']
 
 
 @require_http_methods(["POST"])
@@ -204,6 +205,3 @@ def _inspect_media(api, item, data):
                          "audio_languages": audio_languages, "audio_supported": audio_supported,
                          "sample": description,
                          "message": "For batches, availability is checked again for each episode." if season is not None else ""})
-
-
-__all__ = ['series_metadata', 'start_download', 'available_qualities']

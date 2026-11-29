@@ -18,6 +18,7 @@ from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
 from textual.widgets import Button, DataTable, Input, Static
 
+from VibraVid.cli.command.equivalent_command import equivalent_command_builder
 from VibraVid.cli.command.queue import (
     _all_queue_paths,
     _child_command,
@@ -233,7 +234,7 @@ class QueueScreen(Screen):
         lines = [
             f"[bold cyan]Item ID:[/] {item.get('id', '?')}   [bold cyan]Queue File:[/] {os.path.basename(path)}",
             f"[bold cyan]Status:[/] {item.get('status', '?')}   [bold cyan]Attempts:[/] {item.get('attempts', 0)}",
-            f"[bold cyan]Command:[/] python manual.py {' '.join(item.get('argv', []))}",
+            f"[bold cyan]Command:[/] {escape(equivalent_command_builder.format_command(item.get('argv', [])))}",
             f"[bold cyan]Enqueued:[/] {item.get('enqueued_at', '-')}   [bold cyan]Started:[/] {item.get('started_at', '-')}   [bold cyan]Finished:[/] {item.get('finished_at', '-')}",
         ]
         if item.get("returncode") is not None:

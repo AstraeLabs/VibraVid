@@ -25,6 +25,17 @@ from .._download_infra import (
 from ._shared import _tag_anime_entries
 
 logger = logging.getLogger(__name__)
+__all__ = [
+    'get_downloads_json',
+    'confirm_manual_tracks',
+    'get_downloads_summary',
+    'kill_download',
+    'remove_queued_download',
+    'clear_queued_downloads',
+    'kill_and_clear_queue',
+    'clear_download_history',
+    'stop_all_downloads',
+]
 
 
 def get_downloads_json(request: HttpRequest) -> JsonResponse:
@@ -282,16 +293,3 @@ def clear_download_history(request: HttpRequest) -> JsonResponse:
         except Exception as e:
             return JsonResponse({"status": "error", "message": str(e)}, status=500)
     return JsonResponse({"status": "error", "message": "Method not allowed"}, status=405)
-
-
-__all__ = [
-    'get_downloads_json',
-    'confirm_manual_tracks',
-    'get_downloads_summary',
-    'kill_download',
-    'remove_queued_download',
-    'clear_queued_downloads',
-    'kill_and_clear_queue',
-    'clear_download_history',
-    'stop_all_downloads',
-]

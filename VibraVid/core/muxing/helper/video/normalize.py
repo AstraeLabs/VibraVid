@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from VibraVid.setup import get_ffmpeg_path
+from VibraVid.utils.system.tool_error import format_tool_failure
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def _normalize_with_flux(src_path: Path, flux_path: str, log: logging.Logger) ->
         return None
 
     if result.returncode != 0 or not norm_path.exists() or norm_path.stat().st_size <= 0:
-        log.warning(f"[normalize] flux progressive failed (rc={result.returncode}), using ffmpeg: {(result.stderr or '')[-300:]}")
+        log.warning(f"[normalize] {format_tool_failure('flux', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}; using ffmpeg")
         try:
             norm_path.unlink(missing_ok=True)
         except OSError:
@@ -100,7 +101,7 @@ def normalize_timestamps(src_path: Path, log: logging.Logger | None = None, flux
         return None
 
     if result.returncode != 0 or not norm_path.exists() or norm_path.stat().st_size <= 0:
-        log.error(f"[normalize] timestamp normalization failed (rc={result.returncode}): {(result.stderr or '')[-400:]}")
+        log.error(f"[normalize] timestamp normalization: {format_tool_failure('ffmpeg', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}")
         try:
             norm_path.unlink(missing_ok=True)
         except Exception:

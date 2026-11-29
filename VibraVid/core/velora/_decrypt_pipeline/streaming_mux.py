@@ -375,6 +375,7 @@ class StreamingMuxMixin:
         cmd += build_subtitle_disposition_args(
             [_subtitle_disposition_info(e) for e in subtitle_entries],
             get_configured_disposition_language(),
+            audio_lang=audio_infos[0][1] if audio_infos else "",
         )
 
         if chapter_input_idx is not None:

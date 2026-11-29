@@ -5,8 +5,11 @@ import os
 import subprocess
 from pathlib import Path
 
+from rich.markup import escape
+
 from VibraVid.core.ui.bar_manager import console
 from VibraVid.setup import get_ffmpeg_path, get_flux_path
+from VibraVid.utils.system.tool_error import format_tool_failure
 
 from .detect import detect_subtitle_format, fix_subtitle_extension
 from .sanitize import sanitize_vtt_file
@@ -72,7 +75,9 @@ def convert_subtitle(subtitle_path: str, target_format: str, chunk_offsets: list
             logger.info(f"convert_subtitle OK -> {os.path.basename(output_path)}")
             return output_path
         else:
-            console.print(f"[red]    Failed to convert subtitle to {target_format}: {result.stderr}")
+            line = format_tool_failure("ffmpeg", result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))
+            logger.error(f"convert_subtitle to {target_format}: {line}")
+            console.print(f"[red]    Failed to convert subtitle to {target_format}: {escape(line)}")
             return None
 
     except Exception as e:
@@ -99,7 +104,7 @@ def extract_vtt_from_wvtt_mp4(wvtt_path: str, output_vtt_path: str | None = None
             sanitize_vtt_file(output_vtt_path)
             return output_vtt_path
         else:
-            logger.warning(f"extract_vtt_from_wvtt_mp4 [flux] failed (rc={result.returncode}): {result.stderr.strip()[:200]}")
+            logger.warning(f"extract_vtt_from_wvtt_mp4: {format_tool_failure('flux', result.returncode, getattr(result, 'stdout', None), getattr(result, 'stderr', None))}")
 
     except Exception as exc:
         logger.warning(f"extract_vtt_from_wvtt_mp4 [flux] exception: {exc}")
