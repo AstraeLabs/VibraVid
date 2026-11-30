@@ -51,9 +51,19 @@
 			della fila si legge attraverso il logo (§7.4).
 		{% endcomment %}
 		<header class="cn-top{% block top_float %}{% endblock %}" id="cn-top">
+			{% comment %}
+				Small screens: the row of sections does not fit and, in landscape,
+				never reaches the 760px breakpoint, so the links end up off-screen.
+				The burger takes over below 900px and opens the same <nav>, stacked.
+			{% endcomment %}
+			<button class="cn-burger" type="button" id="cn-burger"
+			        aria-controls="cn-menu" aria-expanded="false" aria-label="Sections">
+				<span></span><span></span><span></span>
+			</button>
+
 			<a class="cn-wordmark" href="{% url 'search_home' %}">ARRO<i>WAR</i></a>
 
-			<nav class="cn-menu" aria-label="Sections">
+			<nav class="cn-menu" aria-label="Sections" id="cn-menu">
 				<a href="{% url 'search_home' %}"
 				   {% if nav_active == 'search' %}aria-current="page"{% endif %}>Search</a>
 				<a href="{% url 'download_dashboard' %}"
@@ -75,6 +85,42 @@
 				<a class="cn-donate" href="https://www.paypal.com/donate/?hosted_button_id=UXTWMT8P6HE2C" target="_blank" rel="noopener">Donate</a>
 			</div>
 		</header>
+
+		<script>
+			(function () {
+				"use strict";
+				var burger = document.getElementById("cn-burger");
+				var menu = document.getElementById("cn-menu");
+				if (!burger || !menu) return;
+
+				function setOpen(open) {
+					menu.classList.toggle("is-open", open);
+					burger.setAttribute("aria-expanded", String(open));
+				}
+
+				burger.addEventListener("click", function (event) {
+					event.stopPropagation();
+					setOpen(!menu.classList.contains("is-open"));
+				});
+				menu.addEventListener("click", function (event) {
+					if (event.target.closest("a")) setOpen(false);
+				});
+				document.addEventListener("click", function (event) {
+					if (!menu.classList.contains("is-open")) return;
+					if (!menu.contains(event.target) && !burger.contains(event.target)) setOpen(false);
+				});
+				document.addEventListener("keydown", function (event) {
+					if (event.key !== "Escape" || !menu.classList.contains("is-open")) return;
+					// focus inside the menu would be lost when it hides: give it back to the burger
+					var hadFocus = menu.contains(document.activeElement);
+					setOpen(false);
+					if (hadFocus) burger.focus();
+				});
+				window.addEventListener("resize", function () {
+					if (window.innerWidth > 900) setOpen(false);
+				});
+			})();
+		</script>
 
 		{% comment %}
 			App-update banner (not the "Update binaries" panel in Settings, which
