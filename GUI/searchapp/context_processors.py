@@ -42,6 +42,13 @@ def i18n_context(request):
     }
 
 
+def quality_context(request):
+    """Expose the highest selectable video quality (``[DOWNLOAD] max_quality``)."""
+    from VibraVid.core.utils.quality import max_selectable_quality
+
+    return {"max_quality": max_selectable_quality()}
+
+
 def version_context(request):
     """Add version to template context."""
     from .security import gui_auth_enabled, service_upload_allowed

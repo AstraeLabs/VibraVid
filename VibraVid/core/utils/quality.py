@@ -3,12 +3,38 @@ import re
 
 from .resolution import classify_resolution
 
+# Default ceiling on the quality a user may pick in the GUI/Watchlist, kept at
+# 1080p so behaviour is unchanged unless the ceiling is raised in config.
+DEFAULT_MAX_QUALITY = 1080
+# Highest tier classify_resolution can label; a config value above this would
+# only ever reject every real stream, so clamp to it.
+_TOP_TIER_HEIGHT = 4320
+
+
+def max_selectable_quality() -> int:
+    """Highest video height a user may pick in the GUI/Watchlist.
+
+    Read from ``[DOWNLOAD] max_quality`` (a pixel height, e.g. ``1080``,
+    ``1440``, ``2160``; a trailing ``p`` is tolerated). Defaults to
+    :data:`DEFAULT_MAX_QUALITY` for backwards compatibility and is clamped to
+    the tiers the classifier knows. This limits only manual selection: the
+    automatic ``select_video = "best"`` path always takes the highest the
+    source offers and is not bound by this value.
+    """
+    from VibraVid.utils import config_manager
+    raw = config_manager.config.get("DOWNLOAD", "max_quality", default=DEFAULT_MAX_QUALITY)
+    try:
+        height = int(str(raw).strip().lower().rstrip("p"))
+    except (TypeError, ValueError):
+        height = DEFAULT_MAX_QUALITY
+    return max(1, min(height, _TOP_TIER_HEIGHT))
+
 
 def normalize_quality(value: str | None) -> str:
     value = str(value or "").strip().lower()
     if value in {"", "config"}:
         return ""
-    if not re.fullmatch(r"[1-9][0-9]{1,3}p", value) or int(value[:-1]) > 1080:
+    if not re.fullmatch(r"[1-9][0-9]{1,3}p", value) or int(value[:-1]) > max_selectable_quality():
         raise ValueError("Invalid video quality")
     return value
 

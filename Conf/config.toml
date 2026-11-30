@@ -57,6 +57,11 @@ segment_delay_jitter_seconds = 0
 subtitle_resolve_workers = 4
 # "best", "worst" or a number
 select_video = "best"
+# Highest quality offered in the GUI/Watchlist pickers, as a pixel height
+# (1080 = Full HD, 1440 = 2K/QHD, 2160 = 4K/UHD). Raise it to pick or monitor
+# 2K/4K. This limits manual selection only; select_video = "best" above always
+# grabs the highest the source offers regardless of this value.
+max_quality = 1080
 # Examples:
 #   "ita|eng"          languages in order of preference
 #   "1ita|2eng"        numbered slots, exclusive priority (skips the download if none is found)
