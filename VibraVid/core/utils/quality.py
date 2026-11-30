@@ -9,6 +9,8 @@ DEFAULT_MAX_QUALITY = 1080
 # Highest tier classify_resolution can label; a config value above this would
 # only ever reject every real stream, so clamp to it.
 _TOP_TIER_HEIGHT = 4320
+# The steps the GUI/Watchlist pickers always offer (a provider may list others, e.g. 900p), highest first
+STANDARD_QUALITIES = ("4320p", "2880p", "2160p", "1440p", "1080p", "720p", "480p")
 
 
 def max_selectable_quality() -> int:
@@ -28,6 +30,12 @@ def max_selectable_quality() -> int:
     except (TypeError, ValueError):
         height = DEFAULT_MAX_QUALITY
     return max(1, min(height, _TOP_TIER_HEIGHT))
+
+
+def selectable_qualities() -> list[str]:
+    """The standard steps up to ``max_selectable_quality()``, highest first: one list for the server and the pickers."""
+    ceiling = max_selectable_quality()
+    return [quality for quality in STANDARD_QUALITIES if int(quality[:-1]) <= ceiling]
 
 
 def normalize_quality(value: str | None) -> str:

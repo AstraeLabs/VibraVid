@@ -43,10 +43,10 @@ def i18n_context(request):
 
 
 def quality_context(request):
-    """Expose the highest selectable video quality (``[DOWNLOAD] max_quality``)."""
-    from VibraVid.core.utils.quality import max_selectable_quality
+    """The highest selectable video quality (``[DOWNLOAD] max_quality``) and the steps the pickers offer up to it."""
+    from VibraVid.core.utils.quality import max_selectable_quality, selectable_qualities
 
-    return {"max_quality": max_selectable_quality()}
+    return {"max_quality": max_selectable_quality(), "quality_targets": ",".join(selectable_qualities())}
 
 
 def version_context(request):

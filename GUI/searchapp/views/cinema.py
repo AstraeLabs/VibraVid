@@ -108,16 +108,14 @@ def cinema_search(request: HttpRequest) -> HttpResponse:
 
 def cinema_watchlist(request: HttpRequest) -> HttpResponse:
     """Watchlist: grid of watchlist items with status and actions."""
-    from VibraVid.core.utils.quality import max_selectable_quality
+    from VibraVid.core.utils.quality import max_selectable_quality, selectable_qualities
 
     from ..watchlist_auto import WATCHLIST_INTERVALS, _get_interval_seconds, watchlist_scan_running
 
     items = _watchlist_tiles()
     interval = _get_interval_seconds()
     ceiling = max_selectable_quality()
-    # Standard tiers up to the configured ceiling (1440p = 2K, 2160p = 4K).
-    targets = {q for q in ("480p", "720p", "1080p", "1440p", "2160p", "2880p", "4320p")
-               if int(q[:-1]) <= ceiling}
+    targets = set(selectable_qualities())  # standard steps up to the ceiling (1440p = 2K, 2160p = 4K)
     targets.update(i["quality"] for i in items
                    if i["quality"].endswith("p") and i["quality"][:-1].isdigit()
                    and 0 < int(i["quality"][:-1]) <= ceiling and i["quality"] != "360p")

@@ -48,7 +48,7 @@ Open `http://<host>:8000`. For Docker/NAS use the [Docker](docker.md) and [NAS](
 - **Auto-download** per item (`watchlist/auto/<id>`): for a series, enable it on a season to download newly published episodes.
 - **Run now** (`watchlist/auto-run/`): check immediately.
 - **Polling interval** (`watchlist/auto-interval/`): 15 min, 30 min, 1 h, 2 h, 4 h (default, 14400 s), 6 h, 12 h or 24 h. Saved as `DEFAULT.watchlist_interval_seconds` in `Conf/config.toml`; it overrides the `WATCHLIST_AUTO_INTERVAL_SECONDS` environment variable, which only sets the initial default.
-- **Preferred quality** (up to 1080p) per item: an episode counts as done only when a local file of that quality exists, and the watchlist waits until the provider confirms it. Quality discovery works for StreamingCommunity only; other providers use the configured quality.
+- **Preferred quality** (up to 1080p, or the `max_quality` set in `config.toml`) per item: an episode counts as done only when a local file of that quality exists, and the watchlist waits until the provider confirms it. Quality discovery works for StreamingCommunity only; other providers use the configured quality.
 
 ![Watchlist](assets/gui/watchlist.png)
 

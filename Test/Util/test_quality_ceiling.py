@@ -9,10 +9,16 @@ sys.path.insert(0, str(workspace_root))
 
 import pytest
 
+try:
+    import tomllib
+except ImportError:  # Python 3.10
+    import tomli as tomllib
+
 from VibraVid.core.utils.quality import (
     DEFAULT_MAX_QUALITY,
     max_selectable_quality,
     normalize_quality,
+    selectable_qualities,
 )
 from VibraVid.utils import config_manager
 
@@ -26,9 +32,22 @@ def max_quality():
     config_manager.config.clear_run_override("DOWNLOAD", "max_quality")
 
 
-def test_defaults_to_1080_when_unset():
-    # No override set: the shipped default governs.
-    assert max_selectable_quality() == DEFAULT_MAX_QUALITY == 1080
+def test_shipped_config_keeps_1080():
+    shipped = tomllib.loads((workspace_root / "Conf" / "config.toml").read_text(encoding="utf-8"))
+    assert shipped["DOWNLOAD"]["max_quality"] == DEFAULT_MAX_QUALITY == 1080
+
+
+def test_defaults_to_1080_when_unset(monkeypatch):
+    # A config without the key (whatever the local config.toml says): the default governs.
+    real_get = config_manager.config.get
+
+    def get(section, key, *args, **kwargs):
+        if (section, key) == ("DOWNLOAD", "max_quality"):
+            return kwargs.get("default")
+        return real_get(section, key, *args, **kwargs)
+
+    monkeypatch.setattr(config_manager.config, "get", get)
+    assert max_selectable_quality() == 1080
     assert normalize_quality("1080p") == "1080p"
     with pytest.raises(ValueError):
         normalize_quality("2160p")
@@ -75,3 +94,17 @@ def test_empty_and_config_sentinels_always_pass(max_quality):
     assert normalize_quality("") == ""
     assert normalize_quality("config") == ""
     assert normalize_quality(None) == ""
+
+
+@pytest.mark.parametrize("ceiling, expected", [
+    (1080, ["1080p", "720p", "480p"]),
+    (1440, ["1440p", "1080p", "720p", "480p"]),
+    (2160, ["2160p", "1440p", "1080p", "720p", "480p"]),
+    (720, ["720p", "480p"]),
+    (99999, ["4320p", "2880p", "2160p", "1440p", "1080p", "720p", "480p"]),
+])
+def test_selectable_qualities_follow_the_ceiling(max_quality, ceiling, expected):
+    max_quality(ceiling)
+    assert selectable_qualities() == expected
+    for quality in expected:
+        assert normalize_quality(quality) == quality

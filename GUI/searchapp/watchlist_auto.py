@@ -84,6 +84,17 @@ def _record_result(future, item_id, key, reservation, quality):
         close_old_connections()
 
 
+def _above_max_quality(quality: str) -> int | None:
+    """The ``[DOWNLOAD] max_quality`` ceiling when ``quality`` is above it (saved before it was lowered), else None."""
+    from VibraVid.core.utils.quality import max_selectable_quality, normalize_quality
+
+    try:
+        normalize_quality(quality)
+    except ValueError:
+        return max_selectable_quality()
+    return None
+
+
 def _process_item(item: WatchlistItem, force: bool = False) -> None:
     """Recheck every unfinished video, including older releases awaiting quality.
 
@@ -101,6 +112,12 @@ def _process_item(item: WatchlistItem, force: bool = False) -> None:
         audio_language = payload.get("_audio_language")
         media = Entries(**{k: v for k, v in payload.items() if k in Entries.__dataclass_fields__})
         quality = item.preferred_quality
+        ceiling = _above_max_quality(quality) if quality else None
+        if ceiling is not None:
+            # Saved before [DOWNLOAD] max_quality was lowered: say so instead of retrying a download that can't start
+            WatchlistItem.objects.filter(pk=item.pk).update(
+                auto_status=f"{quality} is above max_quality ({ceiling}p): raise it in config.toml or pick a lower quality")
+            return
         seasons = []
         if media.is_movie or item.is_movie:
             videos = [(None, None)]

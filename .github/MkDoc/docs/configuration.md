@@ -222,6 +222,7 @@ segment_delay_seconds = 0
 segment_delay_jitter_seconds = 0
 subtitle_resolve_workers = 4
 select_video = "best"
+max_quality = 1080
 select_audio = "ita|eng"
 select_subtitle = "ita|eng"
 extract_embedded_cc = false
@@ -277,6 +278,8 @@ temp_root = ""
 | `"false"` | Skip video |
 
 Native `key=value` filters combine constraints with `:`: `r=` resolution, `c=` codec, `b=` bitrate, `i=` manifest id (regex), `f=` fallback (`best`/`worst`/`all`), e.g. `"r=1080:c=hvc1:f=best"`.
+
+`max_quality` (default `1080`, a pixel height: `1440` = 2K, `2160` = 4K) is the highest quality the GUI and Watchlist quality pickers offer. It only limits a quality you pick by hand: `select_video = "best"` still takes the highest the source has. A Watchlist title saved at a quality above a lowered `max_quality` is not downloaded and says so in its status.
 
 **Audio**
 
