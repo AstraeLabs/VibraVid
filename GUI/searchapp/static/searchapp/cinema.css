@@ -227,7 +227,11 @@
 
 .cn-reel {
   display: flex; gap: 16px; overflow-x: auto;
-  padding: 4px var(--cn-pad) 18px;
+  /* overflow-x:auto computes overflow-y to auto as well, so this box clips
+     vertically too. The hover lift below moves the poster 6px up (plus ~2px from
+     the 1.02 scale): with 4px of top padding the card's top edge, rounded
+     corners included, was cut off. 14px leaves the lift inside the box. */
+  padding: 14px var(--cn-pad) 18px;
   scroll-snap-type: x proximity; scrollbar-width: none;
   mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
