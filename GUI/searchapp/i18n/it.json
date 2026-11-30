@@ -348,7 +348,7 @@
   "Quality": "Qualità",
   "Video quality": "Qualità video",
   "Check qualities": "Controlla le qualità",
-  "Up to 1080p. Unavailable qualities can be monitored in Watchlist.": "Fino a 1080p. Le qualità non disponibili si possono monitorare nella Watchlist.",
+  "Up to {height}p. Unavailable qualities can be monitored in Watchlist.": "Fino a {height}p. Le qualità non disponibili si possono monitorare nella Watchlist.",
   "Choose tracks manually": "Scegli le tracce manualmente",
   "This provider checks audio when the video is prepared. Missing selected audio stops that video.": "Questo provider controlla l'audio quando il video viene preparato. Se manca l'audio selezionato, quel video si ferma.",
   "Source audio:": "Audio della fonte:",
@@ -493,5 +493,6 @@
   "Not a valid GitHub archive.": "Archivio GitHub non valido.",
   "Classic can't be deleted.": "Classic non si può eliminare.",
   "This is the active theme: activate another one first.": "È il tema attivo: prima attivane un altro.",
-  "This theme is not in the themes folder.": "Questo tema non è nella cartella dei temi."
+  "This theme is not in the themes folder.": "Questo tema non è nella cartella dei temi.",
+  "Choose a quality up to {height}p.": "Scegli una qualità fino a {height}p."
 }

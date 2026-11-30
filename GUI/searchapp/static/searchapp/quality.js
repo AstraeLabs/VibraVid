@@ -1,7 +1,9 @@
 (function () {
     "use strict";
     const config = document.currentScript.dataset;
-    const targets = ["1080p", "720p", "480p"];
+    // [DOWNLOAD] max_quality and the standard steps up to it, from the server (one list for every picker)
+    const maxQuality = parseInt(config.maxQuality, 10) || 1080;
+    const targets = (config.qualityTargets || "1080p,720p,480p").split(",").filter(Boolean);
     const shared = document.querySelector("#cn-series-quality .cn-quality-picker");
     function field(form, name, value) {
         let input = form.elements.namedItem(name);
@@ -44,7 +46,7 @@
     function populate(picker, available) {
         const select = picker.querySelector("select"), selected = select.value;
         select.replaceChildren(new Option("Use config", ""));
-        const qualities = [...new Set([...targets, selected, ...(available || [])])].filter(q => /^\d+p$/.test(q) && parseInt(q) <= 1080 && q !== "360p");
+        const qualities = [...new Set([...targets, selected, ...(available || [])])].filter(q => /^\d+p$/.test(q) && parseInt(q) <= maxQuality && q !== "360p");
         qualities.sort((a, b) => parseInt(b) - parseInt(a)).forEach(q => {
             const suffix = available === null ? " - check availability" : available.includes(q) ? " - available" : " - Watchlist";
             select.add(new Option(q + suffix, q));

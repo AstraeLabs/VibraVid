@@ -1,6 +1,9 @@
 (function () {
     "use strict";
     const config = document.currentScript.dataset;
+    // [DOWNLOAD] max_quality and the standard steps up to it, from the server (one list for every picker)
+    const maxQuality = parseInt(config.maxQuality, 10) || 1080;
+    const targets = (config.qualityTargets || "1080p,720p,480p").split(",").filter(Boolean);
     const confirmed = new WeakSet();
     let active = false;
     document.addEventListener("submit", async event => {
@@ -28,8 +31,8 @@
         const quality = dialog.querySelector(".watch-quality");
         const selectedQuality = data.get("quality") || "";
         quality.add(new Option("Use config", ""));
-        const qualities = [...new Set(["1080p", "720p", "480p", selectedQuality])]
-            .filter(value => /^\d+p$/.test(value) && parseInt(value) <= 1080 && value !== "360p")
+        const qualities = [...new Set([...targets, selectedQuality])]
+            .filter(value => /^\d+p$/.test(value) && parseInt(value) <= maxQuality && value !== "360p")
             .sort((a, b) => parseInt(b) - parseInt(a));
         qualities.forEach(value => quality.add(new Option(value, value)));
         quality.value = qualities.includes(selectedQuality) ? selectedQuality : "";

@@ -87,8 +87,8 @@ class DownloadForm(forms.Form):
             raise forms.ValidationError(str(exc)) from exc
 
     def clean_quality(self):
-        from VibraVid.core.utils.quality import normalize_quality
+        from VibraVid.core.utils.quality import max_selectable_quality, normalize_quality
         try:
             return normalize_quality(self.cleaned_data.get("quality"))
         except ValueError as exc:
-            raise forms.ValidationError("Choose a quality up to 1080p.") from exc
+            raise forms.ValidationError(f"Choose a quality up to {max_selectable_quality()}p.") from exc

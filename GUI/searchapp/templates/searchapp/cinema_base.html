@@ -164,13 +164,17 @@
 
         {{ audio_language_config|json_script:"cn-audio-config" }}
         <script src="{% static 'searchapp/audio_languages.js' %}?v={{ app_version }}&audio_ui=2"></script>
-        <script src="{% static 'searchapp/quality.js' %}"
+        <script src="{% static 'searchapp/quality.js' %}?v={{ app_version }}"
                 data-quality-url="{% url 'available_qualities' %}"
                 data-download-url="{% url 'start_download' %}"
-                data-watchlist-url="{% url 'add_to_watchlist' %}"></script>
-        <script src="{% static 'searchapp/watchlist_picker.js' %}"
                 data-watchlist-url="{% url 'add_to_watchlist' %}"
-                data-metadata-url="{% url 'series_metadata' %}"></script>
+                data-max-quality="{{ max_quality }}"
+                data-quality-targets="{{ quality_targets }}"></script>
+        <script src="{% static 'searchapp/watchlist_picker.js' %}?v={{ app_version }}"
+                data-watchlist-url="{% url 'add_to_watchlist' %}"
+                data-metadata-url="{% url 'series_metadata' %}"
+                data-max-quality="{{ max_quality }}"
+                data-quality-targets="{{ quality_targets }}"></script>
         <script src="{% static 'scheduleapp/schedule.js' %}"
                 data-css="{% static 'scheduleapp/schedule.css' %}"
                 data-csrf="{{ csrf_token }}"
