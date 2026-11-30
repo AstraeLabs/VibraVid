@@ -110,7 +110,11 @@
 					if (!menu.contains(event.target) && !burger.contains(event.target)) setOpen(false);
 				});
 				document.addEventListener("keydown", function (event) {
-					if (event.key === "Escape") setOpen(false);
+					if (event.key !== "Escape" || !menu.classList.contains("is-open")) return;
+					// focus inside the menu would be lost when it hides: give it back to the burger
+					var hadFocus = menu.contains(document.activeElement);
+					setOpen(false);
+					if (hadFocus) burger.focus();
 				});
 				window.addEventListener("resize", function () {
 					if (window.innerWidth > 900) setOpen(false);

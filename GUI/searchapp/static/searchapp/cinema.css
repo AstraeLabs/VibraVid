@@ -871,6 +871,12 @@ a.cn-tile:focus-visible { outline: 2px solid var(--cn-gold); outline-offset: 3px
   .cn .cn-menu.is-open a[aria-current="page"] { color: var(--cn-hot); }
 }
 
+/* Phones: with the GUI login on, Logout is a sixth item and the row wrapped at 384-390px.
+   The version tag goes (Settings shows it too), so the row still fits. */
+@media (max-width: 480px) {
+  .cn .cn-vtag { display: none; }
+}
+
 /* Very small phones (320-380px): one more notch, so the row still fits. */
 @media (max-width: 380px) {
   .cn .cn-top { gap: 6px; padding: 8px 10px; }
