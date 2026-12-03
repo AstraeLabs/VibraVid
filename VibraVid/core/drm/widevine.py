@@ -236,8 +236,8 @@ def _get_widevine_keys(
             # Create license challenge
             if isinstance(cdm, DecryptLabsCdm) and kid_info and kid_info != "n/a":
                 cdm.set_required_kids([kid_info], session_id)
-            challenge = cdm.get_license_challenge(session_id, PSSH(pssh), **({"ask_cache": False} if fresh_license and isinstance(cdm, DecryptLabsCdm) else {}))
-            if not challenge and isinstance(cdm, DecryptLabsCdm):
+            challenge = cdm.get_license_challenge(session_id, PSSH(pssh), **({"ask_cache": False} if fresh_license and isinstance(cdm, (DecryptLabsCdm, AnalChromeCdm)) else {}))
+            if not challenge and isinstance(cdm, (DecryptLabsCdm, AnalChromeCdm)):
                 for key_obj in cdm.get_keys(session_id):
                     if key_obj.type == "CONTENT":
                         accumulate_content_key(all_content_keys, extracted_kids, key_obj.kid.hex, key_obj.key.hex())

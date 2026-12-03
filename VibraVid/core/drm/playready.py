@@ -8,6 +8,7 @@ import os
 from rich.console import Console
 
 from VibraVid.core.decryptor import KeysManager
+from VibraVid.core.drm.cdm.remote.analchrome import AnalChromeCdm
 from VibraVid.core.drm.cdm.remote.decryptlabs import DecryptLabsCdm
 from VibraVid.core.drm.cdm.remote.remote_cdm_api import build_remote_cdm, remote_label
 from VibraVid.core.drm.system import _DRMSystems, accumulate_content_key, cdm_load_line, normalize_kid
@@ -29,6 +30,7 @@ def get_playready_keys(
     license_data: dict = None,
     license_request_fn=None,
     cdm_origin: str | None = None,
+    fresh_license: bool = False,
 ):
     """
     Extract PlayReady CONTENT keys (KID/KEY) from a license.
@@ -73,7 +75,16 @@ def get_playready_keys(
         cdm_device_path = None  # a local_cdm block was chosen explicitly: a plain device file must not win over it
 
     return _get_playready_keys_local_cdm(
-        pssh_list, license_url, cdm_device_path, cdm_remote_api, cdm_local, headers, license_data, license_request_fn, cdm_origin
+        pssh_list,
+        license_url,
+        cdm_device_path,
+        cdm_remote_api,
+        cdm_local,
+        headers,
+        license_data,
+        license_request_fn,
+        cdm_origin,
+        fresh_license,
     )
 
 
@@ -87,8 +98,9 @@ def _get_playready_keys_local_cdm(
     license_data: dict = None,
     license_request_fn=None,
     cdm_origin: str | None = None,
+    fresh_license: bool = False,
 ):
-    """Extract PlayReady keys using local or remote CDM device."""
+    """Extract PlayReady keys using local or remote CDM device. *fresh_license*: a remote CDM API must not answer from its own key cache."""
     if license_url is None and license_request_fn is None:
         logger.error("PlayReady: no license_url and no license_request_fn — cannot request a license, skipping CDM")
         console.print("[red]No license URL and no custom license request function — skipping CDM extraction.")
@@ -171,9 +183,15 @@ def _get_playready_keys_local_cdm(
                 cdm.set_pssh_b64(pssh, session_id)
                 if kid_info and kid_info != "n/a":
                     cdm.set_required_kids([kid_info], session_id)
-            challenge = cdm.get_license_challenge(session_id, pssh_obj.wrm_headers[0])
+            elif isinstance(cdm, AnalChromeCdm):
+                cdm.set_pssh_b64(pssh, session_id)
+            challenge = cdm.get_license_challenge(
+                session_id,
+                pssh_obj.wrm_headers[0],
+                **({"ask_cache": False} if fresh_license and isinstance(cdm, (DecryptLabsCdm, AnalChromeCdm)) else {}),
+            )
 
-            if not challenge and isinstance(cdm, DecryptLabsCdm):
+            if not challenge and isinstance(cdm, (DecryptLabsCdm, AnalChromeCdm)):
                 for key_obj in cdm.get_keys(session_id):
                     accumulate_content_key(all_content_keys, extracted_kids, key_obj.key_id.hex, key_obj.key.hex())
                 continue

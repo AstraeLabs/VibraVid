@@ -206,8 +206,116 @@ def test_analchrome_remote_cdm_factory_and_endpoints(monkeypatch):
     with pytest.raises(ValueError, match="host"):
         build_remote_cdm({"id": "analchrome", "secret": "tok"}, "widevine")
 
-    with pytest.raises(ValueError, match="Widevine only"):
-        build_remote_cdm({"id": "analchrome"}, "playready")
+    with pytest.raises(ValueError, match="does not support system"):
+        build_remote_cdm({"id": "analchrome", "host": "https://cdm.example.com"}, "fairplay")
+
+
+def test_analchrome_playready_sl2k_challenge_and_license(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+    from VibraVid.setup.device_install import remote_cdm_system
+
+    assert remote_cdm_system({"id": "analchrome_sl2k", "type": "analchrome", "scheme": "sl2k"}) == "playready"
+    assert remote_cdm_system({"id": "analchrome", "backend": "win", "scheme": "l2"}) == "widevine"
+    assert analchrome_cdm.label({"id": "analchrome_sl2k", "scheme": "sl2k"}) == "analchrome_sl2k SL2K"
+    assert analchrome_cdm.label({"id": "analchrome"}) == "analchrome"
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self):
+            self.headers = {}
+
+        def post(self, url, json=None, timeout=None):
+            calls.append((url, json))
+            if url.endswith("/challenge"):
+                return FakeResponse({"session_id": "srv-1", "challenge": "Q0hBTA=="}, 200)
+            return FakeResponse({"status": "ok", "keys": [{"kid": KID_A, "key": KEY_A}]}, 200)
+
+    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeSession)
+
+    cfg = {"id": "analchrome_sl2k", "type": "analchrome", "host": "https://cdm.example.com", "secret": "tok", "backend": "win", "scheme": "sl2k"}
+    cdm = build_remote_cdm(cfg, "playready")
+    wrm = '<WRMHEADER version="4.2.0.0"></WRMHEADER>'
+
+    sid = cdm.open()
+    assert cdm.get_license_challenge(sid, wrm) == b"CHAL"
+    challenge = calls[0][1]
+    # a WRM header is sent as its own bytes; PlayReady carries no Widevine certificate, and each call names the device itself
+    assert base64.b64decode(challenge["pssh"]) == wrm.encode()
+    assert challenge["system"] == "win" and challenge["scheme"] == "sl2k"
+    assert "certificate" not in challenge and "session_id" not in challenge
+
+    cdm.parse_license(sid, "<License>xml</License>")
+    assert base64.b64decode(calls[1][1]["license"]) == b"<License>xml</License>"
+    assert [(k.kid.hex, k.key.hex()) for k in cdm.get_keys(sid)] == [(KID_A, KEY_A)]
+    cdm.close(sid)
+
+    # without backend/scheme in the block a PlayReady build still targets the SL2000 device
+    bare = build_remote_cdm({"id": "analchrome", "host": "https://cdm.example.com"}, "playready")
+    assert (bare._backend, bare._scheme) == ("win", "sl2k")
+
+
+def test_analchrome_server_cache_is_asked_for_and_can_be_refused(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self):
+            self.headers = {}
+
+        def post(self, url, json=None, timeout=None):
+            calls.append((url, json))
+            return FakeResponse({"from_cache_db": True, "keys": [{"kid": KID_A, "key": KEY_A}, {"kid": KID_B, "key": ""}]}, 200)
+
+    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeSession)
+    cfg = {"id": "analchrome", "host": "https://cdm.example.com"}
+
+    cdm = build_remote_cdm(cfg, "widevine")
+    sid = cdm.open()
+    # served from the server's key cache: no challenge, no license round trip, the keys are ready; a key without value is dropped
+    assert cdm.get_license_challenge(sid, PSSH(WV_PSSH)) == b""
+    assert calls[0][1]["use_cache"] is True
+    assert [(k.kid.hex, k.key.hex()) for k in cdm.get_keys(sid)] == [(KID_A, KEY_A)]
+    cdm.parse_license(sid, b"LIC")  # nothing to send: the cached keys stay
+    assert len(calls) == 1 and len(cdm.get_keys(sid)) == 1
+
+    # a fresh license (vault cache bypassed) leaves use_cache out, and use_cache = false in the block does too
+    cdm.get_license_challenge(sid, PSSH(WV_PSSH), ask_cache=False)
+    assert "use_cache" not in calls[1][1]
+    off = build_remote_cdm({**cfg, "use_cache": False}, "widevine")
+    off.get_license_challenge(off.open(), PSSH(WV_PSSH))
+    assert "use_cache" not in calls[2][1]
+    cdm.close(sid)
+
+    # a server that does not answer from cache and a session never asked for a challenge
+    fresh = build_remote_cdm(cfg, "widevine")
+    with pytest.raises(analchrome_cdm.InvalidSession):
+        fresh.parse_license(fresh.open(), b"LIC")
+
+
+def test_analchrome_playready_uses_the_pssh_set_for_the_session(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self):
+            self.headers = {}
+
+        def post(self, url, json=None, timeout=None):
+            calls.append(json)
+            return FakeResponse({"session_id": "srv-1", "challenge": "Q0hBTA=="}, 200)
+
+    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeSession)
+    pr = build_remote_cdm({"id": "analchrome_sl2k", "type": "analchrome", "host": "https://cdm.example.com", "scheme": "sl2k"}, "playready")
+    sid = pr.open()
+    pr.set_pssh_b64("UFNTSA==", sid)
+    pr.get_license_challenge(sid, '<WRMHEADER version="4.2.0.0"></WRMHEADER>')
+    assert calls[0]["pssh"] == "UFNTSA=="  # the whole PSSH box, which the server needs to know the key ids
+
+    with pytest.raises(analchrome_cdm.InvalidSession):
+        pr.set_pssh_b64("UFNTSA==", b"unknown-session")
 
 
 def test_remote_client_is_picked_from_the_block_id():

@@ -678,6 +678,7 @@ class DRMManager:
                 license_data=license_data,
                 license_request_fn=license_request_fn,
                 cdm_origin=self.playready_cdm_origin,
+                fresh_license=self._bypass_cache(),
             )
         return (lambda *args, **kwargs: None), {}
 

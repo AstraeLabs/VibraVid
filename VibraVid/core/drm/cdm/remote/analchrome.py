@@ -43,7 +43,15 @@ def _pssh_to_bytes(pssh_or_wrm) -> bytes:
 
 
 class AnalChromeCdm:
-    def __init__(self, host: str, secret: str = "", backend: str | None = None, scheme: str | None = None, **_ignored):
+    def __init__(
+        self,
+        host: str,
+        secret: str = "",
+        backend: str | None = None,
+        scheme: str | None = None,
+        use_cache: bool = True,
+        **_ignored,
+    ):
         host = str(host or "").strip().rstrip("/")
         if not host:
             raise ValueError("AnalChrome CDM: 'host' is required")
@@ -52,6 +60,7 @@ class AnalChromeCdm:
         self.secret = str(secret or "").strip()
         self._backend = str(backend).strip().lower() if backend else None
         self._scheme = str(scheme).strip().lower() if scheme else None
+        self._use_cache = bool(use_cache)
         self._is_playready = (
             (self._backend in _PR_MARKERS)
             or (self._scheme is not None and (self._scheme in _PR_MARKERS or self._scheme.startswith("sl")))
@@ -66,19 +75,27 @@ class AnalChromeCdm:
 
         self._sessions: dict[bytes, str | None] = {}
         self._pending_cert: dict[bytes, tuple[bool, str | None]] = {}
+        self._pssh_b64: dict[bytes, str | None] = {}
         self._cached_keys: dict[bytes, list[Key]] = {}
 
     def open(self) -> bytes:
         session_id = secrets.token_bytes(16)
         self._sessions[session_id] = None
         self._pending_cert[session_id] = (False, None)
+        self._pssh_b64[session_id] = None
         self._cached_keys[session_id] = []
         return session_id
 
     def close(self, session_id: bytes) -> None:
         self._sessions.pop(session_id, None)
         self._pending_cert.pop(session_id, None)
+        self._pssh_b64.pop(session_id, None)
         self._cached_keys.pop(session_id, None)
+
+    def set_pssh_b64(self, pssh_b64: str | None, session_id: bytes) -> None:
+        if session_id not in self._sessions:
+            raise InvalidSession(f"AnalChrome CDM: invalid session ID: {session_id.hex()}")
+        self._pssh_b64[session_id] = str(pssh_b64).strip() if pssh_b64 else None
 
     def set_service_certificate(self, session_id: bytes, certificate) -> None:
         if session_id not in self._sessions:
@@ -94,12 +111,24 @@ class AnalChromeCdm:
         # Queued locally and attached to the next /challenge call.
         self._pending_cert[session_id] = (True, cert_b64)
 
-    def get_license_challenge(self, session_id: bytes, pssh_or_wrm, *_args, **_kwargs) -> bytes:
+    def get_license_challenge(
+        self, session_id: bytes, pssh_or_wrm, *_args, ask_cache: bool | None = None, **_kwargs
+    ) -> bytes:
         if session_id not in self._sessions:
             raise InvalidSession(f"AnalChrome CDM: invalid session ID: {session_id.hex()}")
 
-        pssh_bytes = _pssh_to_bytes(pssh_or_wrm)
-        payload: dict = {"pssh": base64.b64encode(pssh_bytes).decode("utf-8")}
+        self._cached_keys[session_id] = []
+        pssh_override = self._pssh_b64.get(session_id) if self._is_playready else None
+        if pssh_override:
+            pssh_b64 = pssh_override
+        else:
+            pssh_b64 = base64.b64encode(_pssh_to_bytes(pssh_or_wrm)).decode("utf-8")
+
+        payload: dict = {"pssh": pssh_b64}
+        use_cache = self._use_cache if ask_cache is None else bool(ask_cache)
+        if use_cache:
+            payload["use_cache"] = True
+
         remote_sid = None if self._is_playready else self._sessions[session_id]
         if remote_sid:
             payload["session_id"] = remote_sid
@@ -121,8 +150,14 @@ class AnalChromeCdm:
             raise RuntimeError(f"AnalChrome CDM challenge failed: {r.text}")
 
         data = r.json()
-        self._sessions[session_id] = data["session_id"]
         self._pending_cert[session_id] = (False, None)
+        if data.get("from_cache_db") and data.get("keys"):
+            self._sessions[session_id] = None
+            self._cached_keys[session_id] = [Key(k["kid"], k["key"], "CONTENT") for k in data["keys"] if k.get("key")]
+            logger.info(f"AnalChrome CDM: served {len(self._cached_keys[session_id])} keys from cache DB")
+            return b""
+
+        self._sessions[session_id] = data["session_id"]
         return base64.b64decode(data["challenge"])
 
     def parse_license(self, session_id: bytes, license_message) -> None:
@@ -131,6 +166,8 @@ class AnalChromeCdm:
 
         remote_sid = self._sessions[session_id]
         if not remote_sid:
+            if self._cached_keys.get(session_id):
+                return
             raise InvalidSession("AnalChrome CDM: get_license_challenge must be called before parse_license")
 
         if isinstance(license_message, str):
@@ -171,6 +208,7 @@ def build_anal_chrome_cdm(cfg: dict | None = None) -> AnalChromeCdm:
         secret=cfg.get("secret", ""),
         backend=cfg.get("backend"),
         scheme=cfg.get("scheme"),
+        use_cache=cfg.get("use_cache", True),
     )
 
 
