@@ -1,6 +1,8 @@
 # 22.08.26
 # By @sync-luca98
 
+import base64
+import json
 import re
 import sys
 import unicodedata
@@ -23,6 +25,9 @@ entries_manager = EntriesManager()
 table_show_manager = TVShowManager()
 BASE_URL = "https://www.la7.it"
 CINEMA_BASE = "/la7-cinema-tutti-i-film"
+SEARCH_URL = "https://www.la7play.it"
+MAX_PROGRAMS = 5
+_query_ids = {"siteSearch": "4da1e384f8a63808"}
 
 
 def _normalize(value: str) -> str:
@@ -118,6 +123,8 @@ def _program_episode_links(path: str) -> list[tuple[str, str]]:
             if not re.search(r"-\d+$", slug):
                 continue
             title = re.sub(r"-\d{1,2}-\d{1,2}-\d{4}-\d+$", "", slug)
+            if title == slug:
+                title = re.sub(r"-\d+$", "", slug)  # no date: "st-1-episodio-1-400757" ends with the id only
             program_slug = path.strip("/").split("/")[-1]
             if title.startswith(program_slug + "-"):
                 title = title[len(program_slug) + 1:]
@@ -129,19 +136,62 @@ def _program_episode_links(path: str) -> list[tuple[str, str]]:
     return [(name, url) for url, name in episodes.items()]
 
 
+def _site_search_id(client) -> str | None:
+    """The current siteSearch query id, read from the scripts of La7Play's search page."""
+    page = client.get(urljoin(SEARCH_URL, "/ricerca"), timeout=10)
+    page.raise_for_status()
+    for chunk in dict.fromkeys(re.findall(r"/_next/static/chunks/[\w.-]+\.js", page.text)):
+        script = client.get(urljoin(SEARCH_URL, chunk), timeout=10)
+        match = re.search(r'siteSearch:"([0-9a-f]{16})"', script.text)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _search_programs(query: str) -> list[str]:
+    """Paths of the programs La7Play's own search finds for ``query``; weak matches are left out."""
+    payload = json.dumps({"filters": None, "page": 1, "pageSize": 20, "q": query}, separators=(",", ":"))
+    encoded = base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
+    with create_client(headers={"user-agent": get_userAgent()}) as client:
+        response = client.get(f"{SEARCH_URL}/api/gql-search/{_query_ids['siteSearch']}/{encoded}", timeout=10)
+        if response.status_code == 404:
+            fresh = _site_search_id(client)
+            if fresh and fresh != _query_ids["siteSearch"]:
+                _query_ids["siteSearch"] = fresh
+                response = client.get(f"{SEARCH_URL}/api/gql-search/{fresh}/{encoded}", timeout=10)
+        response.raise_for_status()
+        groups = response.json()["data"]["siteSearch"]["groups"]
+
+    hits = next((group.get("hits") or [] for group in groups if group.get("contentType") == "property"), [])
+    best = max((hit.get("score") or 0 for hit in hits), default=0)
+    programs = []
+    for hit in hits:
+        path = urlparse(hit.get("url") or "").path.rstrip("/")
+        # A program is one path segment; hits far below the best one are loose matches ("piazza" -> Palio di Siena)
+        if re.fullmatch(r"/[a-z0-9-]+", path) and (hit.get("score") or 0) >= best / 2:
+            programs.append(path)
+    return programs[:MAX_PROGRAMS]
+
+
+def _guessed_paths(query_key: str) -> list[str]:
+    """Program paths guessed from the query, used when La7Play's search is unavailable."""
+    words = re.sub(r"[^a-z0-9\s-]", "", query_key).split()  # "p2, l'ombra" -> p2 lombra, as La7 slugs do
+    compact = re.sub(r"[^a-z0-9]", "", query_key)
+    return [f"/{slug}" for slug in dict.fromkeys(("-".join(words), compact)) if slug]
+
+
 def title_search(query: str) -> int:
     entries_manager.clear()
     table_show_manager.clear()
     query_key = _normalize(query)
 
     try:
-        candidates = [
-            f"/{query_key.replace(' ', '-')}",
-            f"/{query_key.replace(' ', '')}",
-        ]
-        compact = re.sub(r"[^a-z0-9]+", "", query_key)
-        if compact != query_key.replace(" ", ""):
-            candidates.append(f"/{compact}")
+        try:
+            candidates = _search_programs(query)
+        except Exception as exc:
+            console.print(f"[yellow]La7Play search unavailable ({exc}), guessing the program address")
+            candidates = []
+        candidates = candidates or _guessed_paths(query_key)
 
         seen_urls = set()
         for path in dict.fromkeys(candidates):

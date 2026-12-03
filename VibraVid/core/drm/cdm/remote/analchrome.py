@@ -11,16 +11,34 @@ import requests
 from VibraVid.core.drm.cdm.remote.remote_cdm_api import InvalidSession, Key
 
 logger = logging.getLogger("VibraVid.AnalChrome")
+_PR_MARKERS = {"pr", "playready", "sl2k", "sl2", "sl2000", "edge"}
+
+
+def _is_playready_cfg(cfg: dict) -> bool:
+    for key in ("system", "backend", "scheme", "device_type"):
+        val = str(cfg.get(key) or "").strip().lower()
+        if val in _PR_MARKERS or val.startswith("sl"):
+            return True
+    return False
 
 
 def _pssh_to_bytes(pssh_or_wrm) -> bytes:
     if isinstance(pssh_or_wrm, (bytes, bytearray)):
         return bytes(pssh_or_wrm)
+    
     dumps = getattr(pssh_or_wrm, "dumps", None)
     if callable(dumps):
-        return base64.b64decode(dumps())
+        dumped = dumps()
+        if isinstance(dumped, (bytes, bytearray)):
+            return bytes(dumped)
+        if isinstance(dumped, str):
+            s = dumped.strip()
+            return s.encode("utf-8") if s.startswith("<") else base64.b64decode(s)
+    
     if isinstance(pssh_or_wrm, str):
-        return base64.b64decode(pssh_or_wrm)
+        s = pssh_or_wrm.strip()
+        return s.encode("utf-8") if s.startswith("<") else base64.b64decode(s)
+    
     raise TypeError(f"AnalChrome CDM: unsupported pssh type: {type(pssh_or_wrm)!r}")
 
 
@@ -34,6 +52,13 @@ class AnalChromeCdm:
         self.secret = str(secret or "").strip()
         self._backend = str(backend).strip().lower() if backend else None
         self._scheme = str(scheme).strip().lower() if scheme else None
+        self._is_playready = (
+            (self._backend in _PR_MARKERS)
+            or (self._scheme is not None and (self._scheme in _PR_MARKERS or self._scheme.startswith("sl")))
+        )
+        if self._is_playready:
+            self._backend = "win"
+            self._scheme = "sl2k"
 
         self._http = requests.Session()
         if self.secret:
@@ -75,7 +100,7 @@ class AnalChromeCdm:
 
         pssh_bytes = _pssh_to_bytes(pssh_or_wrm)
         payload: dict = {"pssh": base64.b64encode(pssh_bytes).decode("utf-8")}
-        remote_sid = self._sessions[session_id]
+        remote_sid = None if self._is_playready else self._sessions[session_id]
         if remote_sid:
             payload["session_id"] = remote_sid
         elif self._backend or self._scheme:
@@ -85,10 +110,11 @@ class AnalChromeCdm:
                 payload["scheme"] = self._scheme
 
         has_cert, cert_b64 = self._pending_cert.get(session_id, (False, None))
-        if has_cert:
-            payload["certificate"] = cert_b64
-        elif self._backend == "win" and not remote_sid:
-            return b"\x08\x04"
+        if not self._is_playready:
+            if has_cert:
+                payload["certificate"] = cert_b64
+            elif self._backend == "win" and not remote_sid:
+                return b"\x08\x04"
 
         r = self._http.post(f"{self.host}/challenge", json=payload, timeout=15)
         if r.status_code != 200:
@@ -108,7 +134,10 @@ class AnalChromeCdm:
             raise InvalidSession("AnalChrome CDM: get_license_challenge must be called before parse_license")
 
         if isinstance(license_message, str):
-            lic_b64 = license_message
+            if self._is_playready and license_message.lstrip().startswith("<"):
+                lic_b64 = base64.b64encode(license_message.encode("utf-8")).decode("utf-8")
+            else:
+                lic_b64 = license_message
         elif isinstance(license_message, (bytes, bytearray)):
             lic_b64 = base64.b64encode(license_message).decode("utf-8")
         else:
@@ -146,23 +175,29 @@ def build_anal_chrome_cdm(cfg: dict | None = None) -> AnalChromeCdm:
 
 
 def remote_system(cfg: dict) -> str:
-    return "widevine"
+    return "playready" if _is_playready_cfg(cfg) else "widevine"
 
 
 def label(cfg: dict) -> str:
-    """Short label shown in logs (``analchrome``)."""
-    return str(cfg.get("id") or "analchrome")
+    """Short label shown in logs (``analchrome`` or ``analchrome SL2K``)."""
+    base = str(cfg.get("id") or "analchrome")
+    return f"{base} SL2K" if _is_playready_cfg(cfg) else base
 
 
 def describe(cfg: dict) -> dict:
-    """Name / device type / level shown for this CDM (it is a Chrome CDM, level unknown)."""
+    """Name / device type / level shown for this CDM."""
+    if _is_playready_cfg(cfg):
+        return {"name": "analchrome", "type": None, "security_level": 2000}
     return {"name": "analchrome", "type": "CHROME", "security_level": None}
 
 
 def build(cfg: dict, system: str) -> AnalChromeCdm:
-    """Build the client from a ``DRM.remote_cdm.analchrome`` block (Widevine only)."""
-    if system != "widevine":
-        raise ValueError("AnalChrome CDM is Widevine only")
+    """Build the client from a ``DRM.remote_cdm.analchrome`` block (Widevine or PlayReady SL2000)."""
+    if system not in ("widevine", "playready"):
+        raise ValueError(f"AnalChrome CDM does not support system '{system}'")
     cfg = dict(cfg)
     cfg.pop("system", None)
+    if system == "playready":
+        cfg.setdefault("backend", "win")
+        cfg.setdefault("scheme", "sl2k")
     return build_anal_chrome_cdm(cfg)
