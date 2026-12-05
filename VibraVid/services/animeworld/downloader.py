@@ -12,7 +12,7 @@ from VibraVid.services._base import Entries, anime_folder, print_episode_header,
 from VibraVid.services._base.tv_display_manager import manage_selection, map_episode_path, map_movie_path
 from VibraVid.services._base.tv_download_manager import _is_user_stop_requested
 from VibraVid.utils import os_manager, start_message
-from VibraVid.utils.media.anime_naming import crosswalk_placement, series_name_and_year
+from VibraVid.utils.media.anime_naming import library_episode, resolve_placement
 
 from .scrapper import ScrapSerie
 
@@ -57,12 +57,23 @@ def download_episode(episode_data, index_select, scrape_serie, season_number=1):
     """
     start_message()
 
-    # Episode number is 1-based; a "Part 2" entry continues the numbering of its TMDB season
-    episode_number = index_select + 1 + getattr(scrape_serie, "episode_offset", 0)
-    episode_name = f"Episode {episode_number}"
     series_name = scrape_serie.get_name()
-    print_episode_header(series_name, episode=episode_number)
     folder_name, folder_year = getattr(scrape_serie, "series_identity", None) or (series_name, None)
+
+    # Episode number is 1-based; a "Part 2" entry continues the numbering of its TMDB season, a special gets its S00 slot
+    provider_number = index_select + 1
+    episode_number = library_episode(
+        provider_number,
+        season=season_number,
+        offset=getattr(scrape_serie, "episode_offset", 0),
+        key=getattr(scrape_serie, "anime_key", None),
+        season_dir=lambda: anime_folder(*map_episode_path(
+            series_name=folder_name, series_year=folder_year, season_number=season_number,
+            episode_number=provider_number, episode_name=f"Episode {provider_number}", absolute_number=provider_number,
+        )[0]),
+    )
+    episode_name = f"Episode {episode_number}"
+    print_episode_header(series_name, episode=episode_number)
 
     # Add episode information to context tracker
     context_tracker.season = season_number
@@ -118,12 +129,20 @@ def download_series(
 
     list_episode_select = manage_selection(last_command, len(episodes))
     mal_id, anilist_id = getattr(scrape_serie, "get_external_ids", lambda: (None, None))()
-    scrape_serie.series_identity = series_name_and_year(
-        scrape_serie.get_name(), mal_id=mal_id, anilist_id=anilist_id, tmdb_id=getattr(select_title, "tmdb_id", None)
+    # A GUI group hands the show's folder to the titles the crosswalk does not know, so they join it
+    folder = getattr(select_title, "series_folder", None) or (None, None)
+    placement = resolve_placement(
+        folder[0] or scrape_serie.get_name(),
+        mal_id=mal_id,
+        anilist_id=anilist_id,
+        tmdb_id=getattr(select_title, "tmdb_id", None),
+        fallback_year=folder[1] or getattr(select_title, "year", None) or getattr(scrape_serie, "get_year", lambda: None)(),
+        requested_season=int(season_selection) if str(season_selection or "").isdigit() and int(season_selection) > 0 else 1,
     )
-    season_number = int(season_selection) if str(season_selection or "").isdigit() and int(season_selection) > 0 else 1
-    crosswalk_season, scrape_serie.episode_offset = crosswalk_placement(mal_id=mal_id, anilist_id=anilist_id)
-    season_number = crosswalk_season or season_number
+    scrape_serie.series_identity = (placement.series_name, placement.series_year)
+    scrape_serie.episode_offset = placement.offset
+    scrape_serie.anime_key = placement.key
+    season_number = placement.season
 
     # Download selected episodes
     if len(list_episode_select) == 1 and last_command != "*":

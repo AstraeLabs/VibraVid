@@ -197,6 +197,17 @@ Defaults: `movie_format` = `"%(title_name) (%(title_year))/%(title_name) (%(titl
 
 Tokens that can't be resolved (no TMDB key, `absolute` on non-anime) are removed together with any surrounding `[]`/`()`.
 
+### Anime folders (AnimeUnity, AnimeWorld)
+
+Every season, part and dub of a show lands in one `Title (Year)` folder, named after TMDB (or IMDb without a TMDB key) through the MAL/AniList crosswalk (`ARR.anime_id_crosswalk_enabled`); the year goes in `%(series_year)` when `episode_format` has it, otherwise it is appended to `%(series_name)`.
+
+- **Seasons**: `Vinland Saga 2` is written as `Vinland Saga (2019)/S02/...`.
+- **Parts**: a `Part 2` continues its season, e.g. Mushoku Tensei Part 2 starts at `S01E12`.
+- **Specials/OVA** the crosswalk places in TMDB season 0 go in `S00`. Their number is the next free one, kept in `S00/.vibravid_specials.json` so a second download reuses the same file.
+- **Not in the crosswalk**: the site's own title without `(ITA)`, with the year the site reports.
+
+Folders written by older versions (`overgeared`, `Vinland Saga 2 (ITA)`) are never renamed: move them by hand once.
+
 **`song_format`** (default `"%(album)/%(track_number:02d). %(title)"` -> `Discovery/01. One More Time.mp3`): `%(artist)`, `%(artist_slug)`, `%(album)`, `%(album_slug)`, `%(title)`, `%(title_slug)`, `%(year)` (omitted if unavailable), `%(track_number:FORMAT)`.
 
 **`tag_format`** (default `"[VibraVid]"`): prefix written in the `title` and `comment` tags (`[VibraVid] Inception`), both by the final retag and the merge `-metadata` flags. `""` disables tagging; any other text replaces the prefix.

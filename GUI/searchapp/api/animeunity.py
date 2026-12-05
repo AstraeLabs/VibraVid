@@ -4,10 +4,11 @@ from VibraVid.services.animeunity.scrapper import ScrapeSerieAnime
 from VibraVid.utils import config_manager
 from VibraVid.utils.media import anime_id_map
 
+from ._anime_groups import AnimeGroupingMixin, group_of
 from .base import BaseStreamingAPI, Entries, Episode, Season
 
 
-class AnimeUnityAPI(BaseStreamingAPI):
+class AnimeUnityAPI(AnimeGroupingMixin, BaseStreamingAPI):
     def __init__(self):
         super().__init__()
         self.site_name = "animeunity"
@@ -30,21 +31,43 @@ class AnimeUnityAPI(BaseStreamingAPI):
             items = list(database.media_list)
             for element in items:
                 item_dict = element.__dict__.copy() if hasattr(element, "__dict__") else {}
-
-                media_item = Entries(
-                    id=item_dict.get("id"),
-                    name=item_dict.get("name"),
-                    slug=item_dict.get("slug", ""),
-                    path_id=item_dict.get("path_id"),
-                    type=item_dict.get("type"),
-                    url=item_dict.get("url"),
-                    poster=item_dict.get("image"),
-                    tmdb_id=item_dict.get("tmdb_id"),
-                    raw_data=item_dict,
-                )
-                results.append(media_item)
+                results.append(self._anime_member(item_dict))
 
         return results
+
+    # ---- anime grouping hooks (see _anime_groups) ----
+    def _anime_member(self, raw: dict) -> Entries:
+        return Entries(
+            id=raw.get("id"),
+            name=raw.get("name"),
+            slug=raw.get("slug", ""),
+            path_id=raw.get("path_id"),
+            type=raw.get("type"),
+            url=raw.get("url"),
+            poster=raw.get("image"),
+            year=raw.get("year"),
+            tmdb_id=raw.get("tmdb_id"),
+            raw_data=raw,
+        )
+
+    def _anime_ids_key(self, item: Entries) -> str:
+        return f"animeunity:{item.id}"
+
+    def _anime_fetch_ids(self, item: Entries) -> tuple:
+        scrape_serie = ScrapeSerieAnime(self.base_url)
+        scrape_serie.setup(None, item.id, item.slug)
+        return scrape_serie.get_external_ids()
+
+    def _series_scraper(self, media_item: Entries) -> ScrapeSerieAnime:
+        scrape_serie = self.get_cached_scraper(media_item)
+        if not scrape_serie:
+            scrape_serie = ScrapeSerieAnime(self.base_url)
+            scrape_serie.setup(series_name=media_item.slug, media_id=media_item.id)
+            self.set_cached_scraper(media_item, scrape_serie)
+        return scrape_serie
+
+    def _anime_episode_numbers(self, member: Entries) -> list[int]:
+        return list(range(1, (self._series_scraper(member).get_count_episodes() or 0) + 1))
 
     def resolve_tmdb_id(self, media_item: Entries) -> str | int | None:
         """AnimeUnity never carries a TMDB id itself; resolve one via the MAL/AniList crosswalk."""
@@ -69,13 +92,10 @@ class AnimeUnityAPI(BaseStreamingAPI):
         """Get seasons and episodes for an AnimeUnity series."""
         if media_item.is_movie:
             return None
+        if group_of(media_item):
+            return self.group_series_metadata(media_item)
 
-        scrape_serie = self.get_cached_scraper(media_item)
-        if not scrape_serie:
-            scrape_serie = ScrapeSerieAnime(self.base_url)
-            scrape_serie.setup(series_name=media_item.slug, media_id=media_item.id)
-            self.set_cached_scraper(media_item, scrape_serie)
-
+        scrape_serie = self._series_scraper(media_item)
         episodes_count = scrape_serie.get_count_episodes()
         if not episodes_count:
             return None
@@ -91,6 +111,8 @@ class AnimeUnityAPI(BaseStreamingAPI):
 
     def start_download(self, media_item: Entries, season: str | None = None, episodes: str | None = None) -> bool:
         """Start downloading from AnimeUnity."""
+        if group_of(media_item):
+            return self.group_start_download(media_item, season, episodes)
         search_fn = self._get_search_fn()
         media_type = str(media_item.type or "").lower()
         is_series_like = media_type in {"tv", "serie", "series", "ova", "ona", "show", "tv short"}

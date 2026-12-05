@@ -1,5 +1,6 @@
 # 13.03.26
 
+import copy
 import logging
 import math
 import re
@@ -50,6 +51,13 @@ _TC_MAP = {
     "16": "PQ",
     "18": "HLG",
 }
+_TAG_SEGMENT_LIST = f"{{{_NS['mpd']}}}SegmentList"
+_TAG_SEGMENT_URL = f"{{{_NS['mpd']}}}SegmentURL"
+_TAG_SEGMENT_TIMELINE = f"{{{_NS['mpd']}}}SegmentTimeline"
+_TAG_TIMELINE_S = f"{{{_NS['mpd']}}}S"
+_TAG_SEGMENT_DURATIONS = f"{{{_NS['mpd']}}}SegmentDurations"
+_XML_FEED_CHARS = 1 << 20
+_ABSENT = "\x01"
 _CP_HDR_HINT = {"9"}  # BT.2020 ColourPrimaries
 _FILE_EXT_WHITELIST = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS | SUBTITLE_EXTENSIONS | {".mpd", ".m4s", ".cmfv", ".cmfa"}
 
@@ -72,10 +80,18 @@ def _first_not_none(*elements):
             return el
     return None
 
-def _stream_dedup_key(s: Stream):
-    sid = _norm(getattr(s, "id", ""))
+def _id_dedup_key(stype: str, rep_id: str | None):
+    """Dedup key of a stream known by its id alone, or None when the id cannot identify it."""
+    sid = _norm(rep_id)
     if sid and sid != "ext" and not sid.startswith("vid:"):
-        return (s.type, "id", sid)
+        return (stype, "id", sid)
+    return None
+
+
+def _stream_dedup_key(s: Stream):
+    id_key = _id_dedup_key(s.type, getattr(s, "id", ""))
+    if id_key is not None:
+        return id_key
 
     if s.type == "video":
         return (
@@ -188,6 +204,93 @@ def _is_ad_period(
     return thumbnail_is_ad
 
 
+def _pack(values) -> str:
+    """Join attribute values into one string: NUL cannot occur in XML 1.0, so ``_unpack`` gives back the exact values."""
+    return "\0".join(values)
+
+
+def _unpack(packed: str) -> list[str]:
+    return packed.split("\0")
+
+
+def _drop_children(elem: ET.Element, tag: str) -> None:
+    """Remove ``elem``'s ``tag`` children. ``elem[:] = ...`` would keep the child array at its old size (8 bytes a
+    child, ~15 KB for a long title's SegmentList); clear() frees it, so attributes, text and tail are put back."""
+    kept = [c for c in elem if c.tag != tag]
+    attrib, text, tail = dict(elem.attrib), elem.text, elem.tail
+    elem.clear()
+    elem.attrib.update(attrib)
+    elem.text, elem.tail = text, tail
+    elem.extend(kept)
+
+
+def _parse_mpd_xml(text: str) -> tuple[ET.Element, dict, dict]:
+    """Parse the MPD with its per-segment elements kept out of the tree."""
+    parser = ET.XMLPullParser(events=("end",))
+    segment_urls: dict[int, tuple] = {}
+    timelines: dict[int, tuple] = {}
+    root = None
+
+    def _drain():
+        last = None
+        for _event, elem in parser.read_events():
+            tag = elem.tag
+            if tag == _TAG_SEGMENT_LIST:
+                entries = [c for c in elem if c.tag == _TAG_SEGMENT_URL]
+                if entries:
+                    media = [c.get("media", "") for c in entries]
+                    segment_urls[id(elem)] = (
+                        elem,
+                        _pack(media) if any(media) else None,
+                        _pack([c.get("mediaRange", "") for c in entries]),
+                    )
+                    _drop_children(elem, _TAG_SEGMENT_URL)
+            elif tag == _TAG_SEGMENT_TIMELINE:
+                entries = [c for c in elem if c.tag == _TAG_TIMELINE_S]
+                if entries:
+                    timelines[id(elem)] = (
+                        elem,
+                        _pack([c.get("t", _ABSENT) for c in entries]),
+                        _pack([c.get("d", "0") for c in entries]),
+                        _pack([c.get("r", "0") for c in entries]),
+                    )
+                    _drop_children(elem, _TAG_TIMELINE_S)
+            elif tag == _TAG_SEGMENT_DURATIONS:
+                _drop_children(elem, _TAG_TIMELINE_S)
+            last = elem
+        return last
+
+    # The root is the last element to close. Element truthiness means "has children", so test against None.
+    for start in range(0, len(text), _XML_FEED_CHARS):
+        parser.feed(text[start:start + _XML_FEED_CHARS])
+        last = _drain()
+        if last is not None:
+            root = last
+    parser.close()
+    last = _drain()
+    if last is not None:
+        root = last
+    if root is None:
+        raise ET.ParseError("no element found")
+    return root, segment_urls, timelines
+
+
+def _deferred_segments(src, rep, adapt, stream: Stream, period_start, rep_base_url, period_duration, period_idx):
+    """A builder that expands ``stream``'s segments again from ``src`` (see DashParser._segment_source) as parse_streams did."""
+    stype, bitrate, duration = stream.type, stream.bitrate, stream.duration
+    encrypted = bool(stream.drm and stream.drm.is_encrypted())
+
+    def build() -> list[Segment]:
+        scratch = Stream(type=stype, id=rep.get("id", ""), format="dash", bitrate=bitrate, duration=duration)
+        src._add_segments(rep, adapt, scratch, period_start, rep_base_url, period_duration)
+        for seg in scratch.segments:
+            seg.period_idx = period_idx
+            seg.encrypted = encrypted
+        return scratch.segments
+
+    return build
+
+
 def _is_file_url(url: str) -> bool:
     try:
         path = (urlparse(url).path or "").rstrip("/")
@@ -222,6 +325,9 @@ class DashParser:
         self._injected = content
         self.raw_content: str | None = content
         self._root: ET.Element | None = None
+        # SegmentURL / SegmentTimeline entries lifted out of the tree by _parse_mpd_xml, keyed by id() of their parent
+        self._segment_urls: dict[int, tuple] = {}
+        self._timelines: dict[int, tuple] = {}
         self._base_url = self._calc_base_url(mpd_url)
         self._mpd_query: str = urlparse(mpd_url).query if mpd_url else ""
         self._mpd_query_suffix: str = self._compute_query_suffix(self._mpd_query)
@@ -275,13 +381,16 @@ class DashParser:
         extra = [pair for pair in query_suffix.split("&") if (key := unquote(pair.partition("=")[0]).lower()) not in present and (key in cls._AUTH_QUERY_KEYS or any(hint in key for hint in cls._AUTH_QUERY_HINTS))]
         return f"{segment_url}&{'&'.join(extra)}" if extra else segment_url
 
+    def _load_xml(self, text: str) -> None:
+        self._root, self._segment_urls, self._timelines = _parse_mpd_xml(escape_bare_ampersands(text))
+
     def fetch_manifest(self) -> bool:
         start_parsing_time = time.time()
 
         if self._injected:
             self.raw_content = self._injected
             try:
-                self._root = ET.fromstring(escape_bare_ampersands(self.raw_content))
+                self._load_xml(self.raw_content)
                 self._resolve_base_url()
                 logger.info(f"DashParser: injected XML parsed in {time.time() - start_parsing_time:.2f}s")
                 return True
@@ -296,7 +405,7 @@ class DashParser:
                 local_path = Path(url2pathname(urlparse(self.mpd_url).path))
                 self.raw_content = local_path.read_text(encoding="utf-8")
                 self._base_url = local_path.parent.as_uri() + "/"
-                self._root = ET.fromstring(escape_bare_ampersands(self.raw_content))
+                self._load_xml(self.raw_content)
                 self._resolve_base_url()
                 logger.info(f"DashParser: local file read and parsed successfully in {time.time() - start_parsing_time:.2f}s")
                 return True
@@ -321,7 +430,7 @@ class DashParser:
             if effective_url and effective_url != self.mpd_url:
                 self._base_url = self._calc_base_url(effective_url)
 
-            self._root = ET.fromstring(escape_bare_ampersands(self.raw_content))
+            self._load_xml(self.raw_content)
             self._resolve_base_url()
             logger.info(f"DashParser: fetched and parsed MPD in {time.time() - start_parsing_time:.2f}s")
             return True
@@ -366,6 +475,9 @@ class DashParser:
         global_seen_keys: set = set()
         period_durations: dict[int, float] = {}
         duplicate_source_periods: set = set()
+        segment_source = None if manifest_is_live else self._segment_source()
+        last_period: dict[int, int] = {}
+        deferred_from: dict[int, tuple] = {}
 
         # Reset range-split tracking
         self._uses_range_split = False
@@ -430,6 +542,11 @@ class DashParser:
                         logger.info(f"DASH stream skipped (advertisement) | id={rep_id!r} period={period_idx} url={rep_base_url}")
                         continue
 
+                    # The same id in another AdaptationSet of this Period is dropped below anyway: skip it before its segments get expanded
+                    if _id_dedup_key(stype, rep_id) in period_seen_keys:
+                        logger.debug(f"DASH stream skipped (intra-period duplicate) | id={rep_id!r} period={period_idx}")
+                        continue
+
                     s = self._parse_representation(
                         rep, 
                         adapt, 
@@ -480,10 +597,7 @@ class DashParser:
                                 # Only bridge a Period boundary this way, not two
                                 # different Representations that happen to share a
                                 # rendition within the same Period.
-                                existing_max_period = max(
-                                    (sg.period_idx for sg in existing_stream.segments), default=-1
-                                )
-                                if existing_max_period < period_idx:
+                                if last_period.get(id(existing_stream), -1) < period_idx:
                                     matched_stream = existing_stream
                                     break
 
@@ -521,6 +635,8 @@ class DashParser:
                         else:
                             logger.debug(f"DASH stream extended (multi-period) | id={rep_id!r} period={period_idx} lang={s.language} bw={s.bitrate}")
                             matched_stream.segments.extend(s.segments)
+                            if s.segments:
+                                last_period[id(matched_stream)] = period_idx
 
                         # A later Period may be encrypted while the first (e.g. a
                         # clear intro) was not: adopt the encrypted DRM so keys are
@@ -559,6 +675,14 @@ class DashParser:
 
                     global_seen_keys.add(dedup_key)
                     streams.append(s)
+                    last_period[id(s)] = period_idx if s.segments else -1
+                    if segment_source is not None and s.segments:
+                        s.defer_segments(
+                            _deferred_segments(
+                                segment_source, rep, adapt, s, period_start, rep_base_url, period_duration, period_idx
+                            )
+                        )
+                        deferred_from[id(s)] = (rep, adapt)
                     if not self.quiet:
                         logger.info(f"{s}")
 
@@ -576,6 +700,14 @@ class DashParser:
             logger.info(f"DASH periods identified as advertisement (source of a duplicated Period elsewhere in the manifest): {sorted(ad_period_idxs)}")
             kept_streams: list[Stream] = []
             for st in streams:
+                if st.segments_deferred:
+                    # still only its first Period's segments: all of them are ad segments or none is
+                    if last_period.get(id(st), -1) in ad_period_idxs:
+                        logger.debug(f"DASH stream dropped entirely (only had ad-period segments) | id={st.id!r} type={st.type}")
+                    else:
+                        kept_streams.append(st)
+                    continue
+
                 before = len(st.segments)
                 st.segments = [sg for sg in st.segments if sg.period_idx not in ad_period_idxs]
                 if len(st.segments) != before:
@@ -585,6 +717,9 @@ class DashParser:
                 else:
                     logger.debug(f"DASH stream dropped entirely (only had ad-period segments) | id={st.id!r} type={st.type}")
             streams = kept_streams
+
+        if segment_source is not None:
+            self._keep_packed_for(segment_source, [deferred_from[id(st)] for st in streams if st.segments_deferred])
 
         if manifest_is_live:
             for s in streams:
@@ -649,7 +784,12 @@ class DashParser:
             if "webm" in mime_hint:
                 s.drm.method = "cenc"
 
-        # Segments: SegmentTemplate > SegmentList > BaseURL single-file
+        self._add_segments(rep, adapt, s, period_start, rep_base_url, period_duration)
+        return s
+
+    def _add_segments(self, rep, adapt, s, period_start, rep_base_url, period_duration=0.0) -> None:
+        """Expand the Representation's segments into ``s``: SegmentTemplate > SegmentList > SegmentBase > BaseURL single file."""
+        rep_id = rep.get("id", "")
         tmpl_rep = rep.find("mpd:SegmentTemplate", _NS)
         tmpl_adapt = adapt.find("mpd:SegmentTemplate", _NS)
         tmpl = _first_not_none(tmpl_rep, tmpl_adapt)
@@ -707,7 +847,21 @@ class DashParser:
             # But safer to mark as False unless we know it's segmented
             s.supports_live_decryption = False
 
-        return s
+    def _keep_packed_for(self, src: "DashParser", elements: list[tuple]) -> None:
+        """Leave ``src`` only the packed entries its builders can read: not those of skipped or merged Representations."""
+        wanted: set[int] = set()
+        for rep, adapt in elements:
+            for top in (rep, *adapt.findall("mpd:SegmentList", _NS), *adapt.findall("mpd:SegmentTemplate", _NS)):
+                wanted.update(id(el) for el in top.iter())
+        src._segment_urls = {k: v for k, v in self._segment_urls.items() if k in wanted}
+        src._timelines = {k: v for k, v in self._timelines.items() if k in wanted}
+
+    def _segment_source(self) -> "DashParser":
+        """A copy of this parser for deferred segment builders: it shares the tree and packed entries, not the raw text."""
+        src = copy.copy(self)
+        src.raw_content = None
+        src._injected = None
+        return src
 
     def _parse_video_fields(self, rep, adapt, s):
         s.width = int(rep.get("width") or adapt.get("width") or 0)
@@ -986,6 +1140,7 @@ class DashParser:
             logger.info(f"DashParser: segment skipped (ad path) | url={base_url}")
             return
 
+        add_segment = stream.segments.append  # bound once: one call per segment, hundreds of thousands on a long title
         init_tpl = tmpl.get("initialization", "")
         media_tpl = tmpl.get("media", "")
         start_num = int(tmpl.get("startNumber", 1))
@@ -1012,14 +1167,12 @@ class DashParser:
             current_time = start_time
             ref_is_simple = is_simple_relative_ref(media_tpl)
 
-            for s_el in timeline.findall("mpd:S", _NS):
-                t = s_el.get("t")
-
+            for t, d, r in self._timeline_entries(timeline):
                 if t is not None:
                     current_time = int(t)
 
-                d = int(s_el.get("d", 0))
-                r = int(s_el.get("r", 0))
+                d = int(d)
+                r = int(r)
 
                 seg_dur_s = d / timescale if timescale > 0 else 0.0
                 for _ in range(r + 1):
@@ -1031,7 +1184,7 @@ class DashParser:
                         time_value=current_time,
                     )
 
-                    stream.add_segment(
+                    add_segment(
                         Segment(
                             self._inherit_query(fast_urljoin(base_url, seg_url, ref_is_simple), self._mpd_query_suffix),
                             seg_num,
@@ -1074,7 +1227,7 @@ class DashParser:
             ref_is_simple = is_simple_relative_ref(media_tpl)
             for i in number_iter:
                 seg_url = self._expand_segment_template_tokens(media_tpl, rep_id, bandwidth, number=i)
-                stream.add_segment(
+                add_segment(
                     Segment(
                         self._inherit_query(fast_urljoin(base_url, seg_url, ref_is_simple), self._mpd_query_suffix),
                         i,
@@ -1118,15 +1271,32 @@ class DashParser:
             logger.error(f"DashParser: live window estimation failed: {exc}")
             return None
 
-    def _apply_segment_list(self, seg_list, stream, base_url):
+    def _timeline_entries(self, timeline) -> list[tuple]:
+        """``(t, d, r)`` of each ``<S>`` (``t`` None when absent): the entries _parse_mpd_xml packed, else the element's."""
+        packed = self._timelines.get(id(timeline))
+        if packed is not None and packed[0] is timeline:
+            ts = [None if t == _ABSENT else t for t in _unpack(packed[1])]
+            return list(zip(ts, _unpack(packed[2]), _unpack(packed[3]), strict=True))
+        return [(s_el.get("t"), s_el.get("d", 0), s_el.get("r", 0)) for s_el in timeline.findall("mpd:S", _NS)]
+
+    def _segment_url_entries(self, seg_list) -> tuple[list[str] | None, list[str]]:
+        """``(media, mediaRange)`` lists of the ``<SegmentURL>`` entries, ``media`` None when no entry has one."""
+        packed = self._segment_urls.get(id(seg_list))
+        if packed is not None and packed[0] is seg_list:
+            return (_unpack(packed[1]) if packed[1] is not None else None), _unpack(packed[2])
         seg_urls = seg_list.findall("mpd:SegmentURL", _NS)
+        media = [el.get("media", "") for el in seg_urls]
+        return (media if any(media) else None), [el.get("mediaRange", "") for el in seg_urls]
+
+    def _apply_segment_list(self, seg_list, stream, base_url):
+        add_segment = stream.segments.append  # bound once: one call per segment, hundreds of thousands on a long title
+        medias, media_ranges = self._segment_url_entries(seg_list)
 
         # For byte-range (single-file) SegmentLists, find where the first media range
         # starts so we can close any gap between the Initialization range and it.
         first_media_start = None
-        for seg_el in seg_urls:
-            if not seg_el.get("media"):
-                mr = seg_el.get("mediaRange", "")
+        for i, mr in enumerate(media_ranges):
+            if medias is None or not medias[i]:
                 if "-" in mr and mr.split("-")[0].isdigit():
                     first_media_start = int(mr.split("-")[0])
                     break
@@ -1171,9 +1341,8 @@ class DashParser:
 
         # Each mediaRange is the segment's exact byte length, so the stream's
         # real (VBR) total is known up front instead of bandwidth x duration.
-        for idx, seg_el in enumerate(seg_urls, start=1):
-            media_url = seg_el.get("media", "")
-            media_range = seg_el.get("mediaRange", "")
+        for idx, media_range in enumerate(media_ranges, start=1):
+            media_url = medias[idx - 1] if medias is not None else ""
             if media_url:
                 # A SegmentURL can legally carry both attributes at once: the
                 # same "media" URL repeated across many SegmentURL entries
@@ -1190,7 +1359,7 @@ class DashParser:
                     byte_range=media_range,
                 )
                 seg.size = seg.range_size()
-                stream.add_segment(seg)
+                add_segment(seg)
             elif media_range:
                 seg = Segment(
                     self._inherit_query(base_url.rstrip("/"), self._mpd_query_suffix),
@@ -1199,7 +1368,7 @@ class DashParser:
                     byte_range=media_range,
                 )
                 seg.size = seg.range_size()
-                stream.add_segment(seg)
+                add_segment(seg)
 
     @staticmethod
     def _parse_iso_duration(s: str) -> float:

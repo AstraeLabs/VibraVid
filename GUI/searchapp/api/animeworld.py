@@ -6,8 +6,9 @@ import time
 from VibraVid.services.animeworld.scrapper import ScrapSerie
 from VibraVid.utils import config_manager
 from VibraVid.utils.http_client import create_client, get_headers
-from VibraVid.utils.media import anime_id_map
+from VibraVid.utils.media import anime_id_map, anime_naming
 
+from ._anime_groups import AnimeGroupingMixin, group_of
 from .base import BaseStreamingAPI, Entries, Episode, Season
 
 _MAL_URL_RE = re.compile(r"myanimelist\.net/anime/(\d+)")
@@ -15,7 +16,7 @@ _ANILIST_URL_RE = re.compile(r"anilist\.co/anime/(\d+)")
 _EXTERNAL_ID_CACHE_TTL = 900
 
 
-class AnimeWorldAPI(BaseStreamingAPI):
+class AnimeWorldAPI(AnimeGroupingMixin, BaseStreamingAPI):
     # url -> ((mal_id, anilist_id), timestamp). Class-level: get_api() builds a
     # fresh instance per request, so an instance attribute would never be reused.
     _external_id_cache: dict[str, tuple[tuple[str | None, str | None], float]] = {}
@@ -43,22 +44,47 @@ class AnimeWorldAPI(BaseStreamingAPI):
             items = list(database.media_list)
             for element in items:
                 item_dict = element.__dict__.copy() if hasattr(element, "__dict__") else {}
-
-                media_item = Entries(
-                    id=item_dict.get("id"),
-                    name=item_dict.get("name"),
-                    slug=item_dict.get("slug", ""),
-                    path_id=item_dict.get("path_id"),
-                    type=item_dict.get("type", "TV"),
-                    url=item_dict.get("url"),
-                    poster=item_dict.get("image"),
-                    year=item_dict.get("year"),
-                    tmdb_id=item_dict.get("tmdb_id"),
-                    raw_data=item_dict,
-                )
-                results.append(media_item)
+                results.append(self._anime_member(item_dict))
 
         return results
+
+    # ---- anime grouping hooks (see _anime_groups) ----
+    def _anime_member(self, raw: dict) -> Entries:
+        return Entries(
+            id=raw.get("id"),
+            name=raw.get("name"),
+            slug=raw.get("slug", ""),
+            path_id=raw.get("path_id"),
+            type=raw.get("type", "TV"),
+            url=raw.get("url"),
+            poster=raw.get("image"),
+            year=raw.get("year"),
+            tmdb_id=raw.get("tmdb_id"),
+            raw_data=raw,
+        )
+
+    def _anime_ids_key(self, item: Entries) -> str:
+        return f"animeworld:{item.url}"
+
+    def _anime_fetch_ids(self, item: Entries) -> tuple:
+        with create_client(headers=get_headers()) as client:
+            response = client.get(item.url)
+        response.raise_for_status()
+        return anime_naming.external_ids_from_html(response.text)
+
+    def _anime_is_dub(self, item: Entries) -> bool:
+        raw = item.raw_data if isinstance(item.raw_data, dict) else {}
+        return bool(raw.get("DUB")) or anime_naming.strip_language_suffix(item.name or "") != (item.name or "")
+
+    def _series_scraper(self, media_item: Entries) -> ScrapSerie:
+        scrape_serie = self.get_cached_scraper(media_item)
+        if not scrape_serie:
+            scrape_serie = ScrapSerie(media_item.url, self.base_url)
+            self.set_cached_scraper(media_item, scrape_serie)
+        return scrape_serie
+
+    def _anime_episode_numbers(self, member: Entries) -> list[int]:
+        return list(range(1, len(self._series_scraper(member).get_episodes() or []) + 1))
 
     def _fetch_external_ids(self, url: str) -> tuple[str | None, str | None]:
         """Scrape the AnimeWorld detail page for its MyAnimeList/AniList links."""
@@ -106,12 +132,10 @@ class AnimeWorldAPI(BaseStreamingAPI):
         """Get episodes for an AnimeWorld series."""
         if media_item.type == "Movie":
             return None
+        if group_of(media_item):
+            return self.group_series_metadata(media_item)
 
-        scrape_serie = self.get_cached_scraper(media_item)
-        if not scrape_serie:
-            scrape_serie = ScrapSerie(media_item.url, self.base_url)
-            self.set_cached_scraper(media_item, scrape_serie)
-
+        scrape_serie = self._series_scraper(media_item)
         episodes_data = scrape_serie.get_episodes()
 
         if not episodes_data:
@@ -133,6 +157,8 @@ class AnimeWorldAPI(BaseStreamingAPI):
 
     def start_download(self, media_item: Entries, season: str | None = None, episodes: str | None = None) -> bool:
         """Start downloading from AnimeWorld."""
+        if group_of(media_item):
+            return self.group_start_download(media_item, season, episodes)
         search_fn = self._get_search_fn()
 
         # Prepare selections

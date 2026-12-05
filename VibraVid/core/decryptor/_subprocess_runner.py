@@ -15,6 +15,7 @@ from VibraVid.setup import get_ffmpeg_path
 from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
+_DECODE_CHECK_THREADS = 4
 _ENGINE_LOG_LEVELS = {"FLUX": 23}
 _ENGINE_WARNING = re.compile(r"^\s*(?:flux:\s*)?warning:\s*(.+)$", re.IGNORECASE)
 _TAIL_SEEK_NOISE = re.compile(
@@ -53,7 +54,7 @@ def _tail_decode_check(output_path: str, seconds: float = 4.0, full: bool = Fals
     if not ffmpeg:
         return None
 
-    cmd = [ffmpeg, "-v", "error", "-fflags", "+discardcorrupt"]
+    cmd = [ffmpeg, "-v", "error", "-threads", str(_DECODE_CHECK_THREADS), "-fflags", "+discardcorrupt"]
     if not full:
         cmd += ["-sseof", f"-{seconds}"]
     cmd += ["-i", output_path, "-f", "null", "-"]

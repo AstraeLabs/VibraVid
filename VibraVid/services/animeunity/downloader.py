@@ -14,7 +14,7 @@ from VibraVid.services._base import Entries, anime_folder, movie_folder, print_e
 from VibraVid.services._base.tv_display_manager import manage_selection, map_episode_path, map_movie_path
 from VibraVid.services._base.tv_download_manager import _is_user_stop_requested
 from VibraVid.utils import config_manager, os_manager, start_message
-from VibraVid.utils.media.anime_naming import crosswalk_placement, series_name_and_year
+from VibraVid.utils.media.anime_naming import library_episode, resolve_placement
 
 from .audio import lightest_rendition, plan_audio, wanted_audio_languages
 from .scrapper import ScrapeSerieAnime
@@ -96,20 +96,31 @@ def download_episode(obj_episode, index_select, scrape_serie, video_source, seas
     if scrape_serie.is_series:
         if isinstance(obj_episode.number, str) and "-" in obj_episode.number:
             console.print(f"[red]Warning: [yellow]Episode number '{obj_episode.number}' contains a hyphen. Using the first part as the episode number.")
-            episode_number = int(float(obj_episode.number.split("-")[0]))
+            provider_number = int(float(obj_episode.number.split("-")[0]))
         elif isinstance(obj_episode.number, (int, float, str)):
-            episode_number = int(float(obj_episode.number))
+            provider_number = int(float(obj_episode.number))
         else:
-            episode_number = 1
-        episode_name = f"Episode {obj_episode.number}"
-        episode_number += getattr(scrape_serie, "episode_offset", 0)
+            provider_number = 1
+
+        # A "Part 2" continues the numbering of its TMDB season, a special gets its S00 slot
+        series_name, series_year = getattr(scrape_serie, "series_identity", None) or (scrape_serie.series_name, None)
+        episode_number = library_episode(
+            provider_number,
+            season=season_number,
+            offset=getattr(scrape_serie, "episode_offset", 0),
+            key=getattr(scrape_serie, "anime_key", None),
+            season_dir=lambda: os_manager.get_sanitize_path(anime_folder(*map_episode_path(
+                series_name=series_name, series_year=series_year, season_number=season_number,
+                episode_number=provider_number, episode_name=f"Episode {provider_number}", absolute_number=provider_number,
+            )[0])),
+        )
+        episode_name = f"Episode {obj_episode.number}" if episode_number == provider_number else f"Episode {episode_number}"
 
         # Add episode information to context tracker
         context_tracker.season = season_number
         context_tracker.episode = episode_number
         context_tracker.episode_name = episode_name
 
-        series_name, series_year = getattr(scrape_serie, "series_identity", None) or (scrape_serie.series_name, None)
         path_components, filename = map_episode_path(
             series_name=series_name,
             series_year=series_year,
@@ -220,18 +231,22 @@ def download_series(
     mal_id, anilist_id = getattr(select_title, "mal_id", None), getattr(select_title, "anilist_id", None)
     if not (mal_id or anilist_id) and hasattr(scrape_serie, "get_external_ids"):
         mal_id, anilist_id = scrape_serie.get_external_ids()
-    scrape_serie.series_identity = series_name_and_year(
-        getattr(select_title, "name", None) or scrape_serie.series_name,
+    # A GUI group hands the show's folder to the titles the crosswalk does not know, so they join it
+    folder = getattr(select_title, "series_folder", None) or (None, None)
+    placement = resolve_placement(
+        folder[0] or getattr(select_title, "name", None) or scrape_serie.series_name,
         mal_id=mal_id,
         anilist_id=anilist_id,
         tmdb_id=getattr(select_title, "tmdb_id", None),
-        fallback_year=getattr(select_title, "year", None),
+        fallback_year=folder[1] or getattr(select_title, "year", None),
+        requested_season=int(season_selection) if str(season_selection or "").isdigit() and int(season_selection) > 0 else 1,
     )
+    scrape_serie.series_identity = (placement.series_name, placement.series_year)
+    scrape_serie.episode_offset = placement.offset
+    scrape_serie.anime_key = placement.key
+    season_number = placement.season
 
     video_source = VideoSourceAnime(site_constants.FULL_URL)
-    season_number = int(season_selection) if str(season_selection or "").isdigit() and int(season_selection) > 0 else 1
-    crosswalk_season, scrape_serie.episode_offset = crosswalk_placement(mal_id=mal_id, anilist_id=anilist_id)
-    season_number = crosswalk_season or season_number
 
     # Get episode information
     episoded_count = scrape_serie.get_count_episodes()

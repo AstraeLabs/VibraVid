@@ -82,6 +82,7 @@ def test_imdb_gives_title_and_year_when_tmdb_has_no_key():
     [
         ({"season": {"tvdb": 2, "tmdb": 2}, "episode_offset": None}, (2, 0)),
         ({"season": {"tmdb": 3}, "episode_offset": {"tmdb": 12}}, (3, 12)),
+        ({"season": {"tvdb": 0, "tmdb": 0}, "episode_offset": None}, (0, 0)),  # a special keeps TMDB season 0
         ({"season": None, "episode_offset": None}, (None, 0)),
         (None, (None, 0)),
     ],
@@ -100,8 +101,8 @@ def _animeworld_series(monkeypatch, placement, episode_selection="1"):
         seen.update(kwargs)
         return ([], "ep")
 
-    monkeypatch.setattr(aw, "series_name_and_year", lambda name, **_: ("Vinland Saga (2019)", None))
-    monkeypatch.setattr(aw, "crosswalk_placement", lambda **_: placement)
+    monkeypatch.setattr(anime_naming, "series_name_and_year", lambda name, **_: ("Vinland Saga (2019)", None))
+    monkeypatch.setattr(anime_naming, "crosswalk_placement", lambda **_: placement)
     monkeypatch.setattr(aw, "map_episode_path", fake_map)
     monkeypatch.setattr(aw, "start_message", lambda: None)
     monkeypatch.setattr(aw, "print_episode_header", lambda *a, **k: None)
@@ -131,8 +132,8 @@ def test_animeworld_unknown_entry_keeps_the_requested_season(monkeypatch):
 def test_animeunity_reads_external_ids_from_the_detail_page_when_search_has_none(monkeypatch):
     scrape = SimpleNamespace(series_name="vinland-saga-2", get_count_episodes=lambda: 1, get_external_ids=lambda: ("49387", None))
     seen = {}
-    monkeypatch.setattr(au, "series_name_and_year", lambda name, **kwargs: seen.update(identity=kwargs) or ("Vinland Saga (2019)", None))
-    monkeypatch.setattr(au, "crosswalk_placement", lambda **kwargs: seen.update(placement=kwargs) or (2, 0))
+    monkeypatch.setattr(anime_naming, "series_name_and_year", lambda name, **kwargs: seen.update(identity=kwargs) or ("Vinland Saga (2019)", None))
+    monkeypatch.setattr(anime_naming, "crosswalk_placement", lambda **kwargs: seen.update(placement=kwargs) or (2, 0))
     monkeypatch.setattr(au, "start_message", lambda: None)
     monkeypatch.setattr(au, "VideoSourceAnime", lambda *_: object())
     monkeypatch.setattr(au, "_get_episode_by_number_or_index", lambda *args: (object(), 0))
@@ -275,7 +276,7 @@ def test_animeunity_series_uses_readable_title_as_identity_fallback(monkeypatch)
     def identity(name, **kwargs):
         seen["name"] = name
         return name, None
-    monkeypatch.setattr(au, "series_name_and_year", identity)
+    monkeypatch.setattr(anime_naming, "series_name_and_year", identity)
     monkeypatch.setattr(au, "start_message", lambda: None)
     monkeypatch.setattr(au, "VideoSourceAnime", lambda *_: object())
     monkeypatch.setattr(au, "_get_episode_by_number_or_index", lambda *args: (object(), 0))
@@ -283,3 +284,109 @@ def test_animeunity_series_uses_readable_title_as_identity_fallback(monkeypatch)
     title = SimpleNamespace(name="Readable Show", mal_id=None, anilist_id=None, tmdb_id=None)
     assert au.download_series(title, episode_selection="1", scrape_serie=scrape) == "output"
     assert seen["name"] == "Readable Show"
+
+
+# ---- Specials (TMDB season 0), unified placement, AnimeWorld year ----
+
+def test_resolve_placement_keeps_season_zero_and_falls_back_to_the_requested_season():
+    with (
+        mock.patch.object(anime_naming, "series_name_and_year", return_value=("Attack on Titan (2013)", None)),
+        mock.patch.object(anime_naming, "crosswalk_placement", return_value=(0, 0)),
+    ):
+        placement = anime_naming.resolve_placement("Shingeki no Kyojin OVA", mal_id=18397, requested_season=3)
+    assert placement == anime_naming.AnimePlacement("Attack on Titan (2013)", None, 0, 0, "mal:18397")
+
+    with (
+        mock.patch.object(anime_naming, "series_name_and_year", return_value=("Show", None)),
+        mock.patch.object(anime_naming, "crosswalk_placement", return_value=(None, 0)),
+    ):
+        assert anime_naming.resolve_placement("Show", anilist_id=7, requested_season=3).season == 3
+        assert anime_naming.resolve_placement("Show", anilist_id=7).key == "anilist:7"
+
+
+def test_specials_without_offset_get_distinct_stable_s00_numbers(tmp_path):
+    season_dir = str(tmp_path / "S00")
+    first = anime_naming.special_episode_number(season_dir, "mal:18397", 1)
+    second = anime_naming.special_episode_number(season_dir, "mal:25781", 1)
+    again = anime_naming.special_episode_number(season_dir, "mal:18397", 1)
+    assert (first, second, again) == (1, 2, 1)
+
+
+def test_special_numbering_skips_numbers_already_on_disk(tmp_path):
+    (tmp_path / "Episode 5 S00E05 [1080p].mkv").write_bytes(b"x")
+    assert anime_naming.special_episode_number(str(tmp_path), "mal:1", 1) == 6
+
+
+def test_library_episode_only_asks_the_folder_for_unmapped_specials(tmp_path):
+    asked = []
+    folder = lambda: asked.append(1) or str(tmp_path)  # noqa: E731
+    assert anime_naming.library_episode(1, season=2, offset=0, key="mal:1", season_dir=folder) == 1
+    assert anime_naming.library_episode(1, season=1, offset=11, key="mal:1", season_dir=folder) == 12
+    assert anime_naming.library_episode(3, season=0, offset=4, key="mal:1", season_dir=folder) == 7  # mapped special
+    assert anime_naming.library_episode(1, season=0, offset=0, key=None, season_dir=folder) == 1  # no id: nothing to remember
+    assert not asked
+    assert anime_naming.library_episode(1, season=0, offset=0, key="mal:1", season_dir=folder) == 1
+    assert asked == [1]
+
+
+def _animeworld_special(monkeypatch, tmp_path, mal_id):
+    scrape = SimpleNamespace(get_episodes=lambda: [object()], get_name=lambda: "Attack on Titan OVA", get_external_ids=lambda: (mal_id, None), session_id="s", csrf_token="c")
+    seen = {}
+    monkeypatch.setattr(anime_naming, "series_name_and_year", lambda name, **_: ("Attack on Titan (2013)", None))
+    monkeypatch.setattr(anime_naming, "crosswalk_placement", lambda **_: (0, 0))
+    monkeypatch.setattr(aw, "start_message", lambda: None)
+    monkeypatch.setattr(aw, "print_episode_header", lambda *a, **k: None)
+    monkeypatch.setattr(aw, "anime_folder", lambda *parts: str(tmp_path.joinpath(*parts)))
+    monkeypatch.setattr(aw.os_manager, "create_path", lambda *_: None)
+    monkeypatch.setattr(aw, "VideoSource", lambda *args: SimpleNamespace(get_playlist=lambda: "url", close=lambda: None))
+    monkeypatch.setattr(aw, "MP4_Downloader", lambda **kwargs: seen.update(kwargs) or kwargs)
+    aw.download_series(SimpleNamespace(url="u"), season_selection="1", episode_selection="1", scrape_serie=scrape)
+    return seen["path"]
+
+
+def test_two_animeworld_specials_never_share_the_s01e01_file(monkeypatch, tmp_path):
+    first = _animeworld_special(monkeypatch, tmp_path, "18397")
+    second = _animeworld_special(monkeypatch, tmp_path, "25781")
+    assert "S00E01" in first and "S00E02" in second
+    assert "S01" not in first and "S01" not in second
+
+
+def test_animeworld_scraper_reads_the_release_year():
+    from VibraVid.services.animeworld.scrapper import ScrapSerie
+
+    scrape = ScrapSerie.__new__(ScrapSerie)
+    scrape.response = SimpleNamespace(content=b"<dl><dt>Audio:</dt><dd>Giapponese</dd><dt>Data di Uscita:</dt><dd>10 Gennaio 2023</dd></dl>")
+    assert scrape.get_year() == "2023"
+    scrape.response = SimpleNamespace(content=b"<dl><dt>Data di Uscita:</dt><dd>??</dd></dl>")
+    assert scrape.get_year() is None
+
+
+def test_animeworld_uses_the_page_year_when_the_show_is_not_in_the_crosswalk(monkeypatch):
+    seen = {}
+    scrape = SimpleNamespace(get_episodes=lambda: [object()], get_name=lambda: "Brand New Show (ITA)", get_external_ids=lambda: (None, None), get_year=lambda: "2026", session_id="s", csrf_token="c")
+    monkeypatch.setattr(aw, "map_episode_path", lambda **kwargs: seen.update(kwargs) or ([], "ep"))
+    monkeypatch.setattr(aw, "start_message", lambda: None)
+    monkeypatch.setattr(aw, "print_episode_header", lambda *a, **k: None)
+    monkeypatch.setattr(aw, "anime_folder", lambda *parts: "out")
+    monkeypatch.setattr(aw.os_manager, "create_path", lambda *_: None)
+    monkeypatch.setattr(aw, "VideoSource", lambda *args: SimpleNamespace(get_playlist=lambda: "url", close=lambda: None))
+    monkeypatch.setattr(aw, "MP4_Downloader", lambda **kwargs: kwargs)
+    monkeypatch.setattr(anime_naming, "_format_has_year_token", lambda: False)
+    aw.download_series(SimpleNamespace(url="u"), season_selection="1", episode_selection="1", scrape_serie=scrape)
+    assert seen["series_name"] == "Brand New Show (2026)"
+
+
+def test_animeunity_episode_name_follows_the_part_offset():
+    scrape = SimpleNamespace(series_name="mushoku-part-2", series_identity=("Mushoku Tensei (2021)", None), episode_offset=11, is_series=True)
+    seen = {}
+    with (
+        mock.patch.object(au, "map_episode_path", side_effect=lambda **kwargs: seen.update(kwargs) or ([], "ep")),
+        mock.patch.object(au, "start_message"),
+        mock.patch.object(au, "print_episode_header"),
+        mock.patch.object(au, "anime_folder", return_value="out"),
+        mock.patch.object(au, "HLS_Downloader"),
+        mock.patch.object(au.os_manager, "get_sanitize_path", side_effect=lambda p: p),
+        mock.patch.object(au.os_manager, "create_path"),
+    ):
+        au.download_episode(SimpleNamespace(id=1, number="1"), 0, scrape, mock.MagicMock(master_playlist="m"), season_number=1)
+    assert (seen["episode_number"], seen["episode_name"]) == (12, "Episode 12")

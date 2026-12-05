@@ -2,12 +2,15 @@
 
 import base64
 import logging
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from VibraVid.core.drm.system import DRMType, _DRMSystems
 from VibraVid.core.utils.subtitle_flags import SubFlags, canonical_name
 
 logger = logging.getLogger(__name__)
+_SEGMENT_BUILD_LOCK = threading.Lock()  # one deferred segment list is built by one thread
 
 
 def track_label(s) -> str:
@@ -440,6 +443,35 @@ class Stream:
     def add_segment(self, seg: Segment) -> None:
         self.segments.append(seg)
 
+    def defer_segments(self, build: Callable[[], list[Segment]]) -> None:
+        """Keep a summary of the current segments, drop them, and rebuild them with ``build()`` on the next read."""
+        segs = self.segments
+        self.__dict__["_deferred_summary"] = (
+            len(segs),
+            sum(s.size for s in segs if s.size),
+            all(s.size for s in segs if s.seg_type == "media"),
+            sum(s.estimated_size for s in segs if s.estimated_size),
+        )
+        self.__dict__["_segments"] = []
+        self.__dict__["_segment_builder"] = build
+
+    @property
+    def segments_deferred(self) -> bool:
+        """True while the segments are only a builder (nothing has read ``segments`` yet)."""
+        return self.__dict__.get("_segment_builder") is not None
+
+    @property
+    def segment_count(self) -> int:
+        """Number of segments, without building deferred ones."""
+        if self.segments_deferred:
+            return self.__dict__["_deferred_summary"][0]
+        return len(self.segments)
+
+    def __getstate__(self) -> dict:
+        # copy / deepcopy / pickle carry the segment list, never the builder (a closure)
+        _ = self.segments
+        return self.__dict__.copy()
+
     def compute_estimated_size(self, bitrate_override: int = 0) -> int:
         """
         Compute and store an estimated total size in bytes, then return it.
@@ -456,17 +488,20 @@ class Stream:
         ``self.estimated_size_exact`` tells whether it is a real byte total
         (every media segment has a known size) or a bitrate-derived guess.
         """
+        # Deferred segments: the same sums, taken when the segments were dropped
+        summary = self.__dict__["_deferred_summary"] if self.segments_deferred else None
+
         # 1. Real sizes from the manifest (byte ranges) or already-downloaded segments
-        real_total = sum(s.size for s in self.segments if s.size)
+        real_total = summary[1] if summary else sum(s.size for s in self.segments if s.size)
         if real_total:
             self.estimated_size = real_total
-            self.estimated_size_exact = all(s.size for s in self.segments if s.seg_type == "media")
+            self.estimated_size_exact = summary[2] if summary else all(s.size for s in self.segments if s.seg_type == "media")
             return self.estimated_size
 
         self.estimated_size_exact = False
 
         # 2. Per-segment estimates (set by parser from per-segment duration × bitrate)
-        seg_est_total = sum(s.estimated_size for s in self.segments if s.estimated_size)
+        seg_est_total = summary[3] if summary else sum(s.estimated_size for s in self.segments if s.estimated_size)
         if seg_est_total:
             self.estimated_size = seg_est_total
             return self.estimated_size
@@ -584,7 +619,7 @@ class Stream:
             drm = self.drm.get_drm_display() if self.drm.is_encrypted() else None
             id_s = f"id={self.id!r}" if self.id else None
             
-            seg_count = len(self.segments)
+            seg_count = self.segment_count
             segs_s = f"segs={seg_count}" if seg_count else None
             dur_s = f"~{format_duration(self.duration)}" if self.bitrate and self.duration > 0 else None
             size_s = None
@@ -651,3 +686,21 @@ class Stream:
         flags = self.get_flags_display()
         wvtt_s = " [wvtt-mp4]" if self.is_wvtt_mp4 else ""
         return f"Stream({self.type}, {lang_s}{f' {flags}' if flags else ''}{wvtt_s})"
+
+
+def _get_segments(self: Stream) -> list[Segment]:
+    d = self.__dict__
+    if d.get("_segment_builder") is not None:
+        with _SEGMENT_BUILD_LOCK:  # two track threads reading the same stream build it once
+            build = d.get("_segment_builder")
+            if build is not None:
+                d["_segments"] = build()
+                d["_segment_builder"] = None
+    return d["_segments"]
+
+
+def _set_segments(self: Stream, value: list[Segment]) -> None:
+    self.__dict__["_segment_builder"] = None
+    self.__dict__["_segments"] = value
+
+Stream.segments = property(_get_segments, _set_segments, doc="The stream's segments, built on first read when deferred.")

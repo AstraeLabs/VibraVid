@@ -1,5 +1,7 @@
 # 21.03.25
 
+import re
+
 from bs4 import BeautifulSoup
 
 from VibraVid.services._base.object import Episode
@@ -40,6 +42,16 @@ class ScrapSerie:
         """MyAnimeList and AniList ids linked from the detail page (None when absent)."""
         from VibraVid.utils.media.anime_naming import external_ids_from_html
         return external_ids_from_html(self.response.text)
+
+    def get_year(self) -> str | None:
+        """Release year from the detail page ("Data di Uscita: 10 Gennaio 2023"); the search results carry none."""
+        soup = BeautifulSoup(self.response.content, "html.parser")
+        for label in soup.find_all("dt"):
+            if "uscita" in label.get_text(strip=True).lower():
+                value = label.find_next_sibling("dd")
+                match = re.search(r"\b(\d{4})\b", value.get_text(" ", strip=True) if value else "")
+                return match.group(1) if match else None
+        return None
 
     def get_episodes(self, nums=None):
         """Fetch and return the list of episodes, optionally filtering by specific episode numbers."""

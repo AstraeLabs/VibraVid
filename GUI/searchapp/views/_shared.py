@@ -197,8 +197,8 @@ def _resolve_global_sites(site_token: str) -> list[str] | None:
     return None
 
 
-def _run_global_search(query: str, sites: list[str]):
-    """Search `query` across many sites in parallel."""
+def _run_global_search(query: str, sites: list[str], group_anime: bool = False):
+    """Search `query` across many sites in parallel; `group_anime` merges the titles of one anime show (GUI only)."""
     results: list[dict[str, Any]] = []
     failed: list[str] = []
     if not sites:
@@ -206,7 +206,10 @@ def _run_global_search(query: str, sites: list[str]):
 
     def _one(site: str):
         api = get_api(site)
-        items = [_media_item_to_display_dict(item, site) for item in api.search(query)]
+        found = api.search(query)
+        if group_anime:
+            found = api.group_search_results(found)
+        items = [_media_item_to_display_dict(item, site) for item in found]
         return items, getattr(api, "search_warnings", [])
 
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=min(len(sites), 8))

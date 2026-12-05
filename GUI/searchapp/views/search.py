@@ -47,7 +47,7 @@ def search(request: HttpRequest) -> HttpResponse:
     # Global / per-category search across multiple services.
     global_sites = _resolve_global_sites(site)
     if global_sites is not None:
-        results, failed = _run_global_search(query, global_sites)
+        results, failed = _run_global_search(query, global_sites, group_anime=True)
         if failed:
             messages.warning(request, f"Some sources didn't respond fully: {', '.join(failed)}")
         return render(
@@ -67,7 +67,7 @@ def search(request: HttpRequest) -> HttpResponse:
 
     try:
         api = get_api(site)
-        media_items = api.search(query)
+        media_items = api.group_search_results(api.search(query))
         for warning in getattr(api, "search_warnings", []):
             messages.warning(request, warning)
         results = [_media_item_to_display_dict(item, site) for item in media_items]

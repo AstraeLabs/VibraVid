@@ -125,7 +125,9 @@ def _process_item(item: WatchlistItem, force: bool = False) -> None:
             from .library_index import completed_episodes
 
             # Mark local final files before any per-episode provider requests.
-            local = completed_episodes(media.name, quality)
+            # Anime files are numbered like TMDB (S02 for "Show 2", E12 for a "Part 2"): read them in the provider's numbering
+            library_name, to_display = api.library_lookup(media)
+            local = to_display(completed_episodes(library_name, quality))
             local_keys = {f"{s}:{e}:{quality or 'config'}": quality or "config"
                           for s, e in local if item.auto_all_seasons or s == item.auto_season}
             with _completion_lock:

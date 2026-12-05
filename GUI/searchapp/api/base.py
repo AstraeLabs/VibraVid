@@ -171,6 +171,15 @@ class BaseStreamingAPI(ABC):
         """
         pass
 
+    def group_search_results(self, items: list[Entries]) -> list[Entries]:
+        """Search results as the GUI lists them; anime providers merge the titles of one show (see _anime_groups)."""
+        return items
+
+    def library_lookup(self, media_item: Entries) -> tuple[str, Any]:
+        """Name of the library folder of ``media_item`` and the map of its (season, episode) on disk to the
+        numbering of ``get_series_metadata``: the identity unless the provider numbers episodes differently."""
+        return media_item.name, (lambda owned: owned)
+
     @abstractmethod
     def get_series_metadata(self, media_item: Entries) -> list[Season] | None:
         """
