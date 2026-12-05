@@ -11,8 +11,9 @@ search builds groups: ``search()`` itself, used by ARR, still returns one entry 
 import logging
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from typing import Any
 
 from VibraVid.utils.media import anime_grouping, anime_naming
 
@@ -157,7 +158,7 @@ class AnimeGroupingMixin:
             numbers = list(pool.map(self._anime_scraper_episodes, members))
 
         seasons: dict[int, dict[int, Episode]] = {}
-        for index, (member, provider_numbers) in enumerate(zip(members, numbers)):
+        for index, (member, provider_numbers) in enumerate(zip(members, numbers, strict=True)):
             season = int(member.get("season") or 1)
             offset = int(member.get("offset") or 0)
             for number in provider_numbers:

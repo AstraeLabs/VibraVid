@@ -5,9 +5,10 @@ import re
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from VibraVid.utils import disk_cache
 from VibraVid.utils.media import anime_id_map, anime_naming
