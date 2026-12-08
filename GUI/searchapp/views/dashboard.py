@@ -8,6 +8,7 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_POST
 
 from VibraVid.core.ui.manual_tracks import TrackSelectionError, manual_track_broker
+from VibraVid.core.ui.pair_codes import pair_code_broker
 from VibraVid.core.ui.tracker import download_tracker
 
 from .._download_infra import (
@@ -61,6 +62,10 @@ def get_downloads_json(request: HttpRequest) -> JsonResponse:
                 (item.get("title") for item in active_downloads if item.get("id") == req["download_id"]),
                 req["download_id"],
             )} for req in manual_track_broker.list_pending()
+        ],
+        "pending_pairs": [
+            {**pair, "download_id": pair["key"], "title": pair.get("label") or pair["key"]}
+            for pair in pair_code_broker.list_pending()
         ],
     })
 

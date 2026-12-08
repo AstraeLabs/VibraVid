@@ -51,6 +51,9 @@ urlpatterns = [
     path("api/remove-service/", views.remove_service_view, name="remove_service"),
     path("api/registry-status/", views.registry_status, name="registry_status"),
     path("api/site-cli-options/", views.site_cli_options_schema, name="site_cli_options_schema"),
+    path("api/service-login/", views.service_login_start, name="service_login_start"),
+    path("api/service-login/<str:job_id>/", views.service_login_poll, name="service_login_poll"),
+    path("api/service-login/<str:job_id>/answer/", views.service_login_answer, name="service_login_answer"),
 
     # Logs
     path("logs/", views.cinema_logs, name="logs_page"),

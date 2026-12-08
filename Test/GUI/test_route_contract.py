@@ -60,6 +60,8 @@ POST_ONLY = [
     "/api/stop-all-downloads/",
     "/api/clear-history/",
     "/api/resolve-tmdb-posters/",
+    "/api/service-login/",
+    "/api/service-login/1/answer/",
 ]
 GET_ONLY = [
     "/api/registry-status/",

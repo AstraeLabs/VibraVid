@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import NamedTuple
 
+from VibraVid.core.ui.pair_codes import BrokerSink, bind_pair_sink
 from VibraVid.services._base import load_search_functions
 
 logger = logging.getLogger(__name__)
@@ -204,7 +205,7 @@ def _get_api(site: str):
 
 def search_titles(site: str, query: str) -> list:
     """Run a catalog search on one site; returns a list of GUI Entries."""
-    with capture_stdio():
+    with capture_stdio(), bind_pair_sink(BrokerSink(label=f"{site}: {query}")):
         return _get_api(site).search(query)
 
 
@@ -247,7 +248,7 @@ def search_global(
 
 def get_seasons(site: str, item) -> list | None:
     """Return List[Season] for a series/album item, or None when not applicable."""
-    with capture_stdio():
+    with capture_stdio(), bind_pair_sink(BrokerSink(label=f"{site}: {getattr(item, 'name', '')}")):
         return _get_api(site).get_series_metadata(item)
 
 
@@ -267,7 +268,7 @@ def start_download(site: str, item, season: str | None = None, episodes: str | N
             context_tracker.video_quality = None
             context_tracker.download_id = download_id
         try:
-            with capture_stdio() as (out_buf, err_buf):
+            with capture_stdio() as (out_buf, err_buf), bind_pair_sink(BrokerSink(label=str(getattr(item, "name", "") or site))):
                 started = _get_api(site).start_download(item, season=season, episodes=episodes)
             if not started:
                 raise RuntimeError(_printed_reason(out_buf, err_buf) or "the download did not start")

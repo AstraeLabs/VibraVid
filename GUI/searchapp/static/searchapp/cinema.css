@@ -73,12 +73,6 @@
   -webkit-backdrop-filter: none;
   box-shadow: none;
 }
-.cn-wordmark {
-  font-size: 20px; font-weight: 900; letter-spacing: -.05em;
-  text-transform: uppercase; flex: 0 0 auto;
-  color: var(--cn-white); text-decoration: none;
-}
-.cn-wordmark i { font-style: normal; color: var(--cn-hot); }
 .cn-vtag { font-size: 14px; font-weight: 650; color: var(--cn-mute); }
 .cn-donate {
   font-size: 11px; font-weight: 750; color: var(--cn-hot); text-decoration: none;
@@ -339,6 +333,28 @@ a.cn-tile:focus-visible { outline: 2px solid var(--cn-gold); outline-offset: 3px
 .cn-audio-dialog .cn-audio-picker label { width: 100%; }
 .cn-audio-dialog .cn-audio-select { flex: 1; min-width: 0; max-width: none; }
 .cn-audio-dialog-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+
+/* Log in / pair device: the dialog on the search page and the card on the downloads page */
+.cn-pair-btn { margin-top: 8px; }
+.cn-pair-btn[hidden] { display: none; }
+.cn-pair-dialog { width: min(560px, calc(100vw - 32px)); }
+.cn-pair-box { margin: 4px 0 16px; padding: 16px; border: 1px solid var(--cn-edge); border-radius: 10px; background: var(--cn-surf); text-align: center; }
+.cn-pair-box[hidden], .cn-pair-ask[hidden], .cn-pair-error[hidden] { display: none; }
+.cn-pair-step, .cn-pair-until { margin: 0; font-size: 13px; color: var(--cn-mute); }
+.cn-pair-step a, .cn-pair-request a { color: var(--cn-gold); word-break: break-all; }
+.cn-pair-code { margin: 10px 0 8px; font: 700 34px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .14em; color: var(--cn-white); user-select: all; word-break: break-all; }
+.cn-pair-log { max-height: 220px; overflow: auto; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: #0d0d12; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.cn-pair-log:empty { display: none; }
+.cn-pair-log a { color: inherit; text-decoration: underline; }
+.cn-pair-ask { display: grid; gap: 8px; margin: 0 0 12px; }
+.cn-pair-ask label { font-size: 13px; font-weight: 700; }
+.cn-pair-answer { display: flex; flex-wrap: wrap; gap: 8px; }
+.cn-pair-answer input, .cn-pair-answer select { flex: 1 1 180px; min-width: 0; color: var(--cn-white); background: #181820; border: 1px solid var(--cn-edge); border-radius: 8px; padding: 8px 10px; }
+.cn-pair-error { margin: 0; font-size: 12px; color: var(--cn-hot); }
+.cn-pair-status { margin: 0; font-size: 12px; color: var(--cn-mute); }
+.cn-pair-status.is-ok { color: var(--cn-go); }
+.cn-pair-status.is-bad { color: var(--cn-hot); }
+.cn-pair-request .cn-pair-code { text-align: left; }
 .cn-ep[hidden], .cn-stab[hidden] { display: none; }
 .cn-avail { display: block; font-size: 11px; color: var(--cn-amber); font-weight: 600; margin-top: 2px; }
 
@@ -839,11 +855,10 @@ a.cn-tile:focus-visible { outline: 2px solid var(--cn-gold); outline-offset: 3px
   .cn .cn-burger { display: inline-flex; flex-direction: column; }
   .cn .cn-menu { display: none; }
 
-  /* One row: burger, wordmark, then version / language / donate on the right.
+  /* One row: burger, then version / language on the right.
      Tightening the gaps and the type is what makes it fit at 390px. */
   .cn .cn-top { gap: 10px; padding: 8px 16px; }
   .cn .cn-top-right { margin-left: auto; gap: 8px; }
-  .cn .cn-wordmark { font-size: 15px; }
   .cn .cn-vtag { font-size: 10.5px; }
   .cn .cn-top-right .cn-donate { font-size: 11.5px; }
   .cn .cn-lang { font-size: 11px; padding: 3px 6px; }
@@ -881,7 +896,6 @@ a.cn-tile:focus-visible { outline: 2px solid var(--cn-gold); outline-offset: 3px
 @media (max-width: 380px) {
   .cn .cn-top { gap: 6px; padding: 8px 10px; }
   .cn .cn-top-right { gap: 6px; }
-  .cn .cn-wordmark { font-size: 14px; }
   .cn .cn-vtag { font-size: 10px; }
   .cn .cn-top-right .cn-donate { font-size: 11px; }
   .cn .cn-lang { font-size: 10.5px; padding: 2px 4px; }

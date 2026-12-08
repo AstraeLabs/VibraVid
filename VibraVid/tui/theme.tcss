@@ -808,7 +808,7 @@ Underline > .underline--bar {
 
 /* ── Modals & help ────────────────────────────────────────────────────── */
 
-PlaceholderScreen, HelpScreen, EnqueueModal, RangeSelectModal, TrackSelectModal {
+PlaceholderScreen, HelpScreen, EnqueueModal, RangeSelectModal, TrackSelectModal, PairCodeModal, ServiceLoginModal {
     align: center middle;
     background: rgba(0, 0, 0, 0.75);
 }
@@ -820,7 +820,7 @@ PlaceholderScreen, HelpScreen, EnqueueModal, RangeSelectModal, TrackSelectModal 
     background: $bg-surface;
 }
 
-#placeholder-box, #enqueue-modal-box, #range-modal-box, #tracks-modal-box {
+#placeholder-box, #enqueue-modal-box, #range-modal-box, #tracks-modal-box, #pair-modal-box {
     width: 68;
     max-width: 90%;
     height: auto;
@@ -871,6 +871,26 @@ PlaceholderScreen, HelpScreen, EnqueueModal, RangeSelectModal, TrackSelectModal 
 #modal-buttons {
     height: auto;
     padding-top: 1;
+}
+
+#pair-log {
+    height: auto;
+    max-height: 10;
+    margin: 1 0;
+    background: $bg-surface;
+}
+
+#pair-code-box, #pair-ask-box {
+    height: auto;
+}
+
+#pair-code {
+    padding: 1 0 0 2;
+    color: $accent-primary;
+}
+
+#pair-input {
+    margin: 1 0;
 }
 
 #modal-buttons Button {

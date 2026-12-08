@@ -32,13 +32,14 @@ _PREFERRED_ORDER = [
     "tubitv",
     "plutotv",
     "rakutentv",
+    "justwatch",
     "chili",
     "timvision",
     "amazon_music",
     "youtube",
     "youtube_music",
 ]
-_OPTIONAL_EXTERNAL = {"primevideo", "appletv", "paramountplus", "amazon_music", "disney", "hbomax", "nowtvit", "netflix"}
+_OPTIONAL_EXTERNAL = {"primevideo", "appletv", "paramountplus", "amazon_music", "disney", "hbomax", "nowtvit", "netflix", "justwatch"}
 _SITE_CATEGORIES: dict[str, str] = {}
 _SITE_ALIASES: dict[str, str] = {
     "discovery": "aurora",

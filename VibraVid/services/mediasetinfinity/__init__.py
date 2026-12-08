@@ -7,12 +7,14 @@ from rich.console import Console
 
 from VibraVid.services._base import Entries, EntriesManager, site_constants
 from VibraVid.services._base.site_search_manager import make_search_entrypoints
-from VibraVid.utils import TVShowManager
+from VibraVid.utils import TVShowManager, config_manager
 from VibraVid.utils.http_client import check_region_availability, create_client, get_userAgent
+from VibraVid.utils.scope import current_scope
 
+from . import client as mediaset_client
 from .client import get_client, get_metadata_by_guid
 from .downloader import download_film, download_series
-from .regions import get_region, region_conf
+from .regions import DEFAULT_REGION, REGIONS, get_region, region_conf
 
 indice = 2
 _useFor = "Film_Serie"
@@ -44,6 +46,36 @@ def register_cli_args(parser) -> list:
     group.add_argument("--disable", dest="disable_filters", action="store_true", help="Disable the 10-minute duration filter and the BAD_WORDS category filter.",)
     group.add_argument("--categories", dest="categories", default=None, metavar="NAMES", help="Keep only these categories, comma separated, case-insensitive partial match (e.g. daytime,primetime). Also lifts the BAD_WORDS filter for them.")
     return ["url", "country", "disable_filters", "categories"]
+
+
+def interactive_login_available(options: dict) -> bool:
+    """Only regions with a TV code login (Italy) get 'Log in / pair device'."""
+    country = str((options or {}).get("country") or DEFAULT_REGION).strip().lower()
+    return bool(REGIONS.get(country, REGIONS[DEFAULT_REGION]).get("tv_login_url"))
+
+
+def interactive_login() -> bool:
+    """Log in now with the TV code ('Log in / pair device' in the web GUI / TUI) in the region of --country (only Italy has one)."""
+    conf = region_conf()
+    login_key = conf.get("login_key")
+    was_tv = config_manager.login.get(login_key, "tv_login", data_type=bool, default=False) if login_key else False
+    logged_in = False
+    if not conf.get("tv_login_url"):
+        raise RuntimeError(f"Mediaset Infinity {get_region().upper()} has no TV code login")
+
+    if not was_tv:  # the client picks the TV login from login.toml
+        config_manager.login.set_key(login_key, "tv_login", True)
+    mediaset_client._api_by_region.pop((get_region(), current_scope()), None)  # a new client logs in again
+    try:
+        logged_in = not get_client().is_anonymous
+    finally:
+        if not was_tv and logged_in:
+            config_manager.save_login()
+            console.print(f"[cyan][+][/cyan] [white]tv_login = true saved in[/white] [green]{config_manager.login_file_path}[/green]")
+        elif not was_tv:  # failed or cancelled: login.toml as it was
+            config_manager.login.set_key(login_key, "tv_login", False)
+            mediaset_client._api_by_region.pop((get_region(), current_scope()), None)
+    return logged_in
 
 
 def _resolve_es_url(url: str):

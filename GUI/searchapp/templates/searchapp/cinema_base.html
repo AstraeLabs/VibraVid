@@ -8,7 +8,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="theme-color" content="#0B0B10" />
-		<title>{% block title %}ARROWAR{% endblock %}</title>
+		<title>{% block title %}VibraVid{% endblock %}</title>
 
 		<link rel="icon" type="image/png" href="{% static 'searchapp/img/favicon.png' %}" />
 		<link rel="apple-touch-icon" href="{% static 'searchapp/img/favicon.png' %}" />
@@ -61,7 +61,6 @@
 				<span></span><span></span><span></span>
 			</button>
 
-			<a class="cn-wordmark" href="{% url 'search_home' %}">ARRO<i>WAR</i></a>
 
 			<nav class="cn-menu" aria-label="Sections" id="cn-menu">
 				<a href="{% url 'search_home' %}"
@@ -82,7 +81,6 @@
 				{% if gui_auth_enabled %}
 				<form method="post" action="{% url 'logout' %}" style="display:inline">{% csrf_token %}<button class="cn-donate" type="submit" style="cursor:pointer">Logout</button></form>
 				{% endif %}
-				<a class="cn-donate" href="https://www.paypal.com/donate/?hosted_button_id=UXTWMT8P6HE2C" target="_blank" rel="noopener">Donate</a>
 			</div>
 		</header>
 

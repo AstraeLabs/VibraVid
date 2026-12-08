@@ -1,6 +1,6 @@
 {% extends "searchapp/cinema_base.html" %}
 
-{% block title %}ARROWAR{% endblock %}
+{% block title %}Download{% endblock %}
 
 {# c'è un hero: la barra parte trasparente e si riempie allo scroll #}
 {% block top_float %} is-float{% endblock %}
@@ -54,6 +54,12 @@
 <section class="cn-strip cn-manual-section" id="cn-manual-section" hidden>
     <div class="cn-strip-hd"><h2>Choose tracks</h2></div>
     <div id="cn-manual-requests"></div>
+</section>
+
+{# A service pairing a TV device mid-download (e.g. an expired Prime Video token): its code, to enter on the service's site #}
+<section class="cn-strip cn-manual-section" id="cn-pair-section" hidden>
+    <div class="cn-strip-hd"><h2>Pair a device</h2></div>
+    <div id="cn-pair-requests"></div>
 </section>
 
 <section class="cn-strip">
@@ -595,6 +601,39 @@
         });
     }
 
+    function renderPendingPairs(pairs) {
+        var section = document.getElementById("cn-pair-section");
+        var root = document.getElementById("cn-pair-requests");
+        section.hidden = !pairs.length;
+        var ids = pairs.map(function (p) { return p.key + "|" + p.code; });
+        Array.from(root.children).forEach(function (node) {
+            if (ids.indexOf(node.dataset.pairId) < 0) node.remove();
+        });
+        pairs.forEach(function (p, i) {
+            if (Array.from(root.children).some(function (node) { return node.dataset.pairId === ids[i]; })) return;
+            var box = document.createElement("div");
+            box.className = "cn-manual-request cn-pair-request";
+            box.dataset.pairId = ids[i];
+            var header = document.createElement("strong");
+            header.textContent = (p.service || "The service") + " needs this device paired for " + (p.title || p.download_id);
+            var step = document.createElement("p");
+            step.className = "cn-manual-track-note";
+            var link = document.createElement("a");
+            link.textContent = p.url || "";
+            if (/^https?:\/\//i.test(p.url || "")) { link.href = p.url; link.target = "_blank"; link.rel = "noopener noreferrer"; }
+            step.append("Go to ", link, " and enter:");
+            var code = document.createElement("div");
+            code.className = "cn-pair-code";
+            code.textContent = p.code || "";
+            var note = document.createElement("p");
+            note.className = "cn-manual-track-note";
+            note.textContent = (p.valid_until ? "Valid until " + p.valid_until + ". " : "")
+                + "The download continues by itself once the code is entered; Stop cancels it.";
+            box.append(header, step, code, note);
+            root.appendChild(box);
+        });
+    }
+
     document.getElementById("cn-manual-requests").addEventListener("click", function (event) {
         var button = event.target.closest("[data-confirm-tracks]");
         if (!button) return;
@@ -621,6 +660,7 @@
 				var queue  = data.scheduled || [];
 				var hist   = data.history || [];
                 renderPendingTracks(data.pending_tracks || []);
+                renderPendingPairs(data.pending_pairs || []);
 				var clearQueue = document.getElementById("cn-clear-queue");
 
 				clearQueue.hidden = queue.length === 0;

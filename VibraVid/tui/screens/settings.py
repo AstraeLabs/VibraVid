@@ -7,7 +7,7 @@ import json
 import logging
 from typing import Any
 
-from textual import on
+from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
@@ -85,6 +85,8 @@ class SettingsScreen(Screen):
         self._field_map: dict[str, tuple[str, Any, type]] = {}
         self._service_items: dict[str, str] = {}  # dom id of the sidebar entry -> service name
         self._service_labels: dict[str, Static] = {}  # service name -> its sidebar label
+        self._shown_service: str | None = None  # service of login.toml on screen
+        self._pair_site: str | None = None  # ...when its module has interactive_login()
 
     def compose(self) -> ComposeResult:
         yield TopBar(t("nav_settings"), t("ctx_settings"))
@@ -99,6 +101,7 @@ class SettingsScreen(Screen):
                     yield Button(t("save_section"), variant="primary", id="btn-save")
                     yield Button(t("reload_config"), variant="default", id="btn-reload")
                     yield Button(t("system_info"), variant="warning", id="btn-goto-system")
+                    yield Button(t("pair_device"), variant="success", id="btn-pair")
                     yield Static("", id="settings-status")
         yield CustomFooter([("↑↓", t("hint_section")), ("tab", t("hint_field")), ("ctrl+s", t("hint_save"))])
 
@@ -131,6 +134,7 @@ class SettingsScreen(Screen):
     def _load_service(self, service: str) -> None:
         """One service of login.toml on its own page, with its state in the title."""
         self._current_section = LOGIN
+        self._shown_service = service
         fields = config_manager._login_data.get(service, {})
         state = t("service_ready") if service_is_set_up(fields) else t("service_empty")
         self.query_one("#section-title", Static).update(f"{service}  [#71717a]·  {state}[/]")
@@ -139,9 +143,50 @@ class SettingsScreen(Screen):
         form.remove_children()
         self._field_map.clear()
         self._mount_login_fields(form, service, fields)
+        self._show_pair_button(None)
+        self._check_pair_support(service)
+
+    def _show_pair_button(self, site: str | None) -> None:
+        self._pair_site = site
+        self.query_one("#btn-pair", Button).display = site is not None
+
+    @work(thread=True, exclusive=True, group="pair-check")
+    def _check_pair_support(self, service: str) -> None:
+        """Show "Log in / pair device" only when the service can pair now: interactive_login() usable with its saved options."""
+        from VibraVid.services._base.site_extra_args import site_can_pair
+        from VibraVid.tui.bridge import capture_stdio
+
+        try:
+            with capture_stdio():
+                supported = site_can_pair(service)
+        except Exception:
+            logger.debug("interactive_login lookup failed for %s", service, exc_info=True)
+            supported = False
+        self.app.call_from_thread(self._pair_checked, service, supported)
+
+    def _pair_checked(self, service: str, supported: bool) -> None:
+        if supported and self._shown_service == service:
+            self._show_pair_button(service)
+
+    @on(Button.Pressed, "#btn-pair")
+    def action_pair_device(self) -> None:
+        from VibraVid.tui.screens.pair_modal import ServiceLoginModal
+
+        site = self._pair_site
+        if site is None:
+            return
+
+        def _done(_ok: bool | None) -> None:  # the login may have saved login.toml (tokens, tv_login = true)
+            self._refresh_service_labels()
+            if self._shown_service == site:
+                self._load_service(site)
+
+        self.app.push_screen(ServiceLoginModal(site), _done)
 
     def _load_section(self, section: str) -> None:
         self._current_section = section
+        self._shown_service = None
+        self._show_pair_button(None)
         sec_key = dict(SECTIONS).get(section, section)
         title_label = t(sec_key)
         self.query_one("#section-title", Static).update(f"{section} — {title_label}")

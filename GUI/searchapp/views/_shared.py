@@ -22,6 +22,7 @@ from searchapp.api.base import Entries
 from VibraVid.cli.command.equivalent_command import equivalent_command_builder
 from VibraVid.core.run_plan import RunPlan
 from VibraVid.core.ui.manual_tracks import manual_track_broker
+from VibraVid.core.ui.pair_codes import BrokerSink, bind_pair_sink
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.utils.audio_selection import (
     audio_filter_for_selection,
@@ -354,6 +355,12 @@ def _run_download_in_thread(
 
             # Set context for downloaders in this thread
             plan_scope.enter_context(run_plan.check().apply())
+
+            # A service that pairs a TV device mid-download (e.g. an expired Prime Video token) shows its code on the Downloads page
+            plan_scope.enter_context(bind_pair_sink(BrokerSink(
+                download_id, title, is_cancelled=lambda: _is_scheduled_cancelled(download_id) or download_tracker.is_stopped(download_id),
+            )))
+            
             context_tracker.defer_manual_tracks = False
             context_tracker.manual_track_on_wait = _release_slot_for_manual_choice if manual_tracks else None
             context_tracker.manual_track_on_confirm = _acquire_slot_after_manual_choice if manual_tracks else None

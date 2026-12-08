@@ -13,6 +13,7 @@ _PROVIDER_LABELS = {
     "discoveryplus": "Discovery+",
     "disney": "Disney+",
     "hbomax": "HBO Max",
+    "justwatch": "JustWatch",
     "la7": "La7",
     "libgen": "Library Genesis",
     "mediasetinfinity": "Mediaset Infinity",

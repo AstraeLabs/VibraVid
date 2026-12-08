@@ -1,7 +1,7 @@
 {% extends "searchapp/cinema_base.html" %}
 {% load cinema_extras %}
 
-{% block title %}Search — ARROWAR{% endblock %}
+{% block title %}Search{% endblock %}
 
 {% block content %}
 <div class="cn-pad cn-seekpage">
@@ -55,6 +55,7 @@
 		<p class="cn-seek-hint" id="cn-scope-hint"></p>
 		<p class="cn-seek-hint cn-extra-line" id="cn-extra-line" hidden></p>
 		<p class="cn-seek-hint cn-extra-line" id="cn-login-line" hidden></p>
+		<button class="cn-cta is-ghost cn-pair-btn" type="button" id="cn-pair-btn" hidden>Log in / pair device</button>
 
 		<div class="cn-opts cn-sitelist" id="cn-site-filter" hidden>
 			{% for s in sites %}
@@ -69,6 +70,30 @@
 			No active providers. Check <code>hidden_services</code> in <code>config.toml</code>.
 		</p>
 	{% endif %}
+
+	{% comment %}
+		Login / pair device: the service's interactive_login() runs on the server, its questions and its TV code
+		come here (views/service_login.py). Nothing has to be done from the CLI first.
+	{% endcomment %}
+	<dialog id="cn-pair-dialog" class="cn-audio-dialog cn-pair-dialog" aria-labelledby="cn-pair-title">
+		<h2 id="cn-pair-title">Log in</h2>
+		<div class="cn-pair-box" id="cn-pair-box" hidden>
+			<p class="cn-pair-step">Go to <a id="cn-pair-url" target="_blank" rel="noopener noreferrer"></a> and enter</p>
+			<div class="cn-pair-code" id="cn-pair-code"></div>
+			<p class="cn-pair-until" id="cn-pair-until"></p>
+		</div>
+		<pre class="cn-pair-log" id="cn-pair-log"></pre>
+		<form class="cn-pair-ask" id="cn-pair-ask" hidden>
+			<label id="cn-pair-question" for="cn-pair-input"></label>
+			<p class="cn-pair-error" id="cn-pair-error" hidden></p>
+			<div class="cn-pair-answer" id="cn-pair-answer"></div>
+		</form>
+		<p class="cn-pair-status" id="cn-pair-status"></p>
+		<div class="cn-audio-dialog-actions">
+			<button class="cn-cta is-ghost" type="button" id="cn-pair-cancel">Cancel</button>
+			<button class="cn-cta" type="button" id="cn-pair-close" hidden>Close</button>
+		</div>
+	</dialog>
 </div>
 {% endblock %}
 
@@ -81,8 +106,13 @@
 	"use strict";
 
 	var URL_CLI_OPTIONS = "{% url 'site_cli_options_schema' %}";
+	var URL_PAIR_START = "{% url 'service_login_start' %}";
+	var URL_PAIR_JOB = "{% url 'service_login_poll' job_id='JOB' %}";
+	var CSRF = "{{ csrf_token }}";
+	var PAIR_WAIT_SECONDS = 20;
 	var extraLine = document.getElementById("cn-extra-line");
 	var loginLine = document.getElementById("cn-login-line");
+	var pairBtn = document.getElementById("cn-pair-btn");
 	var savedArgs = {};
 	try { savedArgs = JSON.parse(document.getElementById("cn-site-extra-args").textContent) || {}; }
 	catch (err) { savedArgs = {}; }
@@ -139,14 +169,192 @@
 		loginLine.hidden = false;
 	}
 
+	function paintPairButton(site, canPair) {
+		pairBtn.hidden = !(site && canPair);
+		pairBtn.dataset.site = site || "";
+	}
+
 	function showLogin(site) {
 		var seq = ++loginSeq;
-		if (!site) { paintLogin(null); return; }
+		if (!site) { paintLogin(null); paintPairButton(null, false); return; }
 		fetch(URL_CLI_OPTIONS + "?site=" + encodeURIComponent(site))
 			.then(function (r) { return r.json(); })
-			.then(function (data) { if (seq === loginSeq && shownSite === site) paintLogin(data && data.login); })
-			.catch(function () { if (seq === loginSeq) paintLogin(null); });
+			.then(function (data) {
+				if (seq !== loginSeq || shownSite !== site) return;
+				paintLogin(data && data.login);
+				paintPairButton(site, data && data.can_pair);
+			})
+			.catch(function () { if (seq === loginSeq) { paintLogin(null); paintPairButton(null, false); } });
 	}
+
+	// ── Log in / pair device ────────────────────────────────────────────────
+	var pairDialog = document.getElementById("cn-pair-dialog");
+	var pairLog = document.getElementById("cn-pair-log");
+	var pairBox = document.getElementById("cn-pair-box");
+	var pairAsk = document.getElementById("cn-pair-ask");
+	var pairAnswer = document.getElementById("cn-pair-answer");
+	var pairStatus = document.getElementById("cn-pair-status");
+	var pairCancel = document.getElementById("cn-pair-cancel");
+	var pairClose = document.getElementById("cn-pair-close");
+	var pair = { job: null, site: null, asked: null };
+
+	function plain(text) { return String(text || "").replace(/\[\/?[^\]]*\]/g, "").trim(); }
+
+	function pairUrl(suffix) { return URL_PAIR_JOB.replace("JOB", encodeURIComponent(pair.job)) + (suffix || ""); }
+
+	function jsonOrError(r) {
+		return r.json().catch(function () { return {}; }).then(function (data) {
+			if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+			return data;
+		});
+	}
+
+	function setPairStatus(text, kind) {
+		pairStatus.textContent = text || "";
+		pairStatus.classList.toggle("is-ok", kind === "ok");
+		pairStatus.classList.toggle("is-bad", kind === "bad");
+	}
+
+	function showPairCode(info) {
+		pairBox.hidden = !info;
+		if (!info) return;
+		var link = document.getElementById("cn-pair-url");
+		var safe = /^https?:\/\//i.test(info.url || "");
+		link.textContent = info.url || "";
+		if (safe) link.href = info.url; else link.removeAttribute("href");
+		document.getElementById("cn-pair-code").textContent = info.code || "";
+		document.getElementById("cn-pair-until").textContent = (info.valid_until ? "Valid until " + info.valid_until + ". " : "")
+			+ (info.confirm ? "Then confirm below." : "This window updates by itself once the code is entered.");
+	}
+
+	function answerPair(value) {
+		var job = pair.job;
+		pairAsk.hidden = true;
+		fetch(pairUrl("answer/"), {
+			method: "POST",
+			headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+			body: JSON.stringify({ answer: value })
+		}).then(jsonOrError).catch(function (e) { if (job === pair.job) setPairStatus(e.message, "bad"); });
+	}
+
+	function answerButton(label, value, primary) {
+		var b = document.createElement("button");
+		b.type = "button";
+		b.className = primary ? "cn-cta" : "cn-cta is-ghost";
+		b.textContent = label;
+		b.addEventListener("click", function () { answerPair(typeof value === "function" ? value() : value); });
+		return b;
+	}
+
+	function showPairQuestion(spec) {
+		if (!spec) { pairAsk.hidden = true; return; }
+		if (spec.seq === pair.asked) return;  // already on screen
+		pair.asked = spec.seq;
+
+		document.getElementById("cn-pair-question").textContent = plain(spec.prompt) || "Answer";
+		var error = document.getElementById("cn-pair-error");
+		error.textContent = plain(spec.error);
+		error.hidden = !spec.error;
+		pairAnswer.textContent = "";
+
+		if (spec.kind === "confirm") {
+			pairAnswer.append(answerButton("Yes", "y", true), answerButton("No", "n", false));
+		} else if (spec.has_default && spec.default === "" && !spec.choices) {
+			pairAnswer.append(answerButton("Continue", "", true));  // "Press Enter when..."
+		} else {
+			var field;
+			if (spec.choices && spec.choices.length) {
+				field = document.createElement("select");
+				spec.choices.forEach(function (choice) {
+					var option = document.createElement("option");
+					option.value = option.textContent = choice;
+					option.selected = spec.has_default && String(spec.default) === String(choice);
+					field.appendChild(option);
+				});
+			} else {
+				field = document.createElement("input");
+				field.type = spec.password ? "password" : (spec.kind === "int" || spec.kind === "float" ? "number" : "text");
+				if (spec.kind === "float") field.step = "any";
+				field.autocomplete = "off";
+				if (spec.has_default && spec.default !== null) field.value = String(spec.default);
+			}
+			field.id = "cn-pair-input";
+			pairAnswer.append(field, answerButton("Send", function () { return field.value; }, true));
+			setTimeout(function () { field.focus(); }, 0);
+		}
+		pairAsk.hidden = false;
+	}
+
+	function finishPair(ok, message) {
+		pair.job = null;
+		pairAsk.hidden = true;
+		pairBox.hidden = true;
+		pairCancel.hidden = true;
+		pairClose.hidden = false;
+		setPairStatus(ok ? "Done: " + (pair.site || "the service") + " is ready." : "Failed: " + (message || "the login did not complete"), ok ? "ok" : "bad");
+		if (pair.site && pair.site === shownSite) showLogin(shownSite);
+	}
+
+	function pollPair() {
+		var job = pair.job;
+		if (!job) return;
+		fetch(pairUrl("?wait=" + PAIR_WAIT_SECONDS))
+			.then(jsonOrError)
+			.then(function (state) {
+				if (job !== pair.job) return;  // cancelled meanwhile
+				if (state.output_html) {
+					pairLog.insertAdjacentHTML("beforeend", state.output_html);  // escaped by rich on the server
+					pairLog.scrollTop = pairLog.scrollHeight;
+				}
+				showPairCode(state.pair);
+				showPairQuestion(state.prompt);
+				if (state.done) { finishPair(!state.error && state.result !== false, state.error); return; }
+				setPairStatus(state.prompt ? "" : "Working…");
+				pollPair();
+			})
+			.catch(function (e) { if (job === pair.job) finishPair(false, e.message); });
+	}
+
+	function cancelPair() {
+		if (!pair.job) { pairDialog.close(); return; }
+		var url = pairUrl();
+		pair.job = null;
+		fetch(url, { method: "DELETE", headers: { "X-CSRFToken": CSRF } }).catch(function () {});
+		pairDialog.close();
+	}
+
+	pairBtn.addEventListener("click", function () {
+		var site = pairBtn.dataset.site;
+		var siteBtn = site && siteRow.querySelector('button[data-site="' + CSS.escape(site) + '"]');
+		var siteName = siteBtn ? siteBtn.textContent.trim() : site;
+		if (!site) return;
+		pair = { job: null, site: site, asked: null };
+		document.getElementById("cn-pair-title").textContent = "Log in to " + siteName;
+		pairLog.textContent = "";
+		pairBox.hidden = true;
+		pairAsk.hidden = true;
+		pairCancel.hidden = false;
+		pairClose.hidden = true;
+		setPairStatus("Starting…");
+		pairDialog.showModal();
+		fetch(URL_PAIR_START, {
+			method: "POST",
+			headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+			body: JSON.stringify({ site: site })
+		})
+			.then(jsonOrError)
+			.then(function (data) { pair.job = data.job_id; pollPair(); })
+			.catch(function (e) { finishPair(false, e.message); });
+	});
+
+	pairAsk.addEventListener("submit", function (e) {  // Enter in the answer field
+		e.preventDefault();
+		var field = document.getElementById("cn-pair-input");
+		if (field && !pairAsk.hidden) answerPair(field.value);
+	});
+	pairCancel.addEventListener("click", cancelPair);
+	pairClose.addEventListener("click", function () { pairDialog.close(); });
+	pairDialog.addEventListener("cancel", function (e) { e.preventDefault(); cancelPair(); });  // Esc
 
 	// Info only: the options this provider's CLI accepts (the same list as Settings -> Custom CLI options).
 	function showExtra(site) {

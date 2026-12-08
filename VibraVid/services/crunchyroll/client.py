@@ -5,7 +5,6 @@ import json
 import logging
 import math
 import re
-import sys
 import threading
 import time
 import uuid
@@ -15,8 +14,10 @@ from urllib.parse import parse_qs, urlparse
 
 from rich.console import Console
 
+from VibraVid.core.ui.pair_codes import can_pair
 from VibraVid.core.utils.language import resolve_locale
 from VibraVid.services._base.login_status import Login
+from VibraVid.services._base.pairing import CodePairing, PairCode
 from VibraVid.utils import config_manager, disk_cache
 from VibraVid.utils.http_client import create_client, get_my_location, get_userAgent
 
@@ -213,6 +214,62 @@ def manifest_url(payload: dict, hard_sub_locale: str = "") -> str:
         'Set hard_sub_locale in the crunchyroll section of Conf/login.toml (e.g. hard_sub_locale = "it-IT") to accept a hard-subbed video, '
         "or choose an audio version with a clean video (for example a dub)."
     )
+
+
+class TvCodePairing(CodePairing):
+    service = "Crunchyroll"
+
+    def __init__(self, client: "CrunchyrollClient") -> None:
+        self.client = client
+        self.headers = {"authorization": f"Basic {client.tv_basic}", "user-agent": TV_USER_AGENT, "accept-encoding": "gzip"}
+
+    def request_code(self) -> PairCode:
+        client = self.client
+        response = client.session.post(
+            f"{client.api_base_url}/auth/v1/device/code", headers=self.headers,
+            data={"device_id": client.device_id, "device_type": TV_DEVICE_TYPE, "device_name": TV_DEVICE_NAME},
+        )
+        if response.status_code == 429:
+            retry_after = parse_retry_after(response.headers.get("Retry-After"))
+            note_rate_limit(retry_after)
+            raise CrunchyrollRateLimitError(f"Pair code rate limited (HTTP 429), Retry-After {math.ceil(retry_after)}s", retry_after)
+        if response.status_code != 200:
+            try:
+                error = str(response.json().get("error") or "")
+            except Exception:
+                error = ""
+            hint = "; the TV client was retired, set tv_client_id / tv_client_secret in login.toml" if error == "invalid_client" else ""
+            raise CrunchyrollError(f"TV pair code request rejected (HTTP {response.status_code}{hint})")
+
+        code = response.json()
+        user_code, device_code = code.get("user_code"), code.get("device_code")
+        if not user_code or not device_code:
+            raise CrunchyrollError("TV pair code response was missing the code")
+        return PairCode(user_code, TV_ACTIVATE_URL, self.expires_in(code.get("expires_in")), TV_POLL_SECONDS, {"device_code": device_code})
+
+    def auto_approve(self, pair: PairCode) -> bool:
+        return self.client._activate_with_web_session(pair.code)
+
+    def check(self, pair: PairCode):
+        client = self.client
+        poll = client.session.post(
+            f"{client.api_base_url}/auth/v1/device/token",
+            headers={**self.headers, "content-type": "application/json"},
+            data=json.dumps({"device_id": client.device_id, "device_code": pair.data["device_code"]}),
+        )
+        if poll.status_code == 429:
+            time.sleep(parse_retry_after(poll.headers.get("Retry-After")))
+            return None
+        body = poll.json() if poll.status_code == 200 and (poll.content or b"").strip() else None
+        if isinstance(body, dict) and body.get("access_token"):
+            return body
+        if poll.status_code not in (200, 204, 400, 428):  # 204: not entered yet
+            raise CrunchyrollError(f"TV pair code rejected (HTTP {poll.status_code})")
+        return None
+
+    def on_success(self, result) -> None:
+        self.client._apply_token_result(result)
+        Login.show(Login.ACCOUNT)
 
 
 class CrunchyrollClient:
@@ -638,64 +695,16 @@ class CrunchyrollClient:
         return False
 
     def login_with_tv_code(self) -> None:
-        """Sign in like the Android TV app: show a 6 character code to enter at crunchyroll.com/activate, then poll for the session.
-
-        Needs a console to show the code. The session is cached and renewed with its refresh token, so the code is
-        only asked once."""
+        """Sign in like the Android TV app: a 6 character code to enter at crunchyroll.com/activate (see ``TvCodePairing``)."""
         global _tv_code_failed
         if _tv_code_failed:
             raise CrunchyrollError("TV pair code was not entered")
-        if not sys.stdin.isatty():
-            raise CrunchyrollError("TV pair code needs a console to show the code (or set email/password, or the web cookies, in login.toml)")
+        if not can_pair():
+            raise CrunchyrollError("TV pair code needs somebody to see the code: use 'Log in / pair device' in the web GUI or the TUI, run the CLI in a terminal, or set email/password or the web cookies in login.toml")
 
-        headers = {"authorization": f"Basic {self.tv_basic}", "user-agent": TV_USER_AGENT, "accept-encoding": "gzip"}
         Login.refresh_try()
         try:
-            response = self.session.post(
-                f"{self.api_base_url}/auth/v1/device/code", headers=headers,
-                data={"device_id": self.device_id, "device_type": TV_DEVICE_TYPE, "device_name": TV_DEVICE_NAME},
-            )
-            if response.status_code == 429:
-                retry_after = parse_retry_after(response.headers.get("Retry-After"))
-                note_rate_limit(retry_after)
-                raise CrunchyrollRateLimitError(f"Pair code rate limited (HTTP 429), Retry-After {math.ceil(retry_after)}s", retry_after)
-            if response.status_code != 200:
-                try:
-                    error = str(response.json().get("error") or "")
-                except Exception:
-                    error = ""
-                hint = "; the TV client was retired, set tv_client_id / tv_client_secret in login.toml" if error == "invalid_client" else ""
-                raise CrunchyrollError(f"TV pair code request rejected (HTTP {response.status_code}{hint})")
-
-            code = response.json()
-            user_code, device_code = code.get("user_code"), code.get("device_code")
-            if not user_code or not device_code:
-                raise CrunchyrollError("TV pair code response was missing the code")
-            expires_at = time.time() + float(code.get("expires_in") or 300)
-            valid_until = time.strftime("%H:%M", time.localtime(expires_at))
-            if self._activate_with_web_session(user_code):
-                console.print("[cyan][+][/cyan] [white]TV code activated with the web session[/white]")
-            else:
-                console.print(f"[cyan][+][/cyan] [white]Enter the code[/white] [bold green]{user_code}[/bold green] [white]on[/white] [cyan]{TV_ACTIVATE_URL}[/cyan] [white](valid until {valid_until})[/white]")
-
-            while time.time() < expires_at:
-                time.sleep(TV_POLL_SECONDS)
-                poll = self.session.post(
-                    f"{self.api_base_url}/auth/v1/device/token",
-                    headers={**headers, "content-type": "application/json"},
-                    data=json.dumps({"device_id": self.device_id, "device_code": device_code}),
-                )
-                if poll.status_code == 429:
-                    time.sleep(parse_retry_after(poll.headers.get("Retry-After")))
-                    continue
-                body = poll.json() if poll.status_code == 200 and (poll.content or b"").strip() else None
-                if isinstance(body, dict) and body.get("access_token"):
-                    self._apply_token_result(body)
-                    Login.show(Login.ACCOUNT)
-                    return
-                if poll.status_code not in (200, 204, 400, 428):  # 204: not entered yet
-                    raise CrunchyrollError(f"TV pair code rejected (HTTP {poll.status_code})")
-            raise CrunchyrollError("TV pair code expired before it was entered")
+            TvCodePairing(self).run()
         except Exception as e:
             _tv_code_failed = not isinstance(e, CrunchyrollRateLimitError)
             Login.refresh_failed(str(e)[:120] or e.__class__.__name__)

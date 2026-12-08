@@ -4,7 +4,6 @@ import base64
 import json
 import logging
 import re
-import sys
 import threading
 import time
 import uuid
@@ -13,7 +12,9 @@ import xml.etree.ElementTree as ET
 from bs4 import BeautifulSoup
 from rich.console import Console
 
+from VibraVid.core.ui.pair_codes import can_pair
 from VibraVid.services._base.login_status import Login
+from VibraVid.services._base.pairing import CodePairing, PairCode
 from VibraVid.utils import config_manager, disk_cache
 from VibraVid.utils.http_client import create_client, get_headers, get_userAgent
 from VibraVid.utils.scope import current_scope
@@ -41,6 +42,29 @@ def _is_token_valid(token: str) -> bool:
     payload = _decode_jwt_payload(token)
     exp = payload.get("exp", 0)
     return exp > time.time() + 300
+
+
+class TvCodePairing(CodePairing):
+    service = "Mediaset Infinity"
+
+    def __init__(self, api: "MediasetAPI", client) -> None:
+        self.api = api
+        self.client = client
+        self.base = api.conf["tv_login_url"]
+
+    def request_code(self) -> PairCode:
+        conf = self.api.conf
+        action = self.client.post(f"{self.base}/create", json={
+            "action_name": "LOGIN",
+            "action_url": f"{conf['tv_login_page']}?pin={{action_pin}}",
+            "action_data": {"client_id": self.api.client_id, "appName": self.api.app_name},
+            "action_info": {"msg": "Accedi", "stepCurrent": "1", "stepTotal": "1", "appName": self.api.app_name},
+        }).json()["response"]
+        return PairCode(str(action["action_pin"]), conf["tv_login_page"], float(action["action_ttl"]), 3.0, {"action_id": action["action_id"]})
+
+    def check(self, pair: PairCode):
+        progress = self.client.post(f"{self.base}/pair", json={"action_id": pair.data["action_id"]}).json().get("response") or {}
+        return progress if progress.get("action_complete") else None
 
 
 class MediasetAPI:
@@ -179,35 +203,18 @@ class MediasetAPI:
         return new_token
 
     def login_with_tv_code(self):
-        """Login via the TV code flow, which requires a console to show the PIN. Returns a beToken or None."""
+        """Login via the TV code flow (see ``TvCodePairing``), which needs somebody to see the PIN. Returns a beToken or None."""
         if not self.is_tv_login_enabled():
             return None
-        
-        login_key = self.conf["login_key"]
-        base = self.conf["tv_login_url"]
-        if not sys.stdin.isatty():
-            logger.warning("tv_login needs a console to show the code: continuing without the account")
+        if not can_pair():
+            logger.warning("tv_login needs somebody to see the code (a console, or 'Log in / pair device' in the web GUI / TUI): continuing without the account")
             return None
 
+        login_key = self.conf["login_key"]
         Login.refresh_try()
         try:
             with create_client(headers=self.headers) as client:
-                action = client.post(f"{base}/create", json={
-                    "action_name": "LOGIN",
-                    "action_url": f"{self.conf['tv_login_page']}?pin={{action_pin}}",
-                    "action_data": {"client_id": self.client_id, "appName": self.app_name},
-                    "action_info": {"msg": "Accedi", "stepCurrent": "1", "stepTotal": "1", "appName": self.app_name},
-                }).json()["response"]
-                valid_until = time.strftime("%H:%M", time.localtime(action["action_ttl"]))
-                console.print(f"[cyan][+][/cyan] [white]Enter the code[/white] [bold green]{action['action_pin']}[/bold green] [white]on[/white] [cyan]{self.conf['tv_login_page']}[/cyan] [white](valid until {valid_until})[/white]")
-
-                while time.time() < action["action_ttl"]:
-                    progress = client.post(f"{base}/pair", json={"action_id": action["action_id"]}).json().get("response") or {}
-                    if progress.get("action_complete"):
-                        break
-                    time.sleep(3)
-                else:
-                    raise TimeoutError("code expired")
+                progress = TvCodePairing(self, client).run()
         except Exception as e:
             logger.debug(f"tv code login failed: {e}")
             Login.refresh_failed(str(e)[:120] or e.__class__.__name__)

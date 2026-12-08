@@ -85,6 +85,27 @@ def _filled(value) -> bool:
     return value is not None and str(value).strip() != ""
 
 
+def get_site_interactive_login(site: str):
+    """The site's ``interactive_login()`` hook (log in / pair the device now, asking what it needs), or ``None``."""
+    lazy = load_search_functions().get(f"{site}_search")
+    module = lazy.get_module() if lazy else None
+    hook = getattr(module, "interactive_login", None) if module else None
+    return hook if callable(hook) else None
+
+
+def interactive_login_available(site: str) -> bool:
+    """The site's ``interactive_login()`` hook is present and the site is usable right now (all required keys are present)."""
+    lazy = load_search_functions().get(f"{site}_search")
+    module = lazy.get_module() if lazy else None
+    check = getattr(module, "interactive_login_available", None) if module else None
+    return bool(check(resolve_persisted_site_options(site))) if callable(check) else True
+
+
+def site_can_pair(site: str) -> bool:
+    """'Log in / pair device' makes sense for this site: it has ``interactive_login()`` and it is usable right now."""
+    return get_site_interactive_login(site) is not None and interactive_login_available(site)
+
+
 def get_site_login_status(site: str) -> dict | None:
     """Determine whether this site has a login section, and if so whether all its required keys are present. """
     lazy = load_search_functions().get(f"{site}_search")
