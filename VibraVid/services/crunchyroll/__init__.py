@@ -16,6 +16,7 @@ from .scrapper import GetSerieInfo
 
 indice = 5
 _useFor = "Anime"
+_service = {"label": "Crunchyroll", "tmdb_tv": True, "login": "required"}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

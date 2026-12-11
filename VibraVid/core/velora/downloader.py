@@ -26,7 +26,7 @@ from ._decrypt_pipeline import DecryptPipelineMixin
 from ._ism_postproc import IsmPostprocMixin
 from ._multiperiod import MultiPeriodMixin
 from ._stream_vod import VodStreamMixin
-from .base import BaseMediaDownloader
+from .base import EXTRA_VIDEO_MARK, BaseMediaDownloader
 from .downloader_live import LiveDownloadMixin
 from .util._stream_helpers import (
     SilentDownloadBarManager,
@@ -110,6 +110,8 @@ class MediaDownloader(
         self._failed_segments: list = []
         self._failed_segments_lock = threading.Lock()
         self.had_failed_segments: int = 0
+        self.extra_video_missing: dict[str, int] = {}
+        self.extra_video_failures: dict[str, str] = {}
 
         # Decryption-failure accumulator: per-track records for streams that are still encrypted after decrypt
         self.decrypt_failures: list = []
@@ -245,6 +247,8 @@ class MediaDownloader(
             download_tracker.update_status(self.download_id, "Downloading ...")
 
         self._promote_hls_subtitles_to_external()
+        self._drop_keyless_extra_videos()
+        self._mark_audio_variants()
         self._prepare_labels()
         if self.download_id:
             download_tracker.update_selected_tracks(self.download_id, self.streams)
@@ -252,7 +256,7 @@ class MediaDownloader(
         selected_media = [
             s
             for s in self.streams
-            if (s.selected or getattr(s, "dv_companion", False))
+            if (s.selected or getattr(s, "dv_companion", False) or getattr(s, "extra_quality", ""))
             and not s.is_external
             and s.type in ("video", "audio", "subtitle")
         ]
@@ -426,7 +430,7 @@ class MediaDownloader(
         if self._failed_segments:
             print_failed_segments_report(self._failed_segments)
             with self._failed_segments_lock:
-                self.had_failed_segments = sum(len(failed) for _, failed in self._failed_segments)
+                self.had_failed_segments = sum(len(failed) for _, failed in self._failed_segments) - sum(self.extra_video_missing.values())
             self._failed_segments.clear()
 
         self.status = self._build_status(ext_subs, ext_auds)
@@ -614,6 +618,8 @@ class MediaDownloader(
         if stream.type == "video":
             if getattr(stream, "dv_companion", False):
                 return f"{self.filename}.dv.{ext}"
+            if getattr(stream, "extra_quality", ""):
+                return f"{self.filename}{EXTRA_VIDEO_MARK}{stream.extra_quality}.{ext}"
             return f"{self.filename}.{ext}"
 
         raw_lang = getattr(stream, "resolved_language", "") or stream.language or "und"
@@ -643,7 +649,4 @@ class MediaDownloader(
                     counter += 1
 
         audio_ext = "webm" if ext == "webm" else "m4a"
-        if getattr(stream, "is_ad", False):
-            lang = f"{lang}_ad"
-        
-        return f"{self.filename}.{lang}.{audio_ext}"
+        return f"{self.filename}.{self._audio_track_name(stream)}.{audio_ext}"

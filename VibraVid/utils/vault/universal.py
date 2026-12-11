@@ -6,6 +6,7 @@ import threading
 import time
 from urllib.parse import urlparse
 
+from VibraVid.core.drm.system import normalize_kid
 from VibraVid.utils import disk_cache
 from VibraVid.utils.http_client import create_client, get_headers
 from VibraVid.utils.vault.base import BaseVault
@@ -28,10 +29,6 @@ _instances_lock = threading.Lock()
 
 def _norm(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
-
-
-def _norm_kid(kid: str) -> str:
-    return str(kid).replace("-", "").strip().lower()
 
 
 def _is_usable_key(key: str) -> bool:
@@ -261,9 +258,9 @@ class UniversalVault(BaseVault):
             self._session_id = message["session_id"]
 
         for entry in message.get("keys") or []:
-            if isinstance(entry, dict) and _norm_kid(entry.get("kid") or "") == kid:
+            if isinstance(entry, dict) and normalize_kid(entry.get("kid") or "") == kid:
                 return str(entry.get("key") or "")
-            if isinstance(entry, str) and ":" in entry and _norm_kid(entry.split(":", 1)[0]) == kid:
+            if isinstance(entry, str) and ":" in entry and normalize_kid(entry.split(":", 1)[0]) == kid:
                 return entry.split(":", 1)[1]
         return None
 
@@ -278,7 +275,7 @@ class UniversalVault(BaseVault):
         self._raise_if_rate_limited(r)
         r.raise_for_status()
         for entry in r.json().get("keys") or []:
-            if isinstance(entry, dict) and _norm_kid(entry.get("kid") or "") == kid:
+            if isinstance(entry, dict) and normalize_kid(entry.get("kid") or "") == kid:
                 return str(entry.get("key") or "")
         return None
 
@@ -294,7 +291,7 @@ class UniversalVault(BaseVault):
 
         out: list[str] = []
         for raw in kids or []:
-            kid = _norm_kid(raw)
+            kid = normalize_kid(raw)
             for service in self._services_for(license_url):
                 try:
                     key = lookup(kid, service)
@@ -336,7 +333,7 @@ class UniversalVault(BaseVault):
             if not key:
                 continue
             try:
-                added += insert(_norm_kid(kid), key.strip().lower(), service)
+                added += insert(normalize_kid(kid), key.strip().lower(), service)
             except _RateLimited as e:
                 self._cooldown_until[self.name] = time.monotonic() + e.retry_after
                 logger.warning(f"[{self.name}] {e} -- key upload stopped")

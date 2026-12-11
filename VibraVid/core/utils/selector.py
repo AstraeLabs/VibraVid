@@ -8,12 +8,12 @@ from types import SimpleNamespace
 
 from VibraVid.core.utils.codec import DV_CODEC_PREFIXES, get_codec_token
 from VibraVid.core.utils.language import canonical_iso639_2, resolve_iso639_1, resolve_locale
+from VibraVid.core.utils.resolution import parse_height, stream_height
 from VibraVid.core.utils.subtitle_flags import FLAG_ORDER, SubFlags, flags_satisfy
 from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
 
-_RES_TOKEN_RE = re.compile(r"^(\d+)[pP]?$")
 _AUDIO_SLOT_TOKEN_RE = re.compile(r"^(\d+)([A-Za-z][A-Za-z_-]*)$")
 _AUDIO_SLOT_RESERVED = {"best", "worst", "all", "false", "default", "non-default"}
 NON_MUXABLE_AUDIO_CODECS = frozenset({"dtsx"})
@@ -75,17 +75,6 @@ def filter_language_order(raw: str, stream_type: str) -> list[str]:
             if token and token.lower() not in ("best", "worst") and token not in tokens:
                 tokens.append(token)
     return tokens
-
-
-def _height(s) -> int:
-    h = getattr(s, "height", 0) or 0
-    if h:
-        return h
-    res = getattr(s, "resolution", "") or ""
-    try:
-        return int(res.lower().replace("p", "").split("x")[-1])
-    except (ValueError, IndexError):
-        return 0
 
 
 def _bitrate(s) -> int:
@@ -303,10 +292,10 @@ class FilterSpec:
                     spec.select_best = False
 
                 # Now parse the constraint part (first part)
-                res_m = _RES_TOKEN_RE.match(constraint_part)
-                if res_m:
+                height = parse_height(constraint_part)
+                if height is not None:
                     # Video height constraint: "1080|best" (also accepts "1080p|best")
-                    spec.res = res_m.group(1)
+                    spec.res = str(height)
                     return spec
                 else:
                     # Language/audio constraint: "ita|best"
@@ -314,9 +303,9 @@ class FilterSpec:
                     return spec
 
         # Original logic for resolution constraint
-        res_m = _RES_TOKEN_RE.match(primary)
-        if res_m:
-            spec.res = res_m.group(1)
+        height = parse_height(primary)
+        if height is not None:
+            spec.res = str(height)
             return spec
 
         # Original logic for codec-only patterns
@@ -387,6 +376,13 @@ class FilterSpec:
 # ─────────────────────────────────────────────────────────────────────────────
 # Selection result
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def video_filter_height(spec: str | None = None) -> int:
+    """The height a video filter asks for (``1080``, ``4k,HEVC``, ``r=2160:f=best``), 0 when it names none (best, worst, a codec). Default: the run's ``select_video`` / ``-sv``. For services that must choose the codec, the DRM or the file before there is a manifest to select from."""
+    if spec is None:
+        spec = config_manager.config.get("DOWNLOAD", "select_video", default="")
+    return parse_height(FilterSpec.parse(str(spec or ""), "video").res) or 0
 
 
 @dataclass
@@ -604,7 +600,7 @@ def _nearest_by_res(streams: list, res: str):
         return None
 
     def _distance(s):
-        h = _height(s)
+        h = stream_height(s)
         w = getattr(s, "width", 0) or 0
         return min(abs(h - target), abs(w - target)) if (h or w) else abs(target)
 
@@ -616,7 +612,7 @@ def _matches_res(s, res: str) -> bool:
         target = int(res)
     except (ValueError, TypeError):
         return False
-    h = _height(s)
+    h = stream_height(s)
     w = getattr(s, "width", 0) or 0
     return h == target or w == target
 
@@ -886,6 +882,7 @@ class StreamSelector:
         self._dv_top_tier_tolerance = dv_top_tier_tolerance
         self._codec_priority = [family for family in map(_codec_family, codec_priority or []) if family]
         self.no_match = False
+        self.audio_picks: list = []  # the audio tracks apply() selected, in the order of the filter (its ";" groups one after the other)
 
     def apply(self, streams: list) -> tuple[str, str, str]:
         """Mark stream.selected and return (sv, sa, ss) formatter strings."""
@@ -913,6 +910,7 @@ class StreamSelector:
         rv = self._select_video(muxable, pv)
 
         ra = self._select_audio_groups(muxable, self._af)
+        self.audio_picks = list(ra.streams)
 
         subtitle_slots = split_audio_slots(self._sf)
         if subtitle_slots is not None:
@@ -987,7 +985,7 @@ class StreamSelector:
 
         kept = [s for s in videos if not unwanted(s)]
         if kept and len(kept) != len(videos):
-            dropped = [f"{_height(s)}p/{_codecs(s)}" for s in videos if unwanted(s)]
+            dropped = [f"{stream_height(s)}p/{_codecs(s)}" for s in videos if unwanted(s)]
             logger.info(f"StreamSelector: dropped unsupported video variant(s): {', '.join(dropped)}")
         return kept or videos
 
@@ -1004,15 +1002,15 @@ class StreamSelector:
 
         dropped_ids = {id(s) for s in dropped}
         kept = [s for s in streams if id(s) not in dropped_ids]
-        labels = [f"{getattr(s, 'type', '?')} {_height(s) or _language(s) or ''}".strip() for s in dropped]
+        labels = [f"{getattr(s, 'type', '?')} {stream_height(s) or _language(s) or ''}".strip() for s in dropped]
         logger.info(f"StreamSelector: dropped {len(dropped)} unencrypted audio/video stream(s) (likely ad break(s)): {', '.join(labels)}")
         return kept
 
     @staticmethod
     def _drop_rogue_top_tier(videos: list, tolerance: float) -> list:
         """Drop the top video tier when its height disagrees with the Dolby Vision one."""
-        dv_heights = {_height(s) for s in videos if _is_dv(s) and _height(s)}
-        heights = {_height(s) for s in videos if _height(s)}
+        dv_heights = {stream_height(s) for s in videos if _is_dv(s) and stream_height(s)}
+        heights = {stream_height(s) for s in videos if stream_height(s)}
         if not dv_heights or not heights:
             return videos
 
@@ -1021,7 +1019,7 @@ class StreamSelector:
         if top == dv_top or abs(top - dv_top) > dv_top * tolerance:
             return videos
 
-        dropped = [s for s in videos if _height(s) == top and not _is_dv(s)]
+        dropped = [s for s in videos if stream_height(s) == top and not _is_dv(s)]
         if not dropped:
             return videos
 
@@ -1050,7 +1048,7 @@ class StreamSelector:
             non_dv = [s for s in videos if not _is_dv(s)]
             if non_dv:
                 videos = non_dv  # prefer an HDR base; an all-DV pool falls through and picks best DV directly
-        logger.debug(f"Video available: {[f'{_height(s)}p/{_codecs(s)}' for s in videos]} | filter: id={spec.id} res={spec.res} codec={spec.codec} bitrate=[{spec.bitrate_min},{spec.bitrate_max}] all={spec.select_all} drop={spec.drop} default={spec.select_default}")
+        logger.debug(f"Video available: {[f'{stream_height(s)}p/{_codecs(s)}' for s in videos]} | filter: id={spec.id} res={spec.res} codec={spec.codec} bitrate=[{spec.bitrate_min},{spec.bitrate_max}] all={spec.select_all} drop={spec.drop} default={spec.select_default}")
 
         if spec.drop or not videos:
             result.drop = True
@@ -1064,7 +1062,7 @@ class StreamSelector:
                 logger.info(f"StreamSelector video: bitrate=[{spec.bitrate_min},{spec.bitrate_max}] — no match, ignoring range")
 
         if self._minimum_video_height:
-            eligible = [s for s in videos if _height(s) >= self._minimum_video_height]
+            eligible = [s for s in videos if stream_height(s) >= self._minimum_video_height]
             if eligible:
                 videos = eligible
                 logger.info(
@@ -1180,7 +1178,7 @@ class StreamSelector:
         if spec.res and not spec.explicit_fallback:
             s = _nearest_by_res(videos, spec.res)
             if s:
-                logger.info(f"StreamSelector video: res={spec.res} — no exact match, using nearest available ({_height(s)}p)")
+                logger.info(f"StreamSelector video: res={spec.res} — no exact match, using nearest available ({stream_height(s)}p)")
         elif had_constraints:
             result.select_best = spec.fallback_to_best
             s = pick_fallback(videos)
@@ -1190,7 +1188,7 @@ class StreamSelector:
         if s:
             s.selected = True
             result.streams = [s]
-            actual_h = _height(s)
+            actual_h = stream_height(s)
             if had_constraints and actual_h:
                 result.matched_res = str(actual_h)
         return result
@@ -1206,7 +1204,7 @@ class StreamSelector:
             key=lambda stream: (
                 int(self._prefer_hdr10 and _is_hdr10(stream)),
                 int(self._prefer_h265 and _is_h265(stream)),
-                _height(stream),
+                stream_height(stream),
                 self._codec_rank(stream),
                 _bitrate(stream),
             ),
@@ -1635,7 +1633,7 @@ class StreamSelector:
             result.streams = [s]
             result.matched_codec = codec
             if res is not None:
-                actual_h = _height(s)
+                actual_h = stream_height(s)
                 result.matched_res = str(actual_h) if actual_h else res
             real_id = _stream_id(s)
             if real_id:
@@ -1674,13 +1672,13 @@ class StreamSelector:
 
         companion.dv_companion = True
         companion.dv_companion_quality = quality
-        logger.info(f"StreamSelector: marked DV companion {_height(companion)}p/{_codecs(companion)} (quality={quality!r})")
+        logger.info(f"StreamSelector: marked DV companion {stream_height(companion)}p/{_codecs(companion)} (quality={quality!r})")
 
 def _best(streams: list):
     """Best video stream by resolution/bitrate -- Dolby Vision wins outright if it objectively is the best."""
     if not streams:
         return None
-    return max(streams, key=lambda stream: (_height(stream), _bitrate(stream)))
+    return max(streams, key=lambda stream: (stream_height(stream), _bitrate(stream)))
 
 
 def _worst(streams: list):

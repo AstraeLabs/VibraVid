@@ -9,13 +9,17 @@ from VibraVid.core.downloader import DASH_Downloader, HLS_Downloader
 from VibraVid.core.downloader.base import DownloadResult
 from VibraVid.core.drm.system import DRMType
 from VibraVid.core.ui.tracker import context_tracker
+from VibraVid.core.utils.language import canonical_iso639_2
+from VibraVid.core.utils.selector import FilterSpec, filter_language_order
 from VibraVid.core.utils.subtitle_flags import external_subtitle_track, flags_from_kind
+from VibraVid.core.utils.track_order import effective_select_filter
 from VibraVid.services._base import Entries, movie_folder, print_download_header, print_episode_header, series_folder
 from VibraVid.services._base.tv_display_manager import map_episode_path, map_movie_path
 from VibraVid.services._base.tv_download_manager import process_episode_download, process_season_selection
 from VibraVid.utils import config_manager, start_message
 
 from . import client as api
+from .manifest_builder import add_audio
 from .scrapper import GetSerieInfo
 
 console = Console()
@@ -27,21 +31,19 @@ def _options() -> dict:
     return context_tracker.site_options or {}
 
 
-def _resolve_stream(content_id: str, content_type: str, market: str | None = None) -> tuple[dict, str]:
-    opts = _options()
-    audio = api.audio_language(market, None, opts.get("audio_lang"))
-    quality = (opts.get("quality") or "FHD").upper()
-    device = (opts.get("device") or "lgui40").lower()
-    if device not in api.DEVICES:
-        device = "lgui40"
+def _audio_languages(market: str | None, detail: dict | None) -> list[str]:
+    """Languages to ask for (Rakuten streams one per request), the first gives the video: --audio-lang, else the offered ones that the GUI choice / select_audio names, every one if it names none of them. The selector then picks the tracks as for any service."""
+    requested = _options().get("audio_lang")
+    offered = api.audio_languages(market, detail)
+    select_audio = effective_select_filter("audio")
+    by_code = {canonical_iso639_2(language): language for language in offered}
+    named = [canonical_iso639_2(token) for token in filter_language_order(select_audio, "audio")]
 
-    kind = opts.get("kind") or "avod"
-    if content_type in ("movies", "episodes") and kind == "unknown":
-        kind = "avod"  # resolved below when detail is available
-
-    if kind == "avod":
-        return api.get_avod_streaming(content_id, content_type, audio, quality, device, market=market), kind
-    return api.get_me_streaming(content_id, content_type, audio, quality, device, market=market), kind
+    if requested:
+        return [requested.upper()]
+    if not named and not FilterSpec.parse(select_audio, "audio").select_all:
+        return offered[:1]  # "best", "false", a codec...: the main language
+    return [by_code[code] for code in dict.fromkeys(named) if code in by_code] or offered
 
 
 def _request_stream(kind: str, args: tuple, market: str | None, detail: dict | None = None) -> dict:
@@ -79,18 +81,40 @@ def _subtitle_tracks(stream_info: dict) -> list[dict]:
     return tracks
 
 
-def _dash_download(mpd_url: str, license_url: str, streaming_id: str, output_path: str, subs: list):
+def _request_title(kind: str, content_id: str, content_type: str, market: str | None, detail: dict | None) -> tuple[dict, str]:
+    """(stream of the first language, its MPD with the audio of the others added): every language has the same KID, so that stream's license opens them all."""
+    opts = _options()
+    quality = (opts.get("quality") or "FHD").upper()
+    device = (opts.get("device") or "lgui40").lower()
+    main, mpd = None, ""
+
+    for language in _audio_languages(market, detail):
+        try:
+            stream = _request_stream(kind, (content_id, content_type, language, quality, device), market, detail)
+            text = api.get_mpd_text(stream["url"])
+            mpd = add_audio(mpd, text) if main else text
+            main = main or stream
+        except Exception as e:
+            if main is None:
+                raise
+            console.print(f"[yellow]Audio {language} not available, skipped: {e}")
+    return main, mpd
+
+
+def _dash_download(stream: dict, output_path: str, mpd: str | None = None, subs: list | None = None) -> DownloadResult:
+    license_url = stream.get("license_url")
     certificate = None
     if api.is_playready_license(license_url):
         drm = DRMType.PLAYREADY
-        license_headers = api.playready_license_headers(streaming_id)
+        license_headers = api.playready_license_headers(api.streaming_uuid(stream))
     else:
         drm = DRMType.WIDEVINE
         license_headers = api.widevine_license_headers()
         certificate = api.widevine_service_certificate(license_url) if license_url else None
 
     return DASH_Downloader(
-        mpd_url=mpd_url,
+        mpd_url=stream["url"],
+        mpd_content=mpd,
         mpd_headers=api.mpd_headers(),
         output_path=output_path,
         license_url=license_url,
@@ -136,25 +160,15 @@ def download_film(select_title: Entries) -> DownloadResult:
     kind = getattr(select_title, "kind", None) or (api.purchase_kind(detail) if detail else "avod")
     if kind != "avod":
         console.print(f"[cyan]Title kind: {kind} — using authenticated /me streaming.")
-    
+
     try:
-        opts = _options()
-        args = (
-            content_id,
-            "movies",
-            api.audio_language(market, detail, opts.get("audio_lang")),
-            (opts.get("quality") or "FHD").upper(),
-            (opts.get("device") or "lgui40").lower(),
-        )
-        stream = _request_stream(kind, args, market, detail)
+        stream, mpd = _request_title(kind, content_id, "movies", market, detail)
     except Exception as e:
         return _stream_failure(select_title.name, kind, api.price_label(detail), e)
 
     path_components, filename = map_movie_path(select_title.name, getattr(select_title, "year", None))
     output_path = os.path.join(movie_folder(*path_components), f"{filename}.{extension_output}")
-    return _dash_download(
-        stream["url"], stream.get("license_url"), api.streaming_uuid(stream), output_path, _subtitle_tracks(stream)
-    )
+    return _dash_download(stream, output_path, mpd, _subtitle_tracks(stream))
 
 
 def download_episode(obj_episode, index_season_selected, index_episode_selected, scrape_serie):
@@ -171,23 +185,13 @@ def download_episode(obj_episode, index_season_selected, index_episode_selected,
     output_path = os.path.join(series_folder(*path_components), f"{filename}.{extension_output}")
     kind = getattr(scrape_serie, "kind", "avod")
     market = getattr(scrape_serie, "market", None)
+
     try:
-        opts = _options()
-        audio = api.audio_language(market, None, opts.get("audio_lang")) if opts.get("audio_lang") else (getattr(scrape_serie, "audio", None) or api.audio_language(market))
-        args = (
-            obj_episode.id,
-            "episodes",
-            audio,
-            (opts.get("quality") or "FHD").upper(),
-            (opts.get("device") or "lgui40").lower(),
-        )
-        stream = _request_stream(kind, args, market)
+        stream, mpd = _request_title(kind, obj_episode.id, "episodes", market, getattr(obj_episode, "detail", None))
     except Exception as e:
         return _stream_failure(obj_episode.name, kind, "", e)
 
-    return _dash_download(
-        stream["url"], stream.get("license_url"), api.streaming_uuid(stream), output_path, _subtitle_tracks(stream)
-    )
+    return _dash_download(stream, output_path, mpd, _subtitle_tracks(stream))
 
 
 def download_series(
@@ -246,5 +250,5 @@ def download_live(select_title: Entries):
     output_path = os.path.join(movie_folder(*path_components), f"{filename}.{extension_output}")
 
     if ".mpd" in url:
-        return _dash_download(url, stream.get("license_url"), api.streaming_uuid(stream), output_path, [])
+        return _dash_download(stream, output_path)
     return HLS_Downloader(m3u8_url=url, output_path=output_path).start()

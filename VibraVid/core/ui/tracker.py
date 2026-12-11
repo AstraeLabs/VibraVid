@@ -521,6 +521,15 @@ class ContextTracker:
         self.local.video_quality = value
 
     @property
+    def extra_video(self):
+        """``--extra-video`` of this run: the other qualities saved as their own files (``None``: the login.toml ``args`` of the service decide)."""
+        return getattr(self.local, "extra_video", None)
+
+    @extra_video.setter
+    def extra_video(self, value):
+        self.local.extra_video = value
+
+    @property
     def media_type(self):
         return getattr(self.local, "media_type", "Film")
 

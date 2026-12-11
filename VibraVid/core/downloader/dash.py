@@ -15,6 +15,7 @@ from VibraVid.core.manifest.stream import track_label
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.ui.ui import build_table
 from VibraVid.core.utils.language import resolve_iso639_1
+from VibraVid.core.utils.resolution import stream_height
 from VibraVid.core.velora.downloader import MediaDownloader
 from VibraVid.core.velora.util.formatting import (
     parse_max_segments as _parse_max_segments,
@@ -273,7 +274,7 @@ class DASH_Downloader(BaseDownloader):
         for s in streams:
             drm = getattr(s, "drm", None)
             is_encrypted = drm and drm.is_encrypted()
-            is_selected = getattr(s, "selected", False) or getattr(s, "dv_companion", False)
+            is_selected = getattr(s, "selected", False) or getattr(s, "dv_companion", False) or getattr(s, "extra_quality", "")
 
             # If check_selected=True, require selected=True AND encrypted
             # If check_selected=False, just require encrypted (for fallback from MPD)
@@ -708,21 +709,11 @@ class DASH_Downloader(BaseDownloader):
 
             display_streams = streams
             if self.display_min_video_height is not None:
-                def _display_height(stream) -> int:
-                    height = getattr(stream, "height", 0) or 0
-                    if height:
-                        return int(height)
-                    resolution = getattr(stream, "resolution", "") or ""
-                    try:
-                        return int(resolution.split("x")[-1])
-                    except (TypeError, ValueError):
-                        return 0
-
                 display_streams = [
                     stream
                     for stream in display_streams
                     if getattr(stream, "type", "") != "video"
-                    or _display_height(stream) >= self.display_min_video_height
+                    or stream_height(stream) >= self.display_min_video_height
                 ]
             if self.display_only_drm_video:
                 display_streams = [
@@ -740,7 +731,7 @@ class DASH_Downloader(BaseDownloader):
                 ]
 
             if self.display_selected_only:
-                selected = [stream for stream in display_streams if getattr(stream, "selected", False)]
+                selected = [stream for stream in display_streams if getattr(stream, "selected", False) or getattr(stream, "extra_quality", "")]
                 if selected:
                     display_streams = selected
 

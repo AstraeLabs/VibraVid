@@ -7,6 +7,7 @@ from rich.markup import escape
 
 from VibraVid.core.drm.system import DRMType
 from VibraVid.core.ui.bar_manager import console
+from VibraVid.core.utils.resolution import stream_height
 
 logger = logging.getLogger(__name__)
 _DRM_TYPE_NAMES = {DRMType.WIDEVINE: "widevine", DRMType.PLAYREADY: "playready", DRMType.FAIRPLAY: "fairplay"}
@@ -27,19 +28,13 @@ def manual_keys(key: Any) -> list[str]:
 
 
 def selected_video_height(streams) -> int:
-    """Height of the tallest selected video stream, 0 when none is selected: what the per-quality ``cdm`` rules compare against."""
+    """Height of the tallest video stream downloaded (the selected one and the extra qualities), 0 when none is: what the per-quality ``cdm`` rules compare against."""
     tallest = 0
     for stream in streams or []:
-        if getattr(stream, "type", "") != "video" or not getattr(stream, "selected", False):
+        if getattr(stream, "type", "") != "video" or not (getattr(stream, "selected", False) or getattr(stream, "extra_quality", "")):
             continue
 
-        height = getattr(stream, "height", 0) or 0
-        if not height:
-            try:
-                height = int((getattr(stream, "resolution", "") or "").lower().replace("p", "").split("x")[-1])
-            except ValueError:
-                height = 0
-        tallest = max(tallest, int(height))
+        tallest = max(tallest, stream_height(stream))
 
     return tallest
 

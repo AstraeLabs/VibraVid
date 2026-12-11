@@ -31,23 +31,36 @@ def _same_language(token_base: str, track_base: str) -> bool:
     return token_iso != "und" and token_iso == canonical_iso639_2(track_base.split("-", 1)[0])
 
 
+def _audio_rank(track: Any) -> int:
+    """Place of an audio track among the tracks of its language, 0 for the main one (velora sets it when a language has more than one)."""
+    return int((track.get("audio_rank") if isinstance(track, dict) else getattr(track, "audio_rank", 0)) or 0)
+
+
 def order_tracks(items: list[Any], kind: str, select_filter: str | None = None, track_of: Callable[[Any], Any] = lambda item: item) -> list[Any]:
     """Sort audio or subtitle *items* by the language priority of their track (dicts or manifest streams; *track_of* picks the track out of an item such as a ``(stream, path)`` pair), the unmatched ones last, each group in its original order.
 
     The priority is the order of *select_filter*, the select_audio / select_subtitle the download ran with ("ita|eng", or "1ita|2eng" by slot number); a filter that names no language leaves *items* as they are. A token with flags ("ita_forced") ranks only the tracks that carry them. An audio description (``ad``) always follows the main audio of its language, even when the filter names no language.
+    The tracks of one language with an ``audio_rank`` (two codecs of it) come together, the main one first.
     """
     requests = [extract_lang_and_flags(token.strip()) for token in filter_language_order(select_filter or "", kind) if token.strip()]
+    first_of: dict[tuple[str, bool], int] = {}
     if not items:
         return items
-    if not requests and not (kind == "audio" and any("ad" in track_language_and_flags(track_of(item))[1] for item in items)):
+    ranked = kind == "audio" and any(_audio_rank(track_of(item)) for item in items)
+    if not requests and not ranked and not (kind == "audio" and any("ad" in track_language_and_flags(track_of(item))[1] for item in items)):
         return items
 
-    def rank(item: Any) -> tuple[int, bool]:
+    for index, item in enumerate(items):
+        base, flags = track_language_and_flags(track_of(item))
+        first_of.setdefault((base.lower(), "ad" in flags), index)
+
+    def rank(item: Any) -> tuple[int, bool, int, int]:
         base, flags = track_language_and_flags(track_of(item))
         is_ad = "ad" in flags
-        for position, (token_base, token_flags) in enumerate(requests):
-            if token_flags <= flags and _same_language(token_base.lower(), base.lower()):
-                return position, is_ad
-        return len(requests), is_ad
+        position = next(
+            (position for position, (token_base, token_flags) in enumerate(requests) if token_flags <= flags and _same_language(token_base.lower(), base.lower())),
+            len(requests),
+        )
+        return position, is_ad, first_of[(base.lower(), is_ad)] if ranked else 0, _audio_rank(track_of(item))
 
     return sorted(items, key=rank)

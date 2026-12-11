@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from VibraVid.core.drm.system import DRMType, _DRMSystems
+from VibraVid.core.utils.resolution import stream_height
 from VibraVid.core.utils.subtitle_flags import SubFlags, canonical_name
 
 logger = logging.getLogger(__name__)
@@ -18,15 +19,8 @@ def track_label(s) -> str:
     stype = getattr(s, "type", "") or ""
 
     if stype == "video":
-        h = getattr(s, "height", 0) or 0
-        if not h:
-            res = getattr(s, "resolution", "") or ""
-            parts = res.lower().replace("p", "").split("x")
-            try:
-                h = int(parts[-1])
-            except (ValueError, IndexError):
-                h = 0
-        return f"video {h}p" if h else "video"
+        height = stream_height(s)
+        return f"video {height}p" if height else "video"
 
     if stype == "audio":
         lang = (getattr(s, "language", "") or "").strip()

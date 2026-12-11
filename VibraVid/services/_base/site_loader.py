@@ -1,5 +1,6 @@
 # 01.10.25
 
+import ast
 import contextvars
 import glob
 import importlib
@@ -7,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import logging
 import os
+import platform
 import re
 import sys
 
@@ -36,6 +38,10 @@ _BINARY_MISMATCH_MARKERS = (
     "incompatible architecture",
     "magic number is wrong",
 )
+SERVICE_META_KEYS: dict[str, tuple[type, ...]] = {"label": (str,), "tmdb_tv": (bool,), "login": (str,), "aliases": (list, tuple)}
+SERVICE_LOGIN_VALUES = ("required", "optional")
+_service_meta: dict[str, dict] = {}
+_services_scanned = False
 
 
 def _reraise_if_binary_mismatch(module_name: str, submodule: str, exc: Exception) -> None:
@@ -95,6 +101,76 @@ def site_codes(names) -> dict[str, str]:
     return codes
 
 
+def _read_service_dict(init_file: str) -> dict | None:
+    """The literal `_service = {...}` of a service's __init__.py, read without running it; None when absent."""
+    with open(init_file, encoding="utf-8-sig") as f:  # some files start with a BOM, which ast.parse rejects
+        tree = ast.parse(f.read(), filename=init_file)
+
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        if any(isinstance(t, ast.Name) and t.id == "_service" for t in targets) and node.value is not None:
+            return ast.literal_eval(node.value)
+    return None
+
+
+def _clean_service_meta(module_name: str, raw) -> dict:
+    """Keep the known `_service` keys with a valid value; warn about the rest (a typo must not pass silently)."""
+    meta: dict = {}
+    if raw is None:
+        return meta
+    if not isinstance(raw, dict):
+        logger.warning(f"Module '{module_name}': _service must be a dict, got {type(raw).__name__}")
+        return meta
+
+    for key, value in raw.items():
+        expected = SERVICE_META_KEYS.get(key)
+        if expected is None:
+            logger.warning(f"Module '{module_name}': unknown _service key '{key}' ignored (valid: {', '.join(SERVICE_META_KEYS)})")
+        elif not isinstance(value, expected) or (key == "login" and value not in SERVICE_LOGIN_VALUES):
+            logger.warning(f"Module '{module_name}': invalid _service['{key}'] = {value!r} ignored")
+        elif key == "aliases":
+            meta[key] = [str(alias).strip().lower() for alias in value if str(alias).strip()]
+        else:
+            meta[key] = value
+    return meta
+
+
+def _host_os_arch() -> tuple[str, str]:
+    """Return normalized ``(os_key, arch_key)`` for the running Python interpreter."""
+    if sys.platform == "win32":
+        plat = "windows"
+    elif sys.platform == "darwin":
+        plat = "macos"
+    else:
+        plat = "linux"
+    machine = platform.machine().lower()
+    arch = "arm" if machine in ("arm64", "aarch64") or machine.startswith("arm") else "x64"
+    return plat, arch
+
+
+def _variant_os_arch(variant_name: str) -> tuple[str | None, str | None]:
+    """Infer ``(os_key, arch_key)`` from a compiled variant folder name."""
+    low = variant_name.lower()
+    if "windows" in low or re.search(r"(^|[^a-z0-9])win(?:32|64)?([^a-z0-9]|$)", low):
+        plat = "windows"
+    elif "macos" in low or "darwin" in low or re.search(r"(^|[^a-z0-9])mac([^a-z0-9]|$)", low):
+        plat = "macos"
+    elif "ubuntu" in low or "linux" in low or "debian" in low or "mint" in low:
+        plat = "linux"
+    else:
+        return None, None
+
+    if "arm" in low or "aarch64" in low:
+        arch = "arm"
+    elif "intel" in low or "x86_64" in low or "amd64" in low or "x64" in low:
+        arch = "x64"
+    elif plat == "macos":
+        arch = "universal"  # universal2 fat binary (arm64 + x86_64)
+    else:
+        arch = "x64"
+    return plat, arch
+
+
 class CompiledService:
     def __init__(self, module_name: str, service_dir: str):
         self.module_name = module_name
@@ -107,16 +183,34 @@ class CompiledService:
         return any(os.path.isdir(os.path.join(self.service_dir, entry)) for entry in os.listdir(self.service_dir))
 
     def find_entry(self) -> str | None:
-        """Path of the compiled package module matching the running Python/OS, or None."""
+        """Path of the compiled package module matching the running Python/OS/arch, or None."""
+        host_plat, host_arch = _host_os_arch()
+        best: tuple[tuple[int, int], str] | None = None
+
         for variant in sorted(os.listdir(self.service_dir)):
             variant_dir = os.path.join(self.service_dir, variant)
             if not os.path.isdir(variant_dir):
                 continue
-            for suffix in importlib.machinery.EXTENSION_SUFFIXES:
+
+            v_plat, v_arch = _variant_os_arch(variant)
+            if v_plat is not None:
+                if v_plat != host_plat:
+                    continue
+                if v_arch != "universal" and v_arch != host_arch:
+                    continue
+                folder_rank = 2 if v_arch == host_arch else 1
+            else:
+                folder_rank = 0
+
+            for idx, suffix in enumerate(importlib.machinery.EXTENSION_SUFFIXES):
                 entry = os.path.join(variant_dir, self.module_name + suffix)
                 if os.path.isfile(entry):
-                    return entry
-        return None
+                    score = (folder_rank, -idx)
+                    if best is None or score > best[0]:
+                        best = (score, entry)
+                    break
+
+        return best[1] if best is not None else None
 
     def variants(self) -> list[str]:
         return sorted(e for e in os.listdir(self.service_dir) if os.path.isdir(os.path.join(self.service_dir, e)))
@@ -314,8 +408,10 @@ def load_search_functions() -> dict[str, LazySearchModule]:
     Returns:
         Dictionary mapping '{module_name}_search' to LazySearchModule instances
     """
+    global _service_meta, _services_scanned
     loaded_functions = {}
     modules_metadata = []
+    discovered_meta: dict[str, dict] = {}
     loaded_module_names = set()
     total_service_dirs = 0  # [OPT #1] accumulated during the main loop, no second glob pass needed
 
@@ -388,14 +484,16 @@ def load_search_functions() -> dict[str, LazySearchModule]:
                 stat = os.stat(init_file)
                 cached = manifest.get(init_file)
 
-                if cached and cached.get("mtime") == stat.st_mtime and cached.get("size") == stat.st_size:
+                if cached and cached.get("mtime") == stat.st_mtime and cached.get("size") == stat.st_size and "service" in cached:
                     indice = cached.get("indice")
                     use_for = cached.get("use_for")
                     has_cli_args = cached.get("has_cli_args", False)
+                    service = cached.get("service") or {}
                 else:
                     indice = None
                     use_for = None
                     has_cli_args = False
+                    raw_service = None
 
                     if compiled is not None:
                         qualified = f"VibraVid.{folder_name}.{module_name}" if source.lower() == "default" else module_name
@@ -403,7 +501,12 @@ def load_search_functions() -> dict[str, LazySearchModule]:
                         indice = getattr(compiled_module, "indice", None)
                         use_for = getattr(compiled_module, "_useFor", None)
                         has_cli_args = hasattr(compiled_module, "register_cli_args")
+                        raw_service = getattr(compiled_module, "_service", None)
                     else:
+                        try:
+                            raw_service = _read_service_dict(init_file)
+                        except (SyntaxError, ValueError) as e:
+                            logger.warning(f"Module '{module_name}': _service is not a plain literal dict - {e}")
                         with open(init_file, encoding="utf-8") as f:
                             for raw_line in f:
                                 if not has_cli_args and "def register_cli_args" in raw_line:
@@ -421,12 +524,14 @@ def load_search_functions() -> dict[str, LazySearchModule]:
                                     except IndexError as e:
                                         logger.warning(f"Module '{module_name}': Failed to parse _useFor value - {str(e)}")
 
+                    service = _clean_service_meta(module_name, raw_service)
                     manifest[init_file] = {
                         "mtime": stat.st_mtime,
                         "size": stat.st_size,
                         "indice": indice,
                         "use_for": use_for,
                         "has_cli_args": has_cli_args,
+                        "service": service,
                     }
                     manifest_dirty = True
 
@@ -446,6 +551,7 @@ def load_search_functions() -> dict[str, LazySearchModule]:
                     console.print(f"[yellow]Warning: Module '{module_name}' declares unknown _useFor='{use_for}' (expected: {', '.join(KNOWN_CONTENT_TYPES)})[/yellow]")
 
                 source_modules.append((module_name, indice, use_for, source_label, base_path, has_cli_args))
+                discovered_meta[module_name.lower()] = service
                 loaded_module_names.add(module_name)
                 logger.debug(f"Found module '{module_name}' from source '{source_label}': use_for={use_for}, indice={indice}")
 
@@ -531,7 +637,36 @@ def load_search_functions() -> dict[str, LazySearchModule]:
     if manifest_dirty:
         disk_cache.save("_site_loader", "manifest", manifest)
 
+    _service_meta = discovered_meta  # replaced in one step: other threads read it while the services are listed again
+    _services_scanned = True
     return loaded_functions
+
+
+def service_meta(name: str | None) -> dict:
+    """What service *name* declares in `_service` (label, tmdb_tv, login, aliases), hidden services included; {} if nothing."""
+    key = str(name or "").strip().lower()
+    if not key:
+        return {}
+    if not _services_scanned:
+        load_search_functions()
+    return dict(_service_meta.get(key, {}))
+
+
+def service_for_alias(name: str | None) -> str | None:
+    """The service that lists *name* among its `_service` aliases, or None."""
+    key = str(name or "").strip().lower()
+    if not key:
+        return None
+    if not _services_scanned:
+        load_search_functions()
+    return next((service for service, meta in _service_meta.items() if key in meta.get("aliases", ())), None)
+
+
+def service_names() -> set[str]:
+    """Every service found in the imp_service sources, hidden ones included."""
+    if not _services_scanned:
+        load_search_functions()
+    return set(_service_meta)
 
 
 def refresh_external_sources() -> list[dict]:

@@ -80,7 +80,7 @@ A service works unchanged if it reads its login when needed (`config_manager.log
 
 ## Logging in through the server (`--login`, `--logout`)
 
-A service's own login runs on the server while the account stays with you:
+A service's own login runs on the server while the account stays with you. They are the same `--login [TYPE]` / `--logout` as without `--server` ([Log in / pair device](login.md#log-in-pair-device-login-logout)), for every service that has a device or interactive login:
 
 ```bash
 python manual.py --server home -i <service> --login

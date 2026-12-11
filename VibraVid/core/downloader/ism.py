@@ -109,7 +109,7 @@ class ISM_Downloader(BaseDownloader):
         seen: dict[str, set] = {DRMType.WIDEVINE: set(), DRMType.PLAYREADY: set()}
 
         for s in streams:
-            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False)):
+            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False) or getattr(s, "extra_quality", "")):
                 continue
 
             drm = getattr(s, "drm", None)

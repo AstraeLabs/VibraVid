@@ -14,6 +14,7 @@ from .downloader import download_film, download_series
 
 indice = 1
 _useFor = "Anime"
+_service = {"label": "AnimeUnity", "tmdb_tv": True}
 msg = Prompt()
 console = Console()
 logger = logging.getLogger(__name__)

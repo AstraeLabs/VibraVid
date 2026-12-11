@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
+_ISO_DURATION_RE = re.compile(r"P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?)?")
+_ISO_UNIT_SECONDS = (365 * 86400, 30 * 86400, 86400, 3600, 60)  # years, months, days, hours, minutes
 _BARE_AMPERSAND = re.compile(r"&(?!(?:amp|lt|gt|apos|quot|#\d+|#x[0-9a-fA-F]+);)")
 
 
@@ -12,6 +14,18 @@ def calc_base_url(url: str) -> str:
     p = urlparse(url)
     path = p.path.rsplit("/", 1)[0]
     return f"{p.scheme}://{p.netloc}{path}/"
+
+
+def parse_iso_duration(value: str | None) -> float:
+    """Seconds of an ISO 8601 duration (``PT1H2M3.5S``), 0.0 when it is not one."""
+    match = _ISO_DURATION_RE.match((value or "").strip())
+    if not match:
+        return 0.0
+    *units, seconds = match.groups()
+    try:
+        return sum(int(unit or 0) * size for unit, size in zip(units, _ISO_UNIT_SECONDS, strict=True)) + float(seconds or 0)
+    except ValueError:
+        return 0.0
 
 
 def is_simple_relative_ref(ref: str) -> bool:

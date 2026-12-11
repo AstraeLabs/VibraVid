@@ -103,9 +103,13 @@ def build_table(
         if isinstance(s, _Stream):
             stype_label = s.get_type_display()
 
-            is_sel = s.selected if not interactive else (orig_idx in (selected or set()))
+            extra_quality = getattr(s, "extra_quality", "") if not interactive else ""
+            is_sel = (s.selected or bool(extra_quality)) if not interactive else (orig_idx in (selected or set()))
             res = s.resolution if s.type == "video" else ""
             hdr = (s.get_hdr_display() if s.type == "video" else "") or s.name
+            if extra_quality:  # downloaded too, into its own file (--extra-video)
+                hdr = f"{hdr} · {extra_quality} copy" if hdr else f"{extra_quality} copy"
+            
             bitrate = s.bitrate_display if s.bitrate else ""
             codec = s.get_short_codec()
             channels = get_channel_label(s.channels) if s.channels else ""

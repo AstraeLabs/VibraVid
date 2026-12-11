@@ -94,7 +94,7 @@ class HomeScreen(Screen):
 
     def _pills_available_width(self) -> int:
         """Usable width inside the provider box, before the layout has settled too."""
-        measured = self.query_one("#home-sites-wrap", VerticalScroll).content_size.width
+        measured = self.query_one("#home-sites-wrap", VerticalScroll).scrollable_content_region.width
         if measured:
             return measured
         return max(20, min(104, int(self.size.width * 0.95)) - 12)
@@ -143,6 +143,12 @@ class HomeScreen(Screen):
             rows.append(Horizontal(*row_items, classes="site-pill-row"))
 
         await sites_wrap.mount(*rows)
+        self.call_after_refresh(self._repack_if_narrower)
+
+    async def _repack_if_narrower(self) -> None:
+        """The pills just mounted can make the page scroll, and its scrollbar takes a column from them: pack them again for what is left."""
+        if self._shown_sites and self._pills_available_width() < self._pills_width:
+            await self._render_provider_pills(self._shown_sites)
 
     @on(Input.Changed, "#provider-filter-input")
     async def _on_provider_filter_changed(self, event: Input.Changed) -> None:

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from VibraVid.core.muxing.helper.chapters import clamp_chapters, write_ffmetadata_chapters, write_ogm_chapters
+from VibraVid.core.muxing.helper.chapters import chapters_from_markers, clamp_chapters, write_ffmetadata_chapters, write_ogm_chapters
 from VibraVid.services.crunchyroll import client as cr_client
 
 # Real skip-events of One Piece S1E1: the credits end (1445 s) after the file does (1400.6 s)
@@ -126,3 +126,16 @@ def test_crunchyroll_audio_locale_is_read_from_the_playback_response(playback, e
         use_tv=False,
     )
     assert cr_client.get_playback_session(client, "GR3VWXP96")[4] == expected
+
+
+def test_chapters_from_markers_names_the_content_around_them():
+    markers = [{"name": "Credits", "start": 1300, "end": 1300}, {"name": "Recap", "start": 10, "end": 60}, {"name": "Intro", "start": 61, "end": 120}]
+    assert chapters_from_markers(markers) == [
+        {"name": "Chapter 1", "seconds": 0},
+        {"name": "Recap", "seconds": 10},  # the intro follows within 2s: no chapter between them
+        {"name": "Intro", "seconds": 61},
+        {"name": "Chapter 2", "seconds": 120},
+        {"name": "Credits", "seconds": 1300},
+    ]
+    assert chapters_from_markers([{"name": "Intro", "start": 0, "end": 30}])[0]["name"] == "Intro"
+    assert chapters_from_markers([]) == []

@@ -278,6 +278,7 @@ def server(monkeypatch):
     service = LoginService()
     settings = ServeSettings(sites=frozenset({"appletv"}), users={KEY: RemoteUser("alice")})
     monkeypatch.setattr(api_remote, "_api", lambda site: Adapter(service))
+    monkeypatch.setattr(api_remote, "run_site_login", lambda site, kind=None: service())  # --login: the service's interactive_login()
     monkeypatch.setattr(api_remote, "get_available_sites", lambda: ["appletv", "disney"])
     monkeypatch.setattr(api_remote, "_fallback_sites", lambda: [])
     monkeypatch.setattr(api_remote, "load_serve_settings", lambda: settings)
@@ -421,3 +422,15 @@ def test_login_and_logout_options_start_the_remote_login(monkeypatch):
     args.server_opt = ["csv=songs.csv"]
     with pytest.raises(RemoteError, match="reads a file on this machine"):
         remote_cli.run_remote(args)
+
+
+def test_login_and_logout_options_pick_the_service_hooks(monkeypatch):
+    calls = []
+    monkeypatch.setattr(api_remote, "run_site_login", lambda site, kind=None: calls.append(("login", site, kind)) or True)
+    monkeypatch.setattr(api_remote, "run_site_logout", lambda site: calls.append(("logout", site)) or True)
+    adapter = Adapter(lambda query=None: calls.append(("search", query)) or True)
+
+    assert api_remote._login_call("svc", {"login": "phone"}, adapter)() is True
+    assert api_remote._login_call("svc", {"login": True, "logout": True}, adapter)() is True
+    assert api_remote._login_call("svc", {}, adapter)() is True
+    assert calls == [("login", "svc", "phone"), ("logout", "svc"), ("login", "svc", None), ("search", None)]

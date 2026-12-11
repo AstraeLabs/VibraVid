@@ -18,7 +18,6 @@ from VibraVid.core.drm.system import DRMType
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.setup import get_deno_path
 from VibraVid.utils import config_manager
-from VibraVid.utils.http_client import get_proxy_url
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -254,8 +253,6 @@ def handle_direct_download(args) -> bool:
                 return True, False
 
         elif url_type == "yt-dlp":
-            use_proxy = getattr(args, "use_proxy", False)
-            proxy_url = get_proxy_url() if use_proxy else None
             list_formats = bool(getattr(args, "list_formats", False))
             interactive_format = bool(getattr(args, "interactive_format", False))
 
@@ -268,7 +265,6 @@ def handle_direct_download(args) -> bool:
                     cookies_from_browser=getattr(args, "cookies_from_browser", None),
                     cookies_file=getattr(args, "cookies_file", None),
                     extractor_args=getattr(args, "extractor_args", None),
-                    proxy=proxy_url,
                     format_spec=getattr(args, "format", None),
                     subtitle_langs=[t for t in re.split(r"[,|\s]+", getattr(args, "subtitle", None) or "") if t],
                     write_subs=bool(getattr(args, "write_subs", False)),
@@ -296,7 +292,6 @@ def handle_direct_download(args) -> bool:
                 cookies_from_browser=getattr(args, "cookies_from_browser", None),
                 cookies_file=getattr(args, "cookies_file", None),
                 extractor_args=getattr(args, "extractor_args", None),
-                proxy=proxy_url,
                 format_spec=getattr(args, "format", None),
                 subtitle_langs=[t for t in re.split(r"[,|\s]+", getattr(args, "subtitle", None) or "") if t],
                 write_subs=bool(getattr(args, "write_subs", False)),

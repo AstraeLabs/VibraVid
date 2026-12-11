@@ -24,3 +24,16 @@ def run_logged(cmd, description: str = "", *, level: int = logging.INFO, log: lo
     """``subprocess.run(cmd, **run_kwargs)`` preceded by a uniform log line."""
     log_command(cmd, description, level=level, log=log)
     return subprocess.run(cmd, **run_kwargs)
+
+
+def terminate_process(process: subprocess.Popen, timeout: float = 2.0) -> None:
+    """Stop *process* if it still runs: terminate, then kill when it has not exited after *timeout* seconds."""
+    try:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=timeout)
+            except Exception:
+                process.kill()
+    except Exception as exc:
+        logger.error(f"Failed to terminate process: {exc}")

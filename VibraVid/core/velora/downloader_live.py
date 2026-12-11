@@ -7,6 +7,7 @@ from pathlib import Path
 
 from VibraVid.core.decryptor import Decryptor
 from VibraVid.core.downloader.util.live_switches import tfdt_rebase_allowed
+from VibraVid.core.manifest._utils import calc_base_url
 from VibraVid.core.manifest.mpd import DashParser
 from VibraVid.core.muxing.helper.video import binary_merge_segments
 from VibraVid.core.ui.bar_manager import console
@@ -27,7 +28,7 @@ from ._decrypt_pipeline.live_merge import _LiveMerger
 from ._live_ad_break import LiveAdBreak
 from ._live_align import LiveStartAligner
 from ._live_mux import LiveMux
-from .util._hls import hls_base_url, parse_hls_live_playlist
+from .util._hls import parse_hls_live_playlist
 from .util._stream_helpers import detect_seg_ext, is_valid_frag_init, merged_segment_ext, repair_init_segment
 from .util._tfdt_rebase import FragmentContinuity, first_fragment_tfdt, rebase_fragment_timestamps, track_timescale
 
@@ -312,7 +313,7 @@ class LiveDownloadMixin:
             return batch_bytes
 
         if base_url is None:
-            base_url = hls_base_url(playlist_url)
+            base_url = calc_base_url(playlist_url)
 
         current_content: str | None = first_content
         target_duration: int = 6

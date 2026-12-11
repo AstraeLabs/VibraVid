@@ -588,8 +588,11 @@ class DecryptPipelineMixin(
                         "Expect the duration probe to fail and this track to be dropped from the mux."
                     )
 
+                extra_quality = getattr(stream, "extra_quality", "")
                 with self._failed_segments_lock:
                     self._failed_segments.append((_plain_label, failed))
+                    if extra_quality:
+                        self.extra_video_missing[extra_quality] = len(failed)
 
         if ctx.decrypt_aborted_reason is not None:
             # A genuinely permanent condition (e.g. no content key for this
@@ -944,14 +947,14 @@ class DecryptPipelineMixin(
         track_label_str = f"{stream.type} {stream.resolution or stream.language or ''}".strip()
         logger.warning(f"Decrypt failed -> {out_path.name} after {time.monotonic() - _decrypt_t0:.1f}s (kid={kid_hint or 'unknown'})")
         bar_manager.handle_progress_line({"task_key": task_key, "speed": "Failed"})
-        with self._decrypt_failures_lock:
-            self.decrypt_failures.append(
-                {
-                    "label": track_label_str,
-                    "track": out_path.name,
-                    "message": f"required KID(s): {kid_hint or 'unknown'}",
-                }
-            )
+        self._add_decrypt_failure(
+            stream,
+            {
+                "label": track_label_str,
+                "track": out_path.name,
+                "message": f"required KID(s): {kid_hint or 'unknown'}",
+            },
+        )
         if post_merge_path.exists():
             try:
                 post_merge_path.unlink()

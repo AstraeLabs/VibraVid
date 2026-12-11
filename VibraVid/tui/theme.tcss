@@ -329,6 +329,7 @@ ListView > ListItem.-hovered {
 #home-sites-wrap {
     height: auto;
     max-height: 8;
+    scrollbar-gutter: stable;  /* the pills are packed by width: a scrollbar that shows up later would clip the last one */
 }
 
 .site-pill-row {

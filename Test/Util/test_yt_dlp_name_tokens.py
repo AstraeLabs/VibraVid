@@ -3,12 +3,15 @@
 """``YTDLPDownloader`` with a templated service name: media tokens must never reach yt-dlp's ``-o`` template."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from VibraVid.core.downloader import yt_dlp_downloader
 from VibraVid.core.downloader._media_tokens import resolve_media_tokens
 from VibraVid.core.downloader.yt_dlp_downloader import YTDLPDownloader
+from VibraVid.utils import http_client
+from VibraVid.vpn import VpnError
 
 TEMPLATE = "Movie Title (2020) [%(quality)]"
 
@@ -114,3 +117,53 @@ def test_extract_info_is_none_without_the_binary(monkeypatch):
     monkeypatch.setattr(yt_dlp_downloader, "get_yt_dlp_path", lambda: None)
 
     assert YTDLPDownloader.extract_info("https://x") is None
+
+
+# ── the proxy / VPN of the run: yt-dlp makes its own requests, so it must be told ──
+
+
+@pytest.fixture
+def yt_dlp_commands(monkeypatch):
+    """The yt-dlp command lines that would run."""
+    commands = []
+
+    def popen(cmd, **_kwargs):
+        commands.append(cmd)
+        return SimpleNamespace(stdout=iter(()), returncode=1, wait=lambda timeout=None: 1)
+
+    monkeypatch.setattr(yt_dlp_downloader, "get_yt_dlp_path", lambda: "yt-dlp")
+    monkeypatch.setattr(yt_dlp_downloader.subprocess, "run", lambda cmd, **kwargs: commands.append(cmd) or _Run(stdout="{}"))
+    monkeypatch.setattr(yt_dlp_downloader.subprocess, "Popen", popen)
+    return commands
+
+
+def _proxy_of(cmd):
+    return cmd[cmd.index("--proxy") + 1] if "--proxy" in cmd else None
+
+
+@pytest.mark.parametrize(
+    ("scope", "lists_through", "downloads_through"),
+    [("scrap+down", True, True), ("scrap", True, False), ("down", False, True)],
+)
+def test_yt_dlp_goes_through_the_vpn_within_the_proxy_scope(monkeypatch, tmp_path, yt_dlp_commands, scope, lists_through, downloads_through):
+    url = "http://127.0.0.1:7999"
+    monkeypatch.setattr(http_client.vpn, "proxy_url", lambda: url)
+    monkeypatch.setattr(http_client, "_get_proxy_scope", lambda: scope)
+
+    YTDLPDownloader.extract_info("ytsearch3:query")
+    YTDLPDownloader(url="https://youtu.be/x", output_dir=str(tmp_path), filename="x").start()
+
+    assert [_proxy_of(cmd) for cmd in yt_dlp_commands] == [url if lists_through else None, url if downloads_through else None]
+
+
+def test_yt_dlp_never_runs_without_the_vpn_that_was_asked_for(monkeypatch, tmp_path, yt_dlp_commands, capsys):
+    def down():
+        raise VpnError("No node answered (2 tried)")
+
+    monkeypatch.setattr(http_client.vpn, "proxy_url", down)
+    monkeypatch.setattr(http_client, "_get_proxy_scope", lambda: "scrap+down")
+
+    assert YTDLPDownloader.extract_info("ytsearch3:query") is None
+    assert "No node answered (2 tried)" in capsys.readouterr().out
+    assert YTDLPDownloader(url="https://youtu.be/x", output_dir=str(tmp_path), filename="x").start() == (None, False, "No node answered (2 tried)")
+    assert yt_dlp_commands == []

@@ -16,6 +16,7 @@ from .downloader import download_film, download_series
 
 indice = 0
 _useFor = "Film_Serie"
+_service = {"label": "StreamingCommunity", "tmdb_tv": True}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

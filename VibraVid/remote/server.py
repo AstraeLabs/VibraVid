@@ -176,13 +176,7 @@ def _clean_options(options: dict | None) -> dict:
 
 def run_for_client(identity: Identity, site: str, options: dict | None, fn):
     """Run *fn* on a worker thread as the client behind *identity* (its credentials, its caches, its service options)."""
-    def work():
-        context_tracker.site_name = site
-        context_tracker.hide_manifest_info = True
-        context_tracker.site_options = _clean_options(options)
-        return fn()
-
-    return _in_thread(work, identity=identity)
+    return _in_thread(job_runner(site, options, fn), identity=identity)
 
 
 def learn_login_sections(site: str, names) -> None:
@@ -523,7 +517,7 @@ class JobStore:
 
 
 def job_runner(site: str, options: dict | None, call):
-    """The function a login job runs on its thread: the service's context first, then *call*."""
+    """What a worker thread runs for *site*: the service's context first, then *call*."""
     def run():
         context_tracker.site_name = site
         context_tracker.hide_manifest_info = True

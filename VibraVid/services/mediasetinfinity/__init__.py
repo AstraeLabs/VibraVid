@@ -19,6 +19,7 @@ from .regions import DEFAULT_REGION, REGIONS, get_region, region_conf
 indice = 2
 _useFor = "Film_Serie"
 _region = ["IT", "ES"]
+_service = {"label": "Mediaset Infinity"}
 console = Console()
 logger = logging.getLogger(__name__)
 entries_manager = EntriesManager()

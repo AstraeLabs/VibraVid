@@ -36,7 +36,17 @@ def get_site_choices():
     ]
 
 
-class SearchForm(forms.Form):
+class AudioLanguageMixin:
+    """Checks the ``audio_language`` field of the form."""
+
+    def clean_audio_language(self):
+        try:
+            return normalize_audio_language(self.cleaned_data.get("audio_language"))
+        except ValueError as exc:
+            raise forms.ValidationError(str(exc)) from exc
+
+
+class SearchForm(AudioLanguageMixin, forms.Form):
     audio_language = forms.CharField(max_length=35, required=False)
     site = forms.ChoiceField(
         label="Sito",
@@ -63,14 +73,8 @@ class SearchForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["site"].choices = get_site_choices()
 
-    def clean_audio_language(self):
-        try:
-            return normalize_audio_language(self.cleaned_data.get("audio_language"))
-        except ValueError as exc:
-            raise forms.ValidationError(str(exc)) from exc
 
-
-class DownloadForm(forms.Form):
+class DownloadForm(AudioLanguageMixin, forms.Form):
     source_alias = forms.CharField(widget=forms.HiddenInput)
     item_payload = forms.CharField(widget=forms.HiddenInput, required=False)
     season = forms.CharField(max_length=100, required=False, label="Stagione")
@@ -79,12 +83,6 @@ class DownloadForm(forms.Form):
     audio_format = forms.CharField(max_length=16, required=False, label="Formato audio")
     manual_tracks = forms.BooleanField(required=False)
     audio_language = forms.CharField(max_length=35, required=False)
-
-    def clean_audio_language(self):
-        try:
-            return normalize_audio_language(self.cleaned_data.get("audio_language"))
-        except ValueError as exc:
-            raise forms.ValidationError(str(exc)) from exc
 
     def clean_quality(self):
         from VibraVid.core.utils.quality import max_selectable_quality, normalize_quality

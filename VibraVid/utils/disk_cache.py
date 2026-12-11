@@ -15,7 +15,7 @@ _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
-def _lock_for(path: str) -> threading.Lock:
+def path_lock(path: str) -> threading.Lock:
     with _locks_guard:
         lock = _locks.get(path)
         if lock is None:
@@ -50,7 +50,7 @@ def load(service: str, name: str):
 
         return cache_get(service, name)
     path = cache_path(service, name)
-    with _lock_for(path):
+    with path_lock(path):
         try:
             with open(path, encoding="utf-8") as fh:
                 return json.load(fh)
@@ -73,7 +73,7 @@ def save(service: str, name: str, data, ttl: float | None = None) -> None:
         return
 
     path = cache_path(service, name)
-    with _lock_for(path):
+    with path_lock(path):
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as fh:
@@ -129,7 +129,7 @@ def invalidate(service: str, name: str) -> None:
         cache_remove(service, name)
         return
     path = cache_path(service, name)
-    with _lock_for(path):
+    with path_lock(path):
         try:
             os.remove(path)
         except FileNotFoundError:
@@ -161,7 +161,7 @@ def clear_service(service: str) -> int:
         if not entry.endswith(".json"):
             continue
         path = os.path.join(service_dir, entry)
-        with _lock_for(path):
+        with path_lock(path):
             try:
                 os.remove(path)
                 removed += 1

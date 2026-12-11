@@ -10,12 +10,15 @@ from pathlib import Path
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 
 from VibraVid.core.downloader._media_tokens import MEDIA_PLACEHOLDERS, resolve_media_tokens, strip_media_tokens
 from VibraVid.core.muxing.helper.video import get_media_metadata
 from VibraVid.core.ui.bar_manager import DownloadBarManager
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.setup import get_yt_dlp_path
+from VibraVid.utils.http_client import get_proxy_url
+from VibraVid.vpn import VpnError
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -101,18 +104,30 @@ class YTDLPDownloader:
         cookies_from_browser: str | None = None,
         cookies_file: str | None = None,
         extractor_args: list[str] | None = None,
+        playlist_end: int | None = None,
     ) -> dict | None:
         """Metadata of a URL or ``ytsearchN:query`` as yt-dlp's single JSON object, or None on failure.
 
-        Flat: playlist/search entries are listed (id, title, uploader, duration, ...) without resolving each video.
+        Flat: playlist/search entries are listed (id, title, uploader, duration, ...) without resolving each video; *playlist_end* stops after that many (a channel can have thousands).
         """
         yt_dlp = get_yt_dlp_path()
+        cmd = [yt_dlp, "--flat-playlist", "--dump-single-json", "--no-warnings"]
         if not yt_dlp:
             logger.error("yt-dlp binary not found")
             console.print("[red]yt-dlp binary not found. Run with --binary-update or --dep to check.")
             return None
 
-        cmd = [yt_dlp, "--flat-playlist", "--dump-single-json", "--no-warnings"]
+        try:
+            proxy = get_proxy_url("scrap")
+        except VpnError as exc:  # never a direct request when the VPN is asked for
+            logger.error(f"yt-dlp info not run for {target!r}: {exc}")
+            console.print(f"[red]{escape(str(exc))}")
+            return None
+
+        if proxy:
+            cmd.extend(["--proxy", proxy])
+        if playlist_end:
+            cmd.extend(["--playlist-end", str(int(playlist_end))])
         cmd.extend(_cookie_args(cookies_from_browser, cookies_file))
         for extractor_arg in extractor_args or []:
             cmd.extend(["--extractor-args", extractor_arg])
@@ -143,6 +158,11 @@ class YTDLPDownloader:
         yt_dlp = get_yt_dlp_path()
         if not yt_dlp:
             return None, False, "yt-dlp binary not found. Run with --binary-update or --dep to check."
+
+        try:
+            proxy = self.proxy or get_proxy_url()
+        except VpnError as exc:  # never a direct download when the VPN is asked for
+            return None, False, str(exc)
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
         files_before = set(self._list_downloaded_files())
@@ -199,8 +219,8 @@ class YTDLPDownloader:
         for extractor_arg in self.extractor_args:
             cmd.extend(["--extractor-args", extractor_arg])
 
-        if self.proxy:
-            cmd.extend(["--proxy", self.proxy])
+        if proxy:
+            cmd.extend(["--proxy", proxy])
 
         if self.write_subs and self.subtitle_langs:
             cmd.extend(["--write-subs", "--sub-langs", ",".join(self.subtitle_langs)])

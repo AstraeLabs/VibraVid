@@ -3,7 +3,6 @@
 import json
 import logging
 import os
-import sys
 import threading
 
 from django.db import close_old_connections
@@ -11,6 +10,7 @@ from django.utils import timezone
 
 from .api import get_api, is_site_available
 from .api.base import Entries
+from .arr_auto import _should_start_loop
 from .models import WatchlistItem
 
 logger = logging.getLogger(__name__)
@@ -52,10 +52,6 @@ def _get_season_episode_count(seasons, season_number: int) -> int | None:
         if int(season.number) == int(season_number):
             return season.episode_count
     return None
-
-
-def _should_start_loop() -> bool:
-    return any(cmd in sys.argv for cmd in ("runserver", "runserver_plus"))
 
 
 def _record_result(future, item_id, key, reservation, quality):

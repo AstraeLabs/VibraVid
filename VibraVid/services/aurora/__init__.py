@@ -14,6 +14,7 @@ from .downloader import download_series
 indice = 6
 _useFor = "Serie"
 _region = ["IT"]
+_service = {"label": "Aurora", "tmdb_tv": True, "aliases": ["discovery", "nove", "foodnetwork", "homegardentv", "realtime", "dmax"]}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

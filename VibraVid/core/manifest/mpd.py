@@ -18,6 +18,7 @@ from VibraVid.core.manifest._utils import (
     fast_urljoin,
     fast_urljoin_auto,
     is_simple_relative_ref,
+    parse_iso_duration,
     save_raw_manifest,
 )
 from VibraVid.core.manifest.stream import DRMInfo, DRMType, Segment, Stream
@@ -161,10 +162,6 @@ def _rendition_key(s: Stream):
 def _drm_hint_from_scheme(scheme_lower: str) -> str | None:
     result = DRMType.from_scheme(scheme_lower)
     return result if result != DRMType.UNKNOWN else None
-
-
-def _video_range_from_codecs(codecs: str) -> str:
-    return infer_video_range(codecs)
 
 
 def _is_ad_period(
@@ -328,15 +325,11 @@ class DashParser:
         # SegmentURL / SegmentTimeline entries lifted out of the tree by _parse_mpd_xml, keyed by id() of their parent
         self._segment_urls: dict[int, tuple] = {}
         self._timelines: dict[int, tuple] = {}
-        self._base_url = self._calc_base_url(mpd_url)
+        self._base_url = calc_base_url(mpd_url)
         self._mpd_query: str = urlparse(mpd_url).query if mpd_url else ""
         self._mpd_query_suffix: str = self._compute_query_suffix(self._mpd_query)
         self._uses_range_split: bool = False
         self._manifest_is_live: bool = False
-
-    @staticmethod
-    def _calc_base_url(url: str) -> str:
-        return calc_base_url(url)
 
     # Query keys that route a request to the MANIFEST or carry MPD session context.
     _MANIFEST_ONLY_QUERY_KEYS = frozenset(
@@ -428,7 +421,7 @@ class DashParser:
             # resolve against that final host before an explicit <BaseURL> (if
             # any) is applied on top of it in _resolve_base_url().
             if effective_url and effective_url != self.mpd_url:
-                self._base_url = self._calc_base_url(effective_url)
+                self._base_url = calc_base_url(effective_url)
 
             self._load_xml(self.raw_content)
             self._resolve_base_url()
@@ -447,7 +440,7 @@ class DashParser:
 
         mpd_type = (self._root.get("type") or "dynamic").strip().lower()
         raw_period = self._root.get("minimumUpdatePeriod", "")
-        upd = self._parse_iso_duration(raw_period)
+        upd = parse_iso_duration(raw_period)
 
         return {
             "min_update_period": upd if upd > 0 else 4.0,
@@ -469,7 +462,7 @@ class DashParser:
 
         streams: list[Stream] = []
         dur_str = self._root.get("mediaPresentationDuration", "")
-        global_duration = self._parse_iso_duration(dur_str)
+        global_duration = parse_iso_duration(dur_str)
 
         all_periods = self._root.findall("mpd:Period", _NS)
         global_seen_keys: set = set()
@@ -495,7 +488,7 @@ class DashParser:
 
         for period_idx, period in enumerate(all_periods):
             period_base_url = self._resolve_element_base_url(period, self._base_url)
-            period_duration = self._parse_iso_duration(period.get("duration", dur_str))
+            period_duration = parse_iso_duration(period.get("duration", dur_str))
             if not DISABLE_AD_PERIOD_DETECTION and _is_ad_period(
                 period_base_url,
                 period,
@@ -508,7 +501,7 @@ class DashParser:
                 continue
 
             period_durations[period_idx] = period_duration
-            period_start = self._parse_iso_duration(period.get("start", ""))
+            period_start = parse_iso_duration(period.get("start", ""))
             period_seen_keys: set = set()
 
             for _adapt_idx, adapt in enumerate(period.findall("mpd:AdaptationSet", _NS)):
@@ -871,7 +864,7 @@ class DashParser:
         s.codecs = rep.get("codecs") or adapt.get("codecs", "")
         s.scan_type = (rep.get("scanType") or adapt.get("scanType") or "").lower()
         s.video_range = (
-            self._extract_video_range(rep) or self._extract_video_range(adapt) or _video_range_from_codecs(s.codecs)
+            self._extract_video_range(rep) or self._extract_video_range(adapt) or infer_video_range(s.codecs)
         )
 
     def _parse_audio_fields(self, rep, adapt, s):
@@ -1262,7 +1255,7 @@ class DashParser:
                 return None
 
             current_number = int(elapsed // segment_seconds)
-            buffer_depth = self._parse_iso_duration(self._root.get("timeShiftBufferDepth", ""))
+            buffer_depth = parse_iso_duration(self._root.get("timeShiftBufferDepth", ""))
             window_count = max(3, int(math.ceil(buffer_depth / segment_seconds)) if buffer_depth > 0 else 3)
             first_num = max(start_num, current_number - window_count + 1)
             return first_num, max(first_num, current_number)
@@ -1369,21 +1362,3 @@ class DashParser:
                 )
                 seg.size = seg.range_size()
                 add_segment(seg)
-
-    @staticmethod
-    def _parse_iso_duration(s: str) -> float:
-        if not s:
-            return 0.0
-        try:
-            m = re.match(r"P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?)?", s)
-            if m:
-                years = int(m.group(1) or 0)
-                months = int(m.group(2) or 0)
-                days = int(m.group(3) or 0)
-                hours = int(m.group(4) or 0)
-                minutes = int(m.group(5) or 0)
-                seconds = float(m.group(6) or 0)
-                return years * 31536000 + months * 2592000 + days * 86400 + hours * 3600 + minutes * 60 + seconds
-        except Exception:
-            pass
-        return 0.0

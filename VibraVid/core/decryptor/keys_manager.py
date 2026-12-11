@@ -3,6 +3,8 @@
 import logging
 import re
 
+from VibraVid.core.drm.system import normalize_kid
+
 logger = logging.getLogger(__name__)
 
 
@@ -20,7 +22,7 @@ class KeysManager:
     def add_keys(self, keys) -> None:
         """Parse *keys* (any supported form), normalise, validate and append, skipping duplicates."""
         for kid, key in self._iter_pairs(keys):
-            ckid, ckey = self._clean(kid), self._clean(key)
+            ckid, ckey = normalize_kid(kid), normalize_kid(key)
 
             if not self._HEX32_RE.match(ckey):
                 logger.warning(f"Skipping key with invalid format (expected 32 hex chars, got len={len(ckey)}): kid={ckid[:8]}...")
@@ -48,11 +50,6 @@ class KeysManager:
     def get_rejected_list(self) -> list[str]:
         """Raw ``"kid:key"`` strings that failed validation while parsing"""
         return list(self._rejected)
-
-    @staticmethod
-    def _clean(value: str) -> str:
-        """Canonical form for a KID or KEY: dash-stripped, trimmed, lowercase hex."""
-        return str(value).replace("-", "").strip().lower()
 
     def _iter_pairs(self, keys):
         """Yield raw (uncleaned) ``(kid, key)`` pairs from any supported representation."""
@@ -93,7 +90,7 @@ class KeysManager:
                     if token and ":" in token:
                         logger.warning(f"Skipping malformed key segment (expected 32 hex chars on each side of ':'): {token!r}")
                         kid_raw, _, key_raw = token.partition(":")
-                        self._rejected.append(f"{self._clean(kid_raw)}:{self._clean(key_raw)}")
+                        self._rejected.append(f"{normalize_kid(kid_raw)}:{normalize_kid(key_raw)}")
 
                 yield from (m.groups() for m in matches)
                 return

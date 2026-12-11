@@ -38,6 +38,27 @@ def clamp_chapters(chapters: list, duration_seconds: float | None) -> list:
     return kept or chapters[:1]
 
 
+def chapters_from_markers(markers: list[dict]) -> list[dict]:
+    """Chapters from skip markers ``{"name", "start", "end"}`` in seconds: each marker at its start, and a "Chapter N" for the content at 0:00 and after a marker that leaves more than 2s before the next one. A marker with ``end == start`` (the end credits) opens nothing after it."""
+    markers = sorted(markers, key=lambda m: m["start"])
+    chapters: list[dict] = []
+
+    def add_part(seconds: float) -> None:
+        chapters.append({"name": f"Chapter {sum(c['name'].startswith('Chapter ') for c in chapters) + 1}", "seconds": seconds})
+
+    # The part before the first marker is content, not an intro (a recap or intro at 0:00 is the first chapter itself)
+    if markers and markers[0]["start"] > 0:
+        add_part(0)
+
+    for idx, marker in enumerate(markers):
+        chapters.append({"name": marker["name"], "seconds": marker["start"]})
+        if marker["end"] > marker["start"]:
+            following = markers[idx + 1]["start"] if idx + 1 < len(markers) else None
+            if following is None or following - marker["end"] > 2.0:
+                add_part(marker["end"])
+    return chapters
+
+
 def write_ffmetadata_chapters(chapters: list, duration_seconds: float | None = None) -> str:
     """Write an ffmetadata chapter file. With *duration_seconds* the last chapter ends with the media instead of being open-ended."""
     sorted_chs = dedupe_chapters(sort_chapters(clamp_chapters(chapters, duration_seconds)))

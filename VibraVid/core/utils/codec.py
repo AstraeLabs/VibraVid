@@ -275,6 +275,12 @@ def get_codec_extension(codec_str: str, default: str = "mp4") -> str:
     return default
 
 
+def is_codec_name(token: str) -> bool:
+    """Whether *token* names a codec ("AAC", "EAC3", "H265"), not a language."""
+    name = (token or "").strip().lower()
+    return name in _AUDIO_CODEC_TOKEN or name in _VIDEO_CODEC_TOKEN
+
+
 def get_codec_token(user_codec: str, stream_type: str) -> str:
     """Map user label (e.g. 'H265', 'AAC') to downloader token (e.g. 'hvc1', 'mp4a')."""
     if not user_codec:

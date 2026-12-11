@@ -15,6 +15,7 @@ from .downloader import download_film, download_series
 indice = 9
 _useFor = "Serie"
 _region = ["IT"]
+_service = {"label": "Pluto TV"}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

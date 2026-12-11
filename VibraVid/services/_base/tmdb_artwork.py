@@ -6,30 +6,16 @@ from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.provider.tmdb import tmdb_client
 from VibraVid.utils import config_manager
 
+from .site_loader import service_meta
+
 logger = logging.getLogger(__name__)
-_TV_MATCH_SITES = {
-    "streamingcommunity",
-    "tubitv",
-    "animeunity",
-    "animeworld",
-    "crunchyroll",
-    "appletv",
-    "primevideo",
-    "disney",
-    "netflix",
-    "nowtvit",
-    "hbomax",
-    "paramountplus",
-    "discoveryplus",
-    "aurora",
-}
 TRUSTED_TITLE_SIMILARITY = 0.92
 
 
 def tv_matching_allowed(site_name: str | None = None) -> bool:
-    """Whether TMDB series/episode matching is allowed for this site."""
+    """Whether TMDB series/episode matching is allowed for this site: it declares ``"tmdb_tv": True`` in its ``_service``."""
     site_name = site_name or context_tracker.site_name
-    return bool(site_name) and site_name.lower() in _TV_MATCH_SITES
+    return bool(site_name) and bool(service_meta(site_name).get("tmdb_tv"))
 
 
 def embed_enabled() -> bool:

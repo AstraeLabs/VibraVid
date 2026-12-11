@@ -160,7 +160,7 @@ class HLS_Downloader(BaseDownloader):
         kid_labels: dict[str, list] = {}
 
         for s in streams:
-            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False)):
+            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False) or getattr(s, "extra_quality", "")):
                 continue
 
             drm = getattr(s, "drm", None)

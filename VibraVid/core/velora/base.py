@@ -16,7 +16,7 @@ from VibraVid.core.manifest.ism import ISMParser
 from VibraVid.core.manifest.m3u8 import HLSParser
 from VibraVid.core.manifest.mpd import DashParser
 from VibraVid.core.manifest.stream import Stream
-from VibraVid.core.ui.bar_manager import DownloadBarManager
+from VibraVid.core.ui.bar_manager import DownloadBarManager, console
 from VibraVid.core.ui.manual_tracks import TrackSelectionError, manual_track_broker
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.ui.ui import build_table
@@ -28,6 +28,7 @@ from VibraVid.core.utils.codec import (
     format_disposition_flags,
 )
 from VibraVid.core.utils.language import LANGUAGE_MAP, language_variants, resolve_locale, subtitle_flags
+from VibraVid.core.utils.quality import stream_quality
 from VibraVid.core.utils.resolution import classify_resolution
 from VibraVid.core.utils.selector import (
     StreamSelector,
@@ -39,12 +40,14 @@ from VibraVid.core.utils.stream_selector_ui import InteractiveStreamSelector
 from VibraVid.core.utils.subtitle_flags import SubFlags, split_lang_flags
 from VibraVid.core.utils.track_order import effective_select_filter
 from VibraVid.core.velora.subtitle import build_ext_track_label, ext_from_url, is_valid_format, normalize_sub_filename
+from VibraVid.core.velora.util._stream_helpers import safe_name
 from VibraVid.core.velora.util._subtitle_segments import get_subtitle_resolve_workers, resolve_subtitle_segments_sync
 from VibraVid.provider.tmdb import tmdb_client
 from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
 auto_select = config_manager.config.get_bool("DOWNLOAD", "auto_select")
+EXTRA_VIDEO_MARK = ".extra-"  # "{filename}.extra-480p.mp4": the video of an extra quality (--extra-video), its own file
 
 
 def lang_variants(normalized_lang: str) -> set[str]:
@@ -60,8 +63,50 @@ def lang_variants(normalized_lang: str) -> set[str]:
     return variants
 
 
+def _selection_pref(custom_filters: dict | None, key: str, default: bool = False, section: str = "DOWNLOAD") -> bool:
+    return bool((custom_filters or {}).get(key, config_manager.config.get_bool(section, key, default=default)))
+
+
+def _selector_preferences(custom_filters: dict | None) -> dict:
+    """The codec, HDR and DRM preferences of the video pick, shared by the main video and the extra qualities."""
+    f = custom_filters or {}
+    return {
+        "prefer_h265": _selection_pref(f, "prefer_h265"),
+        "prefer_hdr10": _selection_pref(f, "prefer_hdr10"),
+        "prefer_drm": _selection_pref(f, "prefer_drm"),
+        "require_drm": _selection_pref(f, "require_drm"),
+        "dv_top_tier_tolerance": f.get("dv_top_tier_tolerance"),
+        "codec_priority": f.get("codec_priority"),
+    }
+
+
+def _audio_group(stream: Stream) -> tuple[str, bool]:
+    """Language without region and audio-description flag of an audio track: the tracks of one group would share a bar and a temp folder."""
+    lang = (stream.resolved_language or stream.language or "und").lower()
+    return lang.split("-")[0], bool(getattr(stream, "is_ad", False))
+
+
+def _codec_token(stream: Stream) -> str:
+    """The codec of an audio track as a name part: ``E-AC-3`` -> ``eac3``."""
+    return re.sub(r"[^a-z0-9]", "", (stream.get_short_codec() or stream.codecs or "").lower()) or "audio"
+
+
+def _audio_variant_token(stream: Stream, taken: set[str]) -> str:
+    """Name part of a second audio track of a language: its codec (``eac3``), with its bitrate or a number when that codec is taken already."""
+    codec = _codec_token(stream)
+    kbps = (stream.bitrate or 0) // 1000
+    for token in (codec, f"{codec}-{kbps}k" if kbps else ""):
+        if token and token not in taken:
+            return token
+    number = 2
+    while f"{codec}-{number}" in taken:
+        number += 1
+    return f"{codec}-{number}"
+
+
 class BaseMediaDownloader:
     ad_decision_fn = None
+    extra_video_qualities: tuple = ()  # --extra-video, set by the downloader: each one is saved as its own file
 
     def _cleanup_cancelled_selection(self) -> None:
         """Remove a lone generated manifest, never a resumable download."""
@@ -149,6 +194,8 @@ class BaseMediaDownloader:
         self._has_video: bool = True
         self._audio_labels: dict[str, str] = {}
         self._audio_task_keys: list[tuple[str, str]] = []
+        self._audio_pick_order: list[Stream] = []
+        self._audio_variants: dict[str, tuple[int, str]] = {}
         self._sub_labels: dict[str, str] = {}
         self._sub_labels_by_task_key: dict[str, str] = {}
         self._sub_task_keys: list[tuple[str, str]] = []
@@ -344,6 +391,8 @@ class BaseMediaDownloader:
             download_tracker.update_status(selection_id, "Preparing selected tracks")
 
         self._register_dv_companion()
+        self._mark_extra_videos()
+        self._mark_audio_variants()
 
         if show_table and self.streams:
             console = Console(force_terminal=True if platform.system().lower() != "windows" else None)
@@ -508,10 +557,126 @@ class BaseMediaDownloader:
         self.other_tracks = [*self.other_tracks, {"type": "video:dv", "url": self.url, "quality": quality}]
         logger.info("hybrid: companion DV registrato come other_track (quality=%r, id=%s)", quality, companion.id)
 
+    def _extra_video_streams(self) -> list[Stream]:
+        """The videos of the extra qualities, downloaded with the other tracks (``_mark_extra_videos``)."""
+        return [s for s in self.streams if getattr(s, "extra_quality", "") and not s.is_external]
+
+    def _mark_extra_videos(self) -> None:
+        """Pick the video of every extra quality (``extra_video_qualities``) by the rules of the main one. It is downloaded with the other tracks into its own file (``EXTRA_VIDEO_MARK``), never muxed into the main one."""
+        main = next((s for s in self.streams if s.type == "video" and s.selected and not s.is_external), None)
+        main_quality = stream_quality(main) if main is not None else ""
+        is_live = any(getattr(s, "is_live", False) for s in self.streams if s.selected)
+        for stream in self._extra_video_streams():
+            stream.extra_quality = ""
+        if not self.extra_video_qualities or main is None:
+            return
+        if is_live:
+            logger.info("extra_video: skipped for live streams")
+            return
+
+        for quality in self.extra_video_qualities:
+            candidates = [
+                s for s in self.streams
+                if s.type == "video" and not s.is_external and not s.selected
+                and not getattr(s, "dv_companion", False) and not getattr(s, "extra_quality", "")
+                and stream_quality(s) == quality
+            ]
+            pick = self._pick_extra_video(candidates)
+            if quality == main_quality:
+                logger.info(f"extra_video: {quality} is already the quality of the main file, skipped")
+            elif pick is None:
+                why = f"no {quality} video matches the video preferences" if candidates else f"this title has no {quality} video"
+                logger.warning(f"extra_video: {quality} skipped, {why}")
+            else:
+                pick.extra_quality = quality
+                logger.info(f"extra_video: {quality} -> id={pick.id!r} {pick.resolution} {pick.codecs}")
+
+    def _pick_extra_video(self, candidates: list[Stream]) -> "Stream | None":
+        """The stream the main selection rules (codec, HDR, DRM preferences) pick among *candidates*; they all stay unselected."""
+        if not candidates:
+            return None
+
+        selector = StreamSelector("best", "false", "false", formatter=StreamSelectorFormatter(), dv_auto=False, **_selector_preferences(self.custom_filters))
+        selector.apply(candidates)
+        pick = next((s for s in candidates if s.selected), None)
+        for stream in candidates:
+            stream.selected = False
+        return pick
+
+    def _drop_keyless_extra_videos(self) -> None:
+        """An extra quality whose video no key opens (its own KID, not in the licence) is left out before the download; the main file is not affected."""
+        for stream in self._extra_video_streams():
+            if not self._has_matching_key(stream):
+                console.print(f"[yellow]The {stream.extra_quality} copy is skipped: no decryption key for its video")
+                logger.warning(f"extra_video: {stream.extra_quality} skipped, no key for KID(s) {', '.join(stream.drm.get_all_kids()) if stream.drm else '?'}")
+                stream.extra_quality = ""
+
+    def _mark_audio_variants(self) -> None:
+        """Selected audio tracks of one language ("ita,AAC;ita,EAC3", or ``all``) each get their own bar, temp folder and file."""
+        picks = {id(stream): index for index, stream in enumerate(getattr(self, "_audio_pick_order", None) or [])}
+        audios = [s for s in self.streams if s.type == "audio"]
+        selected = [s for s in audios if s.selected and not s.is_external]
+        groups: dict[tuple[str, bool], list[Stream]] = {}
+
+        for stream in audios:
+            stream.audio_variant, stream.audio_rank, stream.title_codec = "", 0, ""
+        for stream in sorted(selected, key=lambda s: picks.get(id(s), len(picks))):
+            groups.setdefault(_audio_group(stream), []).append(stream)
+
+        for members in groups.values():
+            taken = {_codec_token(members[0])}
+            for rank, stream in enumerate(members[1:], start=1):
+                stream.audio_rank = rank
+                stream.audio_variant = _audio_variant_token(stream, taken)
+                taken.add(stream.audio_variant)
+
+            same_language: dict[str, list[Stream]] = {}
+            for stream in members:
+                same_language.setdefault((stream.resolved_language or stream.language or "und").lower(), []).append(stream)
+            for tracks in (tracks for tracks in same_language.values() if len(tracks) > 1):
+                codecs = [stream.get_short_codec() or stream.codecs or "?" for stream in tracks]
+                for stream, codec in zip(tracks, codecs, strict=True):
+                    stream.title_codec = f"{codec} {stream.bitrate // 1000} kb/s" if codecs.count(codec) > 1 and stream.bitrate else codec
+
+        self._audio_variants = {self._audio_track_name(s): (s.audio_rank, s.title_codec) for s in selected}
+        for stream in (s for s in selected if s.audio_variant):
+            logger.info(f"Audio {stream.resolved_language or stream.language!r} {stream.title_codec or stream.codecs!r}: a second track of its language, saved as {self._audio_track_name(stream)!r}")
+
+    @staticmethod
+    def _audio_track_name(stream: Stream) -> str:
+        """What follows the title in an audio file's name: ``ita``, ``ita_ad``, ``ita.eac3`` (a second track of the language, see _mark_audio_variants)."""
+        name = safe_name((getattr(stream, "resolved_language", "") or stream.language or "und").lower())
+        if getattr(stream, "is_ad", False):
+            name = f"{name}_ad"
+        variant = getattr(stream, "audio_variant", "")
+        return f"{name}.{variant}" if variant else name
+
+    @staticmethod
+    def _audio_discriminator(stream: Stream) -> str:
+        """Suffix of an audio track's bar and temp folder (``_ad``, ``_eac3``): two tracks of one language never share them."""
+        suffix = "_ad" if getattr(stream, "is_ad", False) else ""
+        variant = getattr(stream, "audio_variant", "")
+        return f"{suffix}_{variant}" if variant else suffix
+
+    @staticmethod
+    def _video_stream_label(stream: Stream) -> str:
+        """``[codec] 1080p 5.2 Mbps``: a video's progress bar label."""
+        codec = stream.get_short_codec() or stream.codecs or ""
+        parts = []
+        if codec:
+            parts.append(f"[yellow]\\[{codec}][/yellow]")
+        if stream.width and stream.height:
+            parts.append(f"[white]{classify_resolution(stream.width, stream.height)}[/white]")
+        elif stream.resolution:
+            parts.append(f"[white]{stream.resolution}[/white]")
+        if stream.bitrate:
+            parts.append(f"[blue]{stream.bitrate_display}[/blue]")
+        return " ".join(parts)
+
     def _streams_for_display(self) -> list[Stream]:
         """Return the list of streams to display in the table, filtered by self.display_selected_only if set."""
         if self.display_selected_only:
-            selected = [s for s in self.streams if getattr(s, "selected", False)]
+            selected = [s for s in self.streams if getattr(s, "selected", False) or getattr(s, "extra_quality", "")]
             if selected:
                 return selected
 
@@ -530,29 +695,20 @@ class BaseMediaDownloader:
         a_cfg = effective_select_filter("audio", f)
         s_cfg = f.get("subtitle") or config_manager.config.get("DOWNLOAD", "select_subtitle")
 
-        def _pref(key: str, default: bool = False, section: str = "DOWNLOAD") -> bool:
-            return bool(f.get(key, config_manager.config.get_bool(section, key, default=default)))
-
         selector = StreamSelector(
             v_cfg,
             a_cfg,
             s_cfg,
             formatter=StreamSelectorFormatter(),
-            prefer_h265=_pref("prefer_h265"),
-            prefer_hdr10=_pref("prefer_hdr10"),
-            prefer_drm=_pref("prefer_drm"),
-            require_drm=_pref("require_drm"),
             minimum_video_height=0 if requested_quality else int(f.get("minimum_video_height") or config_manager.config.get("DOWNLOAD", "minimum_video_height", default=0) or 0),
             strict_no_match=context_tracker.skip_no_match,
-            dv_auto=_pref("dv_auto", True, section="CODEC"),
+            dv_auto=_selection_pref(f, "dv_auto", True, section="CODEC"),
             mux_dtsx=bool(f.get("mux_dtsx", configured_mux_dtsx())),
             drop_clear_av=bool(f.get("drop_clear_av", False)),
-            dv_top_tier_tolerance=f.get("dv_top_tier_tolerance"),
-            codec_priority=f.get("codec_priority"),
+            **_selector_preferences(f),
         )
         selectable = self.streams
         if requested_quality:
-            from VibraVid.core.utils.quality import stream_quality
             for stream in self.streams:
                 if stream.type == "video":
                     stream.selected = False
@@ -560,6 +716,7 @@ class BaseMediaDownloader:
             if not any(s.type == "video" for s in selectable):
                 raise ValueError(f"Requested quality {requested_quality} is not available for this video")
         self._sv, self._sa, self._ss = selector.apply(selectable)
+        self._audio_pick_order = list(selector.audio_picks)
         from VibraVid.core.utils.audio_selection import enforce_audio_selection
         if not context_tracker.defer_manual_tracks:
             enforce_audio_selection(selectable, f.get("embedded_audio_language"))
@@ -638,47 +795,35 @@ class BaseMediaDownloader:
 
         companion = self._dv_companion_stream()
         if companion is not None:
-            parts = []
-            codec = companion.get_short_codec() or companion.codecs or ""
-            if codec:
-                parts.append(f"[yellow]\\[{codec}][/yellow]")
-            if companion.width and companion.height:
-                parts.append(f"[white]{classify_resolution(companion.width, companion.height)}[/white]")
-            elif companion.resolution:
-                parts.append(f"[white]{companion.resolution}[/white]")
-            if companion.bitrate:
-                parts.append(f"[blue]{companion.bitrate_display}[/blue]")
-            self._video_labels_by_task_key[f"{self._video_task_key}_dv"] = " ".join(parts)
+            self._video_labels_by_task_key[f"{self._video_task_key}_dv"] = self._video_stream_label(companion)
+        for stream in self._extra_video_streams():
+            self._video_labels_by_task_key[self._stream_task_key(stream)] = self._video_stream_label(stream)
 
         self._audio_labels = {}
         self._audio_labels_by_task_key = {}
         self._audio_task_keys = []
-        seen_normalized: set[str] = set()
+        seen_task_keys: set[str] = set()
 
         for s in sel_audio:
             label = self._audio_stream_label(s)
             raw = (s.language or "und").lower()
             normalized = resolve_locale(raw) if raw else ""
-            # Must match _stream_task_key's audio branch exactly (prefers resolved_language over
-            # the raw, possibly-compound s.language) or the label built here won't be found by
-            # key when the download actually runs, and the UI falls back to showing the raw
-            # task_key instead of this label.
-            key_lang = (s.resolved_language or s.language or "und").lower()
-            task_lang = key_lang.split("-")[0]
+            # The key the download reports its progress under, or the UI falls back to showing the raw task_key instead of this label
+            task_key = self._stream_task_key(s)
 
-            if task_lang in seen_normalized:
-                logger.info(f"Audio {raw!r} already mapped as {task_lang!r} -- skip dup")
+            if task_key in seen_task_keys:
+                logger.info(f"Audio {raw!r} already mapped as {task_key!r} -- skip dup")
                 continue
-            seen_normalized.add(task_lang)
+            seen_task_keys.add(task_key)
 
-            self._audio_labels[raw] = label
+            self._audio_labels.setdefault(raw, label)
             for variant in lang_variants(normalized):
-                self._audio_labels[variant] = label
+                self._audio_labels.setdefault(variant, label)
             if s.id and ":" in s.id:
                 self._audio_labels.setdefault(s.id.split(":")[0].lower(), label)
-            self._audio_labels_by_task_key[f"aud_{task_lang}"] = label
+            self._audio_labels_by_task_key[task_key] = label
 
-            self._audio_task_keys.append((task_lang, label))
+            self._audio_task_keys.append((task_key, label))
 
         self._sub_labels = {}
         self._sub_labels_by_task_key = {}
@@ -790,9 +935,12 @@ class BaseMediaDownloader:
             dv_label = self._video_labels_by_task_key.get(dv_task_key, "")
             tasks.append((dv_task_key, f"[bold cyan]Vid DV[/bold cyan] {dv_label}"))
 
+        for stream in self._extra_video_streams():
+            extra_task_key = self._stream_task_key(stream)
+            tasks.append((extra_task_key, f"[bold cyan]Vid[/bold cyan] {self._video_labels_by_task_key.get(extra_task_key, '')}"))
+
         seen: set[str] = set()
-        for lang_code, label in self._audio_task_keys:
-            key = f"aud_{lang_code}"
+        for key, label in self._audio_task_keys:
             if key not in seen:
                 seen.add(key)
                 tasks.append((key, f"[bold cyan]Aud[/bold cyan] {label}"))
@@ -889,6 +1037,7 @@ class BaseMediaDownloader:
             "external_audios": ext_auds or [],
             "other_tracks": list(getattr(self, "other_tracks", []) or []),
             "other_tracks_downloaded": [],
+            "extra_videos": [],
         }
 
         for f in sorted(self.output_dir.iterdir()):
@@ -905,6 +1054,13 @@ class BaseMediaDownloader:
 
             ext = f.suffix.lower()
             fname_l = self.filename.lower()
+
+            # ── extra quality (_out_filename: "{filename}.extra-{quality}.{ext}") ─
+            # Its own file, muxed with the main file's tracks after the merge — never a track of the main file.
+            if ext in VIDEO_EXTENSIONS and f.stem.lower().startswith(fname_l + EXTRA_VIDEO_MARK):
+                quality = f.stem[len(self.filename) + len(EXTRA_VIDEO_MARK):]
+                status["extra_videos"].append({"quality": quality, "path": str(f), "size": f.stat().st_size})
+                continue
 
             # ── Dolby Vision companion (_out_filename: "{filename}.dv.{ext}") ─
             # Only its RPU is used, by build_hybrid_output() — never a real track.
@@ -933,12 +1089,16 @@ class BaseMediaDownloader:
                 if status["video"] and Path(status["video"]["path"]).name == f.name:
                     continue
                 track_name = f.stem[len(self.filename) :].lstrip(".")
+                lang_name, _, variant = track_name.partition(".")  # "ita.eac3": a second track of its language
+                rank, title_codec = (getattr(self, "_audio_variants", None) or {}).get(track_name.lower(), (0, variant.upper()))
                 status["audios"].append(
                     {
                         "path": str(f),
-                        "name": track_name,
+                        "name": lang_name,
                         "size": f.stat().st_size,
-                        **language_variants(track_name),
+                        **language_variants(lang_name),
+                        **({"audio_rank": rank} if rank else {}),
+                        **({"title_codec": title_codec} if title_codec else {}),
                     }
                 )
                 continue

@@ -14,6 +14,7 @@ from .downloader import download_film, download_series
 indice = 3
 _useFor = "Film_Serie"
 _region = ["IT"]
+_service = {"label": "RaiPlay"}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

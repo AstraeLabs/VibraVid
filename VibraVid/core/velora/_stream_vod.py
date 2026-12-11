@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from VibraVid.core.decryptor import Decryptor, KeysManager
+from VibraVid.core.manifest._utils import calc_base_url
 from VibraVid.core.manifest.stream import format_duration
 from VibraVid.core.ui.bar_manager import DownloadBarManager, console
 from VibraVid.setup import get_ffmpeg_path
@@ -18,7 +19,7 @@ from VibraVid.utils.http_client import create_client, get_with_retry
 from VibraVid.utils.os import os_manager
 
 from .util._dash import build_dash_ranged_segments, build_dash_sidx_segments
-from .util._hls import hls_base_url, parse_hls_variant_playlist
+from .util._hls import parse_hls_variant_playlist
 from .util._stream_helpers import detect_seg_ext, is_valid_frag_init, parse_range_header, repair_init_segment, safe_name
 from .util.formatting import format_size
 
@@ -243,6 +244,8 @@ class VodStreamMixin:
         if stream.type == "video":
             if getattr(stream, "dv_companion", False):
                 return f"{self._video_task_key}_dv"
+            if getattr(stream, "extra_quality", ""):
+                return f"{self._video_task_key}_x{stream.extra_quality}"
             return self._video_task_key
 
         if stream.type == "subtitle":
@@ -250,18 +253,20 @@ class VodStreamMixin:
             return f"sub_{lang.split('-')[0]}{self._sub_discriminator(stream)}"
 
         lang = (stream.resolved_language or stream.language or "und").lower()
-        return f"aud_{lang.split('-')[0]}"
+        return f"aud_{lang.split('-')[0]}{self._audio_discriminator(stream)}"
 
     def _make_stream_dir(self, stream, protocol: str) -> Path:
         if stream.type == "video":
             name = f"v_{safe_name(stream.resolution or 'unknown')}"
             if getattr(stream, "dv_companion", False):
                 name = f"{name}_dv"
+            elif getattr(stream, "extra_quality", ""):
+                name = f"{name}_x{stream.extra_quality}"
         elif stream.type == "subtitle":
             lang = safe_name((stream.language or "und").lower())
             name = f"s_{lang}{self._sub_discriminator(stream)}"
         else:
-            name = f"a_{safe_name((stream.language or 'und').lower())}"
+            name = f"a_{safe_name((stream.language or 'und').lower())}{self._audio_discriminator(stream)}"
 
         d = self._tmp_dir / name
         d.mkdir(parents=True, exist_ok=True)
@@ -303,15 +308,21 @@ class VodStreamMixin:
             return True
         return any(k == kid.lower() for k, _ in norm_keys)
 
+    def _add_decrypt_failure(self, stream, failure: dict) -> None:
+        """Remember a track that is still encrypted: it fails the download, unless it is the video of an extra quality (--extra-video), which only loses its copy."""
+        extra_quality = getattr(stream, "extra_quality", "")
+        with self._decrypt_failures_lock:
+            if extra_quality:
+                self.extra_video_failures[extra_quality] = f"still encrypted, {failure['message']}"
+            else:
+                self.decrypt_failures.append(failure)
+
     def _skip_stream_no_key(self, stream, required: str, bar_manager=None, task_key: str | None = None) -> None:
         """Log and report a track skipped pre-download for lack of a matching key. Never downloaded, so it's simply absent from the merge -- not a decrypt failure, doesn't block muxing the rest."""
         label = self._decrypt_track_label(stream)
         logger.error(f"Skipping {label}: no provided key matches required KID(s) {required}")
         console.print(f"[red]Skipping {label}:[/red] no key for required KID {required}")
-        with self._decrypt_failures_lock:
-            self.decrypt_failures.append(
-                {"label": label, "track": label, "message": f"no key for required KID(s): {required}", "skipped": True}
-            )
+        self._add_decrypt_failure(stream, {"label": label, "track": label, "message": f"no key for required KID(s): {required}", "skipped": True})
         task_key = task_key or self._stream_task_key(stream)
         self._finish_bar_task(bar_manager, task_key, "Skipped", self._skipped_track_bar_label(stream, task_key))
         self._record_track_done(self._stream_task_key(stream), None)
@@ -320,17 +331,17 @@ class VodStreamMixin:
         """Log and report a track skipped mid-download because a key-sanity check proved the stored key was wrong for the KID. The download is terminated, the track is skipped, and the KID is poisoned so any other segment of any track sharing that KID will also be skipped."""
         label = self._decrypt_track_label(stream)
         logger.error(f"Terminating {label}: stored key proven wrong for KID {kid} -- skipping undecryptable track")
-        with self._decrypt_failures_lock:
-            self.decrypt_failures.append(
-                {
-                    "label": label,
-                    "track": label,
-                    "message": f"wrong key for KID: {kid}",
-                    "kid": kid,
-                    "skipped": True,
-                    "stream_type": getattr(stream, "type", ""),
-                }
-            )
+        self._add_decrypt_failure(
+            stream,
+            {
+                "label": label,
+                "track": label,
+                "message": f"wrong key for KID: {kid}",
+                "kid": kid,
+                "skipped": True,
+                "stream_type": getattr(stream, "type", ""),
+            },
+        )
 
         task_key = task_key or self._stream_task_key(stream)
         self._finish_bar_task(bar_manager, task_key, "Failed", self._skipped_track_bar_label(stream, task_key))
@@ -664,7 +675,7 @@ class VodStreamMixin:
                         resp = get_with_retry(c, playlist_url)
                         first_content = resp.text
 
-                    base_url = hls_base_url(playlist_url)
+                    base_url = calc_base_url(playlist_url)
                 except Exception as exc:
                     logger.error(f"Failed to fetch HLS playlist for live detection: {exc}")
                     self._report_stream_error(stream, bar_manager, exc)
@@ -702,7 +713,7 @@ class VodStreamMixin:
             self._report_stream_error(stream, bar_manager, exc)
             return
 
-        base_url = hls_base_url(playlist_url)
+        base_url = calc_base_url(playlist_url)
         ad_fn = getattr(self, "ad_decision_fn", None)
         rendition = getattr(stream, "language", "") or getattr(stream, "id", "")
 

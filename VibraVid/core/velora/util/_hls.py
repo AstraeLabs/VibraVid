@@ -2,16 +2,9 @@
 
 import logging
 import re
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 
 logger = logging.getLogger(__name__)
-
-
-def hls_base_url(playlist_url: str) -> str:
-    """Return the base URL directory for a given HLS playlist URL."""
-    p = urlparse(playlist_url)
-    path = p.path.rsplit("/", 1)[0]
-    return f"{p.scheme}://{p.netloc}{path}/"
 
 
 def parse_hls_variant_playlist(

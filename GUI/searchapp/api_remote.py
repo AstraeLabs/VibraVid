@@ -35,7 +35,7 @@ from VibraVid.remote.server import (
     run_for_client,
     site_allowed,
 )
-from VibraVid.services._base.site_extra_args import get_site_extra_args_schema
+from VibraVid.services._base.site_extra_args import get_site_extra_args_schema, run_site_login, run_site_logout
 
 from .views import _media_item_to_display_dict
 
@@ -218,6 +218,21 @@ def _identity_for(site: str, body: dict) -> Identity:
 def _options_for(site: str, body: dict) -> dict:
     """Server-persisted service options first, then what the client asked for (``--url``, ``--drm``, ``--store``...)."""
     return {**_persisted_site_options(site), **(body.get("site_options") or {})}
+
+
+def _login_call(site: str, options: dict, api):
+    """What a login job runs: ``--logout`` then ``--login [TYPE]`` with the service's hooks; else its search (older clients' own --login flags)."""
+    login, logout = options.get("login"), options.get("logout")
+    if not login and not logout:
+        return lambda: api._get_search_fn()(None)
+
+    def call():
+        ok = run_site_logout(site) if logout else True
+        if ok and login:
+            ok = run_site_login(site, login if isinstance(login, str) else None)
+        return ok
+
+    return call
 
 
 def _entry(payload: dict) -> Entries:
@@ -464,7 +479,8 @@ def remote_login_start(request: HttpRequest) -> JsonResponse:
     try:
         identity = _identity_for(site, body)
         api = _api(site)
-        run = job_runner(site, _options_for(site, body), lambda: api._get_search_fn()(None))
+        options = _options_for(site, body)
+        run = job_runner(site, options, _login_call(site, options, api))
         job = _job_store().create(request.remote_user_obj.username, _client_ip(request), identity, run)
     except RemoteError as exc:
         return _error(str(exc), exc.status or 500)

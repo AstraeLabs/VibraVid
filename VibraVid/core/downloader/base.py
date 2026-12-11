@@ -15,6 +15,7 @@ from rich.console import Console
 
 from VibraVid.core.downloader._media_tokens import MEDIA_PLACEHOLDERS, media_token_values, strip_media_tokens
 from VibraVid.core.downloader.drm_keys import build_key_fallback
+from VibraVid.core.downloader.util.extra_video import ExtraVideoOutputs, requested_extra_videos
 from VibraVid.core.downloader.util.live_switches import (
     any_selected_encrypted,
     live_decrypt_allowed,
@@ -88,7 +89,7 @@ class DownloadResult(NamedTuple):
         return cls(str(result), False, None)
 
 
-class BaseDownloader:
+class BaseDownloader(ExtraVideoOutputs):
     # True for protocols whose encrypted tracks the chunks pipe (flux --chunks | ffmpeg) can mux without live decrypt.
     supports_chunks_pipe = False
 
@@ -339,7 +340,7 @@ class BaseDownloader:
 
     def _new_media_downloader(self, url: str, headers: dict, manifest_content: str | None, manifest_protocol: str, **extra) -> MediaDownloader:
         """MediaDownloader for this download: only url/headers/content/protocol change between HLS, DASH and ISM, the rest is download-wide."""
-        return MediaDownloader(
+        media_downloader = MediaDownloader(
             url=url,
             output_dir=self.output_dir,
             filename=self.filename_base,
@@ -356,6 +357,8 @@ class BaseDownloader:
             live_tail_seconds=getattr(self, "live_tail_seconds", None),
             **extra,
         )
+        media_downloader.extra_video_qualities = tuple(requested_extra_videos())
+        return media_downloader
 
     def _attach_key_fallback(
         self,
@@ -463,6 +466,7 @@ class BaseDownloader:
             logger.error(merge_error)
             return self._fail(merge_error)
 
+        self._save_extra_videos(final_file, status)
         self._finalize(final_file=final_file)
         if DELAY_SS > 0:
             console.print(f"\n[green]Sleeping {DELAY_SS} seconds before finishing...")
@@ -510,6 +514,11 @@ class BaseDownloader:
         )
         if _hybrid_video:
             logger.info("streaming_mux: not enabled (hybrid video tracks present)")
+            return
+
+        # The extra qualities are muxed with the main file's tracks once it is complete
+        if any(getattr(s, "extra_quality", "") for s in getattr(media_downloader, "streams", None) or []):
+            logger.info("streaming_mux: not enabled (extra qualities are downloaded too)")
             return
 
         media_downloader.enable_streaming_mux(self.output_path, chapters=self.chapters)
@@ -1008,6 +1017,7 @@ class BaseDownloader:
             if verified_ok:
                 retag_file(self.output_path)
                 Sidecars.write_for(self.output_path, getattr(self, "_sidecar_target", None))
+                self._place_extra_videos()
 
             if self.output_path and os.path.exists(self.output_path):
                 title, media_type, site, _ = self._resolve_track_info()

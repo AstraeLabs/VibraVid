@@ -543,7 +543,9 @@ def maybe_auto_update_binaries() -> dict | None:
 
 @functools.cache
 def status_info() -> tuple[tuple[str, str], ...]:
-    """Country, platform, version and execution type as ``(label, Rich-marked value)``, read once: the banner redraws them on every page and none of it changes during the run."""
+    """Country, platform, version (with the Python it runs on) and execution type as ``(label, Rich-marked value)``, read once: the banner redraws them on every page and none of it changes during the run."""
+    python_version = platform.python_version()
+
     # Get the current version (installed version)
     try:
         current_version = importlib.metadata.version(__title__)
@@ -561,11 +563,11 @@ def status_info() -> tuple[tuple[str, str], ...]:
         pass
 
     mode = get_execution_mode()
-    logger.info(f"Execution mode: {mode}, System: {binary_paths._detect_system()}, Version: {current_version}, Country: {country_code}")
+    logger.info(f"Execution mode: {mode}, System: {binary_paths._detect_system()}, Version: {current_version}, Python: {python_version}, Country: {country_code}")
     return (
         ("Geo", f"[purple]{country_code if country_code else 'None'}"),
         ("Sys", f"[cyan]{binary_paths.system} {binary_paths.arch}"),
-        ("Ver", f"[red]{current_version}"),
+        ("Ver", f"[red]{current_version}[/] [dim]-[/] [yellow]P {python_version}"),
         ("Typ", f"[green]{mode.replace('_', ' ').capitalize()}"),
     )
 
