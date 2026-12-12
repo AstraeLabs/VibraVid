@@ -19,6 +19,7 @@ class GetSerieInfo:
         self.seasons_manager = SeasonManager()
         self._season_ids: dict[int, str] = {}
         self._collect_lock = threading.Lock()
+        self.audio_languages: list[dict[str, str]] = []
 
     def load_stream_info(self) -> None:
         """Read once how the show is streamed: purchase kind (free / rental...) and the audio language to ask for."""
@@ -28,10 +29,12 @@ class GetSerieInfo:
             detail = api.get_tvshow_detail(self.show_id, self.market)
             self.kind = api.purchase_kind(detail)
             self.audio = api.audio_language(self.market, detail)
+            self.audio_languages = api.audio_languages(self.market, detail)
         except Exception as e:
             logger.error(f"Could not read the stream info of '{self.show_id}', assuming a free title: {e}")
             self.kind = "avod"
             self.audio = None
+            self.audio_languages = []
 
     def collect_info_title(self) -> None:
         """Build the season list: first season from /tv_shows + other_seasons from /seasons."""
@@ -40,6 +43,9 @@ class GetSerieInfo:
         except Exception as e:
             logger.error(f"Error fetching show '{self.show_id}': {e}")
             raise
+
+        if not self.audio_languages:
+            self.audio_languages = api.audio_languages(self.market, show)
 
         if not self.series_name or self.series_name == self.show_id:
             self.series_name = show.get("title") or self.show_id

@@ -141,6 +141,36 @@ def subtitle_languages(market: str | None = None, detail: dict | None = None) ->
     return sorted(dict.fromkeys(offered), key=lambda lang: lang != wanted)
 
 
+def audio_languages(market: str | None = None, detail: dict | None = None) -> list[dict[str, str]]:
+    """Return available audio languages with code and name from the detail view_options."""
+    from VibraVid.core.utils.language import resolve_language_display_name
+
+    offered: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "audio_languages" and isinstance(value, list):
+                    for v in value:
+                        if isinstance(v, dict) and v.get("id"):
+                            code = str(v.get("id"))
+                            if code not in seen:
+                                seen.add(code)
+                                offered.append({
+                                    "code": code,
+                                    "name": resolve_language_display_name(code),
+                                })
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk((detail or {}).get("view_options"))
+    return offered
+
+
 def _api_headers(content_type: str | None = None) -> dict:
     headers = get_headers()
     headers["Origin"] = ORIGIN
@@ -591,6 +621,14 @@ def mpd_headers() -> dict:
         "User-Agent": get_userAgent(),
         "Accept": "*/*",
     }
+
+
+def get_mpd_text(url: str) -> str:
+    """Fetch an MPD document (used to merge the per-language manifests into one)."""
+    with create_client(headers=mpd_headers()) as client:
+        response = client.get(url)
+    response.raise_for_status()
+    return response.text
 
 
 def streaming_uuid(stream_info: dict) -> str:
