@@ -198,6 +198,7 @@
         window.CinemaAudio?.prepareForm(form);
         const data = new FormData(form);
         data.delete("csrfmiddlewaretoken");
+        data.delete("strm");  // left on by an "Add to Jellyfin" that was cancelled: only downloads are scheduled
         // Same picker the download buttons read (see quality.js).
         const quality = form.closest(".cn-tile")?.querySelector(".cn-quality-picker select") ||
             document.querySelector("#cn-series-quality .cn-quality-picker select");

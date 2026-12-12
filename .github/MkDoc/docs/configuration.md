@@ -201,7 +201,7 @@ Tokens that can't be resolved (no TMDB key, `absolute` on non-anime) are removed
 
 ### Anime folders (AnimeUnity, AnimeWorld)
 
-Every season, part and dub of a show lands in one `Title (Year)` folder, named after TMDB (or IMDb without a TMDB key) through the MAL/AniList crosswalk (`ARR.anime_id_crosswalk_enabled`); the year goes in `%(series_year)` when `episode_format` has it, otherwise it is appended to `%(series_name)`.
+Every season, part and dub of a show lands in one folder, named after TMDB (or IMDb without a TMDB key) through the MAL/AniList crosswalk (`ARR.anime_id_crosswalk_enabled`). As for every other service, the year is only written where `episode_format` has `%(series_year)`: `%(series_name) (%(series_year))` gives `Attack on Titan (2013)`, `%(series_name)` alone gives `Attack on Titan`.
 
 - **Seasons**: `Vinland Saga 2` is written as `Vinland Saga (2019)/S02/...`.
 - **Parts**: a `Part 2` continues its season, e.g. Mushoku Tensei Part 2 starts at `S01E12`.
@@ -449,6 +449,24 @@ path = 'C:\Tools\v2rayN-windows-64'
 | `node` | `""` | `""` = off; a country (`IT`, `Japan`), part of a node name, several with commas (`JP,US`) or `active`. When set it replaces `[REQUESTS.proxy]`; `proxy_scope` still applies. CLI: `--vpn` |
 | `port` | `0` | Local port of the core (`0` = any free port) |
 | `v2rayn.path` | `""` | v2rayN folder (with `guiConfigs` and `bin`) |
+
+## RESTREAM
+
+Watch a title on Jellyfin without downloading it: the web GUI gets an **Add to Jellyfin** button, which writes a small
+`.strm` file in the library. Only titles without DRM. Setup, step by step: [Jellyfin](jellyfin.md).
+
+```toml
+[RESTREAM]
+enabled = false
+base_url = ""
+output = ""
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `enabled` | `false` | Shows the buttons and answers the player |
+| `base_url` | `""` | Address of the VibraVid web GUI as Jellyfin **and** your devices reach it, e.g. `http://192.168.1.10:8000`. Not `localhost` |
+| `output` | `""` | Folder of the `.strm` files. Empty = the same library as the downloads |
 
 ## DRM
 

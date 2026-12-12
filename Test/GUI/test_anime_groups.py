@@ -124,7 +124,6 @@ def test_new_seasons_found_by_a_new_search_are_added(monkeypatch):
 )
 def test_library_numbering_of_a_single_title_matches_the_gui(monkeypatch, mal_id, owned, expected):
     monkeypatch.setattr(anime_naming, "canonical_identity", lambda **_: ("Show", 2019))
-    monkeypatch.setattr(anime_naming, "_format_has_year_token", lambda: False)
     api = _api()
     name, to_display = api.library_lookup(api._anime_member(_raw(2, "Show 2", mal_id)))
     assert name == "Show (2019)"

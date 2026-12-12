@@ -6,7 +6,8 @@ from pathlib import Path
 
 from VibraVid.utils import config_manager
 
-VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts"}
+STRM_EXT = ".strm"
+VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts", STRM_EXT}
 
 _CATEGORY_FOLDER = {
     "serie": ("serie_folder_name", "Serie"),

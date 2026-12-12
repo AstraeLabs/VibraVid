@@ -10,6 +10,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from VibraVid.core.run_plan import RunPlan
 from VibraVid.core.ui.tracker import context_tracker
 
 from .capture import CaptureBuffer, capturing
@@ -204,8 +205,9 @@ def resolve_media(
     episodes: str | None,
     site_options: dict | None = None,
     identity: Identity | None = None,
+    plan: RunPlan | None = None,
 ) -> tuple[list[ResolvedMedia], list[dict]]:
-    """Run the service's own download flow for *media_item* in capture mode."""
+    """Run the service's own download flow for *media_item* in capture mode, with the options of *plan* when given."""
     is_movie = bool(payload.get("is_movie")) or not season
 
     def work() -> tuple[list[ResolvedMedia], list[dict]]:
@@ -218,7 +220,7 @@ def resolve_media(
         context_tracker.season = int(season) if str(season or "").isdigit() else 0
         context_tracker.episode = int(episodes) if str(episodes or "").isdigit() else 0
         context_tracker.site_options = _clean_options(site_options)
-        with capturing(buffer):
+        with (plan or RunPlan()).apply(), capturing(buffer):
             try:
                 api.start_download(media_item, season=season, episodes=episodes)
             except Exception as exc:  # noqa: BLE001

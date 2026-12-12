@@ -71,6 +71,12 @@ GET_ONLY = [
     "/api/arr/status/",
     "/arr-stack/",
     "/api/version/check/",
+    "/stream/1/play.m3u8",
+    "/stream/1/play.mp4",
+    "/stream/1/video.m3u8",
+    "/stream/1/video/init.mp4",
+    "/stream/1/video/key0.bin",
+    "/stream/1/video/0.ts",
 ]
 
 

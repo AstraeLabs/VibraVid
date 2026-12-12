@@ -198,6 +198,7 @@ CODEC_EXTENSION_MAP: dict[str, str] = {
     "stpp": "ttml",
     "ttml": "ttml",
     "srt": "srt",
+    "subrip": "srt",  # what ffprobe calls SRT
     "ass": "ass",
     "ssa": "ssa",
 }

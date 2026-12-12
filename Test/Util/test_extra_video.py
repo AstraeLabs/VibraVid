@@ -387,7 +387,8 @@ def test_remux_keeps_every_track_of_the_main_file(tmp_path, ext):
     video_stream = next(s for s in probe["streams"] if s["codec_type"] == "video")
     assert kinds == ["video", "audio", "subtitle"]
     assert video_stream["width"] == 160
-    assert "120p" in (video_stream["tags"].get("title"), video_stream["tags"].get("name"))  # an MP4 track keeps it as its name
+    tags = video_stream["tags"]
+    assert "120p" in (tags.get("title"), tags.get("name"), tags.get("handler_name"))  # an MP4 track keeps it as its name (ffmpeg 8+) or handler
     assert all(s["tags"].get("language") == "ita" for s in probe["streams"] if s["codec_type"] in ("audio", "subtitle"))
     assert [c["tags"]["title"] for c in probe["chapters"]] == ["Uno", "Due"]
     assert probe["format"]["tags"].get("title") == "Dune"

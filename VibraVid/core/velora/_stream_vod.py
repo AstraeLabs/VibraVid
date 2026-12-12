@@ -705,14 +705,41 @@ class VodStreamMixin:
 
         all_headers = self._build_headers()
         try:
-            with create_client(headers=all_headers, timeout=REQUEST_TIMEOUT, follow_redirects=True) as c:
-                resp = get_with_retry(c, playlist_url)
-                playlist_content = resp.text
+            playlist_content = self._fetch_hls_playlist(playlist_url, all_headers)
         except Exception as exc:
             logger.error(f"Failed to fetch HLS variant playlist: {exc}")
             self._report_stream_error(stream, bar_manager, exc)
             return
 
+        dl_segs = self._plan_hls_segments(stream, playlist_content)
+        if not dl_segs:
+            return
+
+        if self._probe_kid_or_skip(stream, dl_segs, all_headers, bar_manager):
+            return
+
+        dl_segs = self._limit_segments(dl_segs, "HLS")
+        dl_segs = self._apply_max_time(dl_segs)
+        self._sync_estimated_size(stream, dl_segs, all_headers)
+
+        self._download_stream_generic(
+            dl_segs,
+            stream,
+            "hls",
+            "ts",
+            bar_manager,
+            live_decryption=live_decryption,
+            seg_url_refresh_fn=self._make_seg_url_refresher("HLS", dl_segs),
+        )
+
+    @staticmethod
+    def _fetch_hls_playlist(playlist_url: str, headers: dict) -> str:
+        with create_client(headers=headers, timeout=REQUEST_TIMEOUT, follow_redirects=True) as c:
+            return get_with_retry(c, playlist_url).text
+
+    def _plan_hls_segments(self, stream, playlist_content: str) -> list[dict]:
+        """Segments of an HLS track as download entries (init first), with the service's ad decisions applied; empty when the playlist has none."""
+        playlist_url = stream.playlist_url
         base_url = calc_base_url(playlist_url)
         ad_fn = getattr(self, "ad_decision_fn", None)
         rendition = getattr(stream, "language", "") or getattr(stream, "id", "")
@@ -766,7 +793,7 @@ class VodStreamMixin:
 
         if not media_segs and not init_url:
             logger.error(f"HLS variant playlist has no segments: {playlist_url}")
-            return
+            return []
 
         total_dur = sum(seg.get("duration", 0.0) for seg in media_segs)
         stream.duration = total_dur
@@ -786,7 +813,10 @@ class VodStreamMixin:
 
         dl_segs: list[dict] = []
         if init_url:
-            dl_segs.append({"url": init_url, "number": 0, "seg_type": "init", "enc": {"method": "NONE"}})
+            init_entry = {"url": init_url, "number": 0, "seg_type": "init", "enc": {"method": "NONE"}}
+            if media_segs and media_segs[0].get("init_headers"):
+                init_entry["headers"] = media_segs[0]["init_headers"]
+            dl_segs.append(init_entry)
 
         offset = len(dl_segs)
         for seg in media_segs:
@@ -798,31 +828,15 @@ class VodStreamMixin:
                     "enc": seg["enc"],
                     "duration": seg.get("duration", 0.0),
                     "headers": seg.get("headers", {}),
+                    "sequence": seg.get("sequence", 0),
+                    "discontinuity": seg.get("discontinuity", False),
                 }
             )
+        return dl_segs
 
-        if self._probe_kid_or_skip(stream, dl_segs, all_headers, bar_manager):
-            return
-
-        dl_segs = self._limit_segments(dl_segs, "HLS")
-        dl_segs = self._apply_max_time(dl_segs)
-        self._sync_estimated_size(stream, dl_segs, all_headers)
-
-        self._download_stream_generic(
-            dl_segs,
-            stream,
-            "hls",
-            "ts",
-            bar_manager,
-            live_decryption=live_decryption,
-            seg_url_refresh_fn=self._make_seg_url_refresher("HLS", dl_segs),
-        )
-
-    def _download_dash_stream(self, stream, bar_manager: DownloadBarManager, live_decryption: bool = False) -> None:
-        if not stream.segments:
-            logger.error(f"DASH stream has no segments: {stream}")
-            return
-
+    @staticmethod
+    def _flatten_dash_periods(stream) -> bool:
+        """Turn a multi-period track into one continuous segment list (in place) when its Periods allow it; False when each Period needs its own pass."""
         # Multi-period tracks (same representation id spread across Periods that use
         # distinct source files and/or mix clear + encrypted content) can't be
         # concatenated into one file: each Period has its own init/moov and DRM.
@@ -882,8 +896,17 @@ class VodStreamMixin:
                     stream.segments = flattened_segments
                 else:
                     logger.info(f"DASH multi-period stream detected ({len(media_periods)} periods) — using per-period pipeline | {stream.type} {stream.resolution or stream.language}")
-                    self._download_dash_multiperiod(stream, bar_manager, live_decryption)
-                    return
+                    return False
+        return True
+
+    def _download_dash_stream(self, stream, bar_manager: DownloadBarManager, live_decryption: bool = False) -> None:
+        if not stream.segments:
+            logger.error(f"DASH stream has no segments: {stream}")
+            return
+
+        if not self._flatten_dash_periods(stream):
+            self._download_dash_multiperiod(stream, bar_manager, live_decryption)
+            return
 
         all_headers = self._build_headers()
         chunk_size = _RANGED_CHUNK_BYTES

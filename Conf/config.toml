@@ -151,6 +151,17 @@ http = "http://localhost:8888"
 https = "http://localhost:8888"
 
 
+[VPN]
+provider = "v2rayn"
+node = ""
+port = 0
+
+[RESTREAM]
+enabled = false
+base_url = ""
+output = ""
+
+
 [DRM]
 use_cdm = true
 

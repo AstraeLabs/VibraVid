@@ -307,8 +307,45 @@ class BaseDownloader(ExtraVideoOutputs):
         self._create_work_dirs()
         return None
 
+    def _without_download(self) -> "DownloadResult | None":
+        """Called when the tracks are chosen and no key was asked for yet: hand them to the player (``capture_streams``) or add the title to its library (``strm``). ``None`` = download as usual."""
+        if context_tracker.capture_streams is not None:
+            context_tracker.capture_streams.append(self.media_downloader)
+            return DownloadResult(self.output_path, False, None)
+        if context_tracker.strm is None:
+            return None
+
+        from VibraVid.restream import library
+
+        try:
+            path = library.add_manifest(self)
+        except Exception as exc:
+            logger.warning(f"Cannot add {self.filename_base!r} to the player: {exc}", exc_info=True)
+            console.print(f"[red]{exc}")
+            return self._fail(str(exc))
+        finally:
+            shutil.rmtree(self.output_dir, ignore_errors=True)
+            self._remove_unused_dirs()
+
+        library.finish(path, self._sidecar_target, self.download_id)
+        return DownloadResult(path, False, None)
+
+    def _remove_unused_dirs(self) -> None:
+        """Take back the folders created for a file that was not written there."""
+        for folder in self._created_dirs:
+            try:
+                os.rmdir(folder)
+            except OSError:  # something is in it
+                return
+
     def _create_work_dirs(self) -> None:
         """Create the temp folder and the output folder: the temp folder used to create the second as a side effect, which stops being true when it lives elsewhere (DOWNLOAD.temp_root)."""
+        folder = os.path.dirname(os.path.abspath(self.output_path))
+        self._created_dirs = []  # deepest first
+        while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+            self._created_dirs.append(folder)
+            folder = os.path.dirname(folder)
+
         os_manager.create_path(self.output_dir)
         os_manager.create_path(os.path.dirname(self.output_path) or ".")
 
@@ -1018,6 +1055,9 @@ class BaseDownloader(ExtraVideoOutputs):
                 retag_file(self.output_path)
                 Sidecars.write_for(self.output_path, getattr(self, "_sidecar_target", None))
                 self._place_extra_videos()
+                from VibraVid.restream.library import remove_strm
+
+                remove_strm(self.output_path)
 
             if self.output_path and os.path.exists(self.output_path):
                 title, media_type, site, _ = self._resolve_track_info()

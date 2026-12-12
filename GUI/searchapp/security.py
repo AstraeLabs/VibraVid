@@ -14,12 +14,14 @@ logger = logging.getLogger(__name__)
 SESSION_KEY = "vibravid_authenticated"
 
 # Machine-to-machine entry points that carry their own secret/key (see api_bot, api_remote, arr views).
+# /stream/: a media player cannot log in, the secret is the unguessable id of the title (see views/restream.py).
 EXEMPT_PREFIXES = (
     "/static/",
     "/login/",
     "/api/arr/webhook/",
     "/api/bot/",
     "/api/remote/",
+    "/stream/",
 )
 
 # Used by the Telegram sidecar, which authenticates with X-VibraVid-Token instead of a session.

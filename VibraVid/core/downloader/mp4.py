@@ -204,6 +204,25 @@ class MP4FileDownloader:
                 return _run(progress_bars)
         return _run(bar_mgr)
 
+    def add_to_player(self) -> tuple:
+        """Add the title to the library of the media player as a ``.strm`` (see ``VibraVid.restream``) instead of downloading it; same result as ``download()``."""
+        from VibraVid.restream import library
+
+        if not self._preflight():
+            return None, False, None
+
+        self._start_gui_tracking()
+        try:
+            path = library.add_direct(self.path, self.url, self._build_headers(), key=self.key)
+        except Exception as exc:
+            logger.warning(f"Cannot add {os.path.basename(self.path)!r} to the player: {exc}", exc_info=True)
+            console.print(f"[red]{exc}")
+            self._complete_tracking(success=False, error=str(exc))
+            return None, True, str(exc)
+
+        library.finish(path, self._sidecar_target, self.download_id if self.close_tracking else None)
+        return path, False, None
+
     def _preflight(self) -> bool:
         if SKIP_DOWNLOAD or context_tracker.skip_download:
             console.print("[yellow]Download skipped due to configuration.")
@@ -736,6 +755,10 @@ class MP4FileDownloader:
         # Kodi/Jellyfin .nfo + image next to the final file (opt-in, trusted TMDB match only).
         Sidecars.write_for(self.path, self._sidecar_target)
 
+        from VibraVid.restream.library import remove_strm
+
+        remove_strm(self.path)
+
         # GUI completion: a partial file must never report Done in the GUI.
         if self._incomplete_err and context_tracker.is_gui:
             err = self._incomplete_err if isinstance(self._incomplete_err, str) else "Download incomplete"
@@ -879,7 +902,7 @@ def MP4_Downloader(
         enqueue_down_from_context(url, path)
         return path, False, None
 
-    result = MP4FileDownloader(
+    downloader = MP4FileDownloader(
         url=url,
         path=path,
         referer=referer,
@@ -900,6 +923,5 @@ def MP4_Downloader(
         expected_forced=expected_forced,
         on_clear_chunk=on_clear_chunk,
         on_clear_abandon=on_clear_abandon,
-    ).download()
-
-    return result
+    )
+    return downloader.add_to_player() if context_tracker.strm is not None else downloader.download()

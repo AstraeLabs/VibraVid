@@ -56,7 +56,8 @@ def remux_with_main(video_path: str, main_path: str, out_path: str, title: str) 
         # -1:V drops the main video but keeps a cover picture, -1:d the chapter text tracks of an MP4
         "-map", "0:v:0", "-map", "1", "-map", "-1:V", "-map", "-1:d",
         "-map_metadata", "1", "-map_chapters", "1",
-        "-c", "copy", "-metadata:s:v:0", f"title={title}",
+        # ffmpeg before 8 keeps the title of an MP4 track only as its handler name, like the audio and subtitles of merge.py
+        "-c", "copy", "-metadata:s:v:0", f"title={title}", "-metadata:s:v:0", f"handler_name={title}",
     ]
     _maybe_tag_hevc_for_mkv(cmd, video_path, out_path, video_copied=True)
     cmd.append(out_path)

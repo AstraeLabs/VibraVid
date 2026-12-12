@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from ._library_paths import VIDEO_EXTS, _category_dir, _norm_cmp, _parse, _season_dir_num
+from ._library_paths import STRM_EXT, VIDEO_EXTS, _category_dir, _norm_cmp, _parse, _season_dir_num
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +124,9 @@ def completed_episodes(series_name: str, quality: str = "") -> frozenset:
         scratch_prefixes = (path.stem + "_", "." + path.stem + "_")
         if any(p.is_dir() and p.name.startswith(scratch_prefixes) and p.name.endswith("_temp")
                for p in path.parent.iterdir()):
+            continue
+        if path.suffix.lower() == STRM_EXT:  # streamed by Jellyfin: there is no video to probe, and reading it would start playing it
+            completed.add(parsed[:2])
             continue
         try:
             actual = _probed_quality(path, path.stat())

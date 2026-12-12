@@ -1,6 +1,6 @@
 # 01.11.26
 
-"""#793: every season/part/dub of an anime lands in one stable "Title (Year)" folder."""
+"""#793: every season/part/dub of an anime lands in one stable folder named after TMDB; the year only where the format has %(series_year)."""
 
 from types import SimpleNamespace
 from unittest import mock
@@ -71,9 +71,8 @@ def test_imdb_gives_title_and_year_when_tmdb_has_no_key():
         mock.patch.object(type(tmdb_client), "api_key", new_callable=mock.PropertyMock, return_value=None),
         mock.patch.object(anime_id_map, "lookup", return_value=record),
         mock.patch("VibraVid.provider.imdb.IMDbClient.get_title", return_value=imdb) as get_title,
-        mock.patch.object(anime_naming, "_format_has_year_token", return_value=False),
     ):
-        assert anime_naming.series_name_and_year("Vinland Saga 2 (ITA)", mal_id=49387) == ("Vinland Saga (2019)", None)
+        assert anime_naming.series_name_and_year("Vinland Saga 2 (ITA)", mal_id=49387) == ("Vinland Saga", "2019")
     get_title.assert_called_once_with("tt10233448")
 
 
@@ -166,10 +165,8 @@ def test_animeunity_scraper_parses_ids_from_detail_page(monkeypatch):
 
 def test_provider_year_is_used_when_identity_cannot_be_resolved():
     with mock.patch.object(anime_id_map, "resolve_tmdb_id", return_value=None), mock.patch.object(anime_id_map, "lookup", return_value=None):
-        with mock.patch.object(anime_naming, "_format_has_year_token", return_value=False):
-            assert anime_naming.series_name_and_year("Naruto", fallback_year="2002") == ("Naruto (2002)", None)
-        with mock.patch.object(anime_naming, "_format_has_year_token", return_value=True):
-            assert anime_naming.series_name_and_year("Naruto", mal_id=1, fallback_year=2002) == ("Naruto", "2002")
+        assert anime_naming.series_name_and_year("Naruto", fallback_year="2002") == ("Naruto", "2002")
+        assert anime_naming.series_name_and_year("Naruto", mal_id=1, fallback_year=2002) == ("Naruto", "2002")
 
 
 @pytest.mark.parametrize("year", [None, "", "0", "9999", "abcd", "20022"])
@@ -178,32 +175,46 @@ def test_invalid_provider_year_keeps_provider_name(year):
 
 
 def test_tmdb_identity_wins_over_provider_year():
-    with mock.patch.object(anime_naming, "_format_has_year_token", return_value=False):
-        patches = _tmdb()
+    patches = _tmdb()
+    for p in patches:
+        p.start()
+    try:
+        assert anime_naming.series_name_and_year("slug", mal_id=1, fallback_year="1999") == ("My Hero Academia", "2016")
+    finally:
         for p in patches:
-            p.start()
-        try:
-            assert anime_naming.series_name_and_year("slug", mal_id=1, fallback_year="1999") == ("My Hero Academia (2016)", None)
-        finally:
-            for p in patches:
-                p.stop()
+            p.stop()
 
 
-def test_year_is_appended_when_format_has_no_year_token():
-    with mock.patch.object(anime_naming, "_format_has_year_token", return_value=False):
-        assert _resolve(mal_id=33486) == ("My Hero Academia (2016)", None)
+def test_the_year_is_never_part_of_the_name():
+    assert _resolve(mal_id=33486) == ("My Hero Academia", "2016")
 
 
-def test_year_goes_to_series_year_when_format_has_the_token():
-    with mock.patch.object(anime_naming, "_format_has_year_token", return_value=True):
-        assert _resolve(mal_id=33486) == ("My Hero Academia", "2016")
+@pytest.mark.parametrize(
+    "episode_format, expected",
+    [
+        # the format of the report: no %(series_year), so no year anywhere
+        ("%(series_name)/S%(season:02d)/%(series_name) S%(season:02d)E%(episode:02d) [%(quality)]", (["Attack on Titan", "S01"], "Attack on Titan S01E01 [%(quality)]")),
+        ("%(series_name) (%(series_year))/S%(season:02d)/%(series_name) S%(season:02d)E%(episode:02d)", (["Attack on Titan (2013)", "S01"], "Attack on Titan S01E01")),
+    ],
+)
+def test_episode_path_has_the_year_only_where_the_format_asks(monkeypatch, episode_format, expected):
+    monkeypatch.setattr(tv_display_manager, "EPISODE_FORMAT", episode_format)
+    patches = _tmdb(title="Attack on Titan", year=2013)
+    for p in patches:
+        p.start()
+    try:
+        name, year = anime_naming.series_name_and_year("attacco-dei-giganti-ita", mal_id=16498)
+        path = tv_display_manager.map_episode_path(series_name=name, series_year=year, season_number=1, episode_number=1, episode_name="Episode 1")
+    finally:
+        for p in patches:
+            p.stop()
+    assert path == expected
 
 
 def test_all_seasons_share_the_folder_and_lookup_is_cached():
-    with mock.patch.object(anime_naming, "_format_has_year_token", return_value=False):
-        first = _resolve(mal_id=1)
-        second = _resolve(mal_id=1)
-    assert first == second == ("My Hero Academia (2016)", None)
+    first = _resolve(mal_id=1)
+    second = _resolve(mal_id=1)
+    assert first == second == ("My Hero Academia", "2016")
 
 
 def test_external_ids_from_detail_page():
@@ -371,9 +382,8 @@ def test_animeworld_uses_the_page_year_when_the_show_is_not_in_the_crosswalk(mon
     monkeypatch.setattr(aw.os_manager, "create_path", lambda *_: None)
     monkeypatch.setattr(aw, "VideoSource", lambda *args: SimpleNamespace(get_playlist=lambda: "url", close=lambda: None))
     monkeypatch.setattr(aw, "MP4_Downloader", lambda **kwargs: kwargs)
-    monkeypatch.setattr(anime_naming, "_format_has_year_token", lambda: False)
     aw.download_series(SimpleNamespace(url="u"), season_selection="1", episode_selection="1", scrape_serie=scrape)
-    assert seen["series_name"] == "Brand New Show (2026)"
+    assert (seen["series_name"], seen["series_year"]) == ("Brand New Show", "2026")
 
 
 def test_animeunity_episode_name_follows_the_part_offset():

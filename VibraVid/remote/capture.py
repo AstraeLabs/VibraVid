@@ -37,6 +37,10 @@ def reject_if_capturing(label: str) -> str | None:
     if buffer is None:
         if context_tracker.export_file is not None:
             return f"{label} cannot be exported: --export covers MP4, HLS, DASH and ISM downloads"
+        if context_tracker.strm is not None:
+            from VibraVid.restream import RestreamError
+
+            raise RestreamError(f"{context_tracker.site_name or 'This service'} uses {label}, which cannot be played without downloading it")
         return None
     message = f"{context_tracker.site_name or 'this service'} uses {label}, which is not supported through a remote server"
     buffer.fail(message)

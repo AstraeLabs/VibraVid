@@ -7,6 +7,7 @@
 }
 .cn-mini.cn-sch-dots:hover { background: rgba(255,255,255,.32); }
 .cn-cta.cn-sch-dots { padding-inline: 15px; margin-left: 8px; }
+.cn-cta.cn-sch-dots + .cn-cta[data-strm] { margin-left: 8px; }
 .cn-sch-dots { letter-spacing: .08em; line-height: 1; }
 
 .cn-sch-menu {
