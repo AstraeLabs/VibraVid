@@ -36,3 +36,22 @@ def test_subtitle_flag_aliases_share_dest(parser, flag):
 )
 def test_normalize_lang_list(spec, expected):
     assert normalize_lang_list(spec) == expected
+
+
+@pytest.mark.parametrize(
+    "spec,expected",
+    [
+        ("ita_forced|eng", ["ita", "eng"]),
+        ("pt-BR_sdh,en", ["pt-BR", "en"]),
+        ("hi", ["hi"]),
+        ("forced|ita_sdh", ["ita"]),
+        ("forced", []),
+        ("sdh|normal", []),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_yt_dlp_gets_only_the_languages_of_ss(spec, expected):
+    from VibraVid.cli.command.download import _yt_dlp_sub_langs
+
+    assert _yt_dlp_sub_langs(spec) == expected

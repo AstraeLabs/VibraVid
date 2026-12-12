@@ -100,6 +100,12 @@ cdm = ""
 args = ""
 process = { live_mux = true, live_decrypt = true }
 
+[plex]
+token = ""
+cdm = ""
+args = ""
+process = { live_mux = true, live_decrypt = true }
+
 [primevideo]
 cookies = '''[paste here]'''
 cdm = ""

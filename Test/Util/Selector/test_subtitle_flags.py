@@ -9,8 +9,10 @@ workspace_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(workspace_root))
 
 
+import pytest
 from mock_streams import MockStream
-from VibraVid.core.utils.selector import StreamSelector
+from VibraVid.core.utils.selector import StreamSelector, tag_matches_filter
+from VibraVid.core.utils.subtitle_flags import split_request
 
 
 def _pool():
@@ -140,3 +142,86 @@ def test_iso_639_1_and_639_2_codes_are_equivalent_with_flags():
     for token in ("it_forced", "ita_forced", "it-IT_forced"):
         streams, _ = _select(token)
         assert _ids(streams) == {"ita-forced"}, token
+
+
+def _pool_with_hi_and_sindhi():
+    """The pool plus a Spanish hearing-impaired track spelled hi and a plain Sindhi one ("sd", which "sdh" once fell back to)."""
+    return _pool() + [
+        MockStream(type="subtitle", language="spa", resolved_language="es-ES", id="spa-plain"),
+        MockStream(type="subtitle", language="spa", resolved_language="es-ES", is_hi=True, id="spa-hi"),
+        MockStream(type="subtitle", language="sd", resolved_language="sd", id="snd-plain"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("forced", {"ita-forced", "eng-forced"}),
+        ("sdh", {"ita-sdh", "eng-sdh", "spa-hi"}),
+        ("cc", {"ita-cc", "eng-cc"}),
+        ("normal", {"ita-plain", "eng-plain", "fra-plain", "spa-plain", "snd-plain"}),
+        ("ita_normal", {"ita-plain"}),
+        ("forced|sdh", {"ita-forced", "eng-forced", "ita-sdh", "eng-sdh", "spa-hi"}),
+        ("forced|ita_sdh", {"ita-forced", "eng-forced", "ita-sdh"}),
+        ("sdh|cc", {"ita-sdh", "eng-sdh", "spa-hi", "ita-cc", "eng-cc"}),
+        ("1fra_forced|2forced", {"ita-forced", "eng-forced"}),
+        ("1ita_normal|2forced", {"ita-plain"}),
+    ],
+)
+def test_a_flag_word_alone_takes_that_kind_in_every_language(value, expected):
+    streams, _ = _select(value, _pool_with_hi_and_sindhi())
+    assert _ids(streams) == expected
+
+
+def test_a_flag_word_alone_with_no_such_track_selects_nothing():
+    plain_only = [MockStream(type="subtitle", language="fra", resolved_language="fr-FR", id="fra-plain")]
+    streams, selector = _select("forced", plain_only)
+    assert _ids(streams) == set()
+    assert selector.no_match is False
+
+    streams, selector = _select("forced", [MockStream(type="subtitle", language="fra", resolved_language="fr-FR", id="fra-plain")], strict=True)
+    assert _ids(streams) == set()
+    assert selector.no_match is True
+
+
+@pytest.mark.parametrize(
+    "value,kwargs,expected",
+    [
+        ("forced", {"forced": True}, True),
+        ("forced", {}, False),
+        ("sdh", {"hi": True}, True),
+        ("sdh", {"cc": True}, False),
+        ("cc", {"cc": True}, True),
+        ("normal", {}, True),
+        ("normal", {"cc": True}, False),
+        ("ita_normal", {}, True),
+        ("eng_normal", {}, False),
+    ],
+)
+def test_an_external_track_is_matched_by_the_flag_words(value, kwargs, expected):
+    assert tag_matches_filter(value, "subtitle", "it", **kwargs) is expected
+
+
+@pytest.mark.parametrize(
+    "token,expected",
+    [
+        ("forced", ("", {"forced"})),
+        ("sdh_forced", ("", {"sdh", "forced"})),
+        ("normal", ("", {"normal"})),
+        ("ita_normal", ("ita", {"normal"})),
+        ("ita_forced", ("ita", {"forced"})),
+        ("hi", ("hi", set())),
+        ("hi_forced", ("hi", {"forced"})),
+        ("ita_foo", ("ita", set())),
+    ],
+)
+def test_split_request(token, expected):
+    assert split_request(token) == expected
+
+
+def test_an_explicit_subtitle_source_keeps_the_forced_track_of_every_language():
+    from VibraVid.core.downloader._generic import Generic_Downloader
+
+    narrowed, _ = Generic_Downloader._narrow_explicit_subtitle_cands(_pool(), "forced")
+    picks = Generic_Downloader._best_per_variant_explicit(narrowed)
+    assert {s.id for s in picks} == {"ita-forced", "eng-forced"}

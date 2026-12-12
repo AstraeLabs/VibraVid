@@ -44,6 +44,7 @@ from VibraVid.core.utils.selector import (
     _matches_lang,
     _matches_res,
     _parse_subtitle_lang_requests,
+    _subtitle_lang_key,
     _subtitle_matches_request,
     _subtitle_pref_score,
     _subtitle_variant_key,
@@ -991,10 +992,10 @@ class Generic_Downloader(BaseDownloader):
 
     @staticmethod
     def _best_per_variant_explicit(cands: list) -> list:
-        """Best rendition per subtitle variant (plain/forced/sdh/cc), like StreamSelector."""
+        """Best rendition per language and subtitle variant (plain/forced/sdh/cc), like StreamSelector: "forced" keeps the forced track of every language."""
         groups: dict = {}
         for s in cands:
-            groups.setdefault(_subtitle_variant_key(s), []).append(s)
+            groups.setdefault((_subtitle_lang_key(s), _subtitle_variant_key(s)), []).append(s)
         return [max(pool, key=_subtitle_pref_score) for pool in groups.values()] or list(cands[:1])
 
     @staticmethod

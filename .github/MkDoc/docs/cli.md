@@ -37,9 +37,16 @@ python manual.py -i streamingcommunity --search "batman" --year "1990-2015" # ra
 ```bash
 python manual.py ... -sv 1080                  # video (also 4k, 2k)
 python manual.py ... -sa "eng"                 # audio language (long form: --audio-langs)
+python manual.py ... -sa ad                    # only the audio descriptions, every language (one language: "ita_ad")
+python manual.py ... -sa normal                # only the main audio of every language, never an audio description (one language: "ita_normal")
+python manual.py ... -sa "ita;ad"              # the Italian main audio plus every audio description
 python manual.py ... -ss "eng"                 # subtitles (long form: --sub-langs)
 python manual.py ... -ss "ita_forced"          # only the forced subtitle track
 python manual.py ... -ss "ita_forced|eng_sdh"  # flags per language: forced, cc, sdh, hi (combinable: "ita_forced_sdh")
+python manual.py ... -ss forced                # only the forced subtitles, every language
+python manual.py ... -ss sdh                   # only the subtitles for the deaf and hard of hearing (sdh or hi), every language
+python manual.py ... -ss "forced|ita_sdh"      # every forced subtitle plus the Italian SDH (also: -ss forced,sdh)
+python manual.py ... -ss normal                # only the plain subtitles, no forced / cc / sdh (one language: "ita_normal")
 python manual.py ... -sa "deu" --skip-no-match # skip the whole download if the filter matches no track
 python manual.py ... -sv best --extra-video 1080p # also a 1080p copy with the same audio and subtitles
 python manual.py ... --extension mp4           # container (overrides PROCESS.extension for this run)

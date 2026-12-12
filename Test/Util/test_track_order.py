@@ -142,3 +142,11 @@ def test_the_gui_audio_choice_beats_the_download_s_filter_for_audio_only(configu
         assert effective_select_filter("subtitle", {"subtitle": "fra"}) == "fra"
     finally:
         context_tracker.audio_filter = previous
+
+
+def test_subtitle_flag_words_rank_every_language_carrying_them():
+    tracks = [{"language": "en-us"}, {"language": "it-it_forced"}, {"language": "en-us_sdh"}, {"language": "it-it"}, {"language": "en-us_forced"}]
+    assert _langs(order_tracks(tracks, "subtitle", "forced")) == ["it-it_forced", "en-us_forced", "en-us", "en-us_sdh", "it-it"]
+    assert _langs(order_tracks(tracks, "subtitle", "sdh|forced")) == ["en-us_sdh", "it-it_forced", "en-us_forced", "en-us", "it-it"]
+    assert _langs(order_tracks(tracks, "subtitle", "normal")) == ["en-us", "it-it", "it-it_forced", "en-us_sdh", "en-us_forced"]
+    assert _langs(order_tracks(tracks, "subtitle", "ita_normal|forced")) == ["it-it", "it-it_forced", "en-us_forced", "en-us", "en-us_sdh"]
