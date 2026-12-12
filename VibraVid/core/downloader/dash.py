@@ -689,6 +689,10 @@ class DASH_Downloader(BaseDownloader):
         if no_match is not None:
             return no_match
 
+        without_download = self._without_download()
+        if without_download is not None:
+            return without_download
+
         # StreamSelector marks the DV companion with dv_companion=True (select_video="hybrid" or CODEC.dv_auto)
         _dv_companion_stream = next(
             (s for s in streams if getattr(s, "dv_companion", False)),

@@ -195,7 +195,7 @@
   "Available provider catalogs": "Cataloghi dei provider disponibili",
   "Download selected": "Scarica selezionati",
   "No seasons to show.": "Nessuna stagione da mostrare.",
-  "Download seasons": "Scarica le stagioni",
+  "Download seasons {n}?": "Scaricare le stagioni {n}?",
   "Download ALL seasons? This can take a while.": "Scaricare TUTTE le stagioni? Può richiedere molto tempo.",
   "Select at least one episode.": "Seleziona almeno un episodio.",
   "Select at least one episode first.": "Seleziona prima almeno un episodio.",
@@ -514,5 +514,18 @@
   "Pair a device": "Associa un dispositivo",
   "{service} needs this device paired for {title}": "{service} deve associare questo dispositivo per {title}",
   "Valid until {time}. The download continues by itself once the code is entered; Stop cancels it.": "Valido fino alle {time}. Il download riprende da solo quando il codice è inserito; Stop lo annulla.",
-  "The download continues by itself once the code is entered; Stop cancels it.": "Il download riprende da solo quando il codice è inserito; Stop lo annulla."
+  "The download continues by itself once the code is entered; Stop cancels it.": "Il download riprende da solo quando il codice è inserito; Stop lo annulla.",
+  "Add to Jellyfin": "Aggiungi a Jellyfin",
+  "Add all to Jellyfin": "Aggiungi tutto a Jellyfin",
+  "Season on Jellyfin": "Stagione su Jellyfin",
+  "Add selected to Jellyfin": "Aggiungi selezionati a Jellyfin",
+  "Add seasons {n} to Jellyfin?": "Aggiungere le stagioni {n} a Jellyfin?",
+  "Add ALL seasons to Jellyfin? This can take a while.": "Aggiungere TUTTE le stagioni a Jellyfin? Può richiedere molto tempo.",
+  "Only films and series can be added to Jellyfin.": "Solo film e serie si possono aggiungere a Jellyfin.",
+  "VibraVid refuses requests for {host}: add it to the ALLOWED_HOSTS variable and restart.": "VibraVid rifiuta le richieste per {host}: aggiungilo alla variabile ALLOWED_HOSTS e riavvia.",
+  "Streaming to Jellyfin is off: set enabled = true in [RESTREAM] of config.toml.": "Lo streaming su Jellyfin è spento: metti enabled = true in [RESTREAM] di config.toml.",
+  "Set base_url in [RESTREAM] of config.toml to the address of VibraVid on your network, e.g. http://192.168.1.10:8000": "In [RESTREAM] di config.toml scrivi in base_url l'indirizzo di VibraVid nella tua rete, per esempio http://192.168.1.10:8000",
+  "base_url in [RESTREAM] is not a web address: {address}": "base_url in [RESTREAM] non è un indirizzo web: {address}",
+  "base_url in [RESTREAM] is {host}, which Jellyfin and your devices cannot reach: use the network address of this computer, e.g. http://192.168.1.10:8000": "base_url in [RESTREAM] è {host}, che Jellyfin e i tuoi dispositivi non possono raggiungere: usa l'indirizzo di rete di questo computer, per esempio http://192.168.1.10:8000",
+  "{what} is protected by {system}: titles with DRM cannot be streamed to Jellyfin": "{what}: protezione {system}. I titoli con DRM non si possono guardare in streaming su Jellyfin"
 }

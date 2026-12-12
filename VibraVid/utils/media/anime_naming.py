@@ -8,14 +8,12 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from VibraVid.utils import config_manager
 from VibraVid.utils.media import anime_id_map
 
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _identity_cache: dict[tuple, tuple[str, int] | None] = {}
-_YEAR_TOKEN = "%(series_year)"
 _MAL_URL_RE = re.compile(r"myanimelist\.net/anime/(\d+)")
 _ANILIST_URL_RE = re.compile(r"anilist\.co/anime/(\d+)")
 _LANG_SUFFIX_RE = re.compile(r"(?:\s*[\(\[]\s*(?:sub\s*[-_ ]?\s*)?ita\s*[\)\]]|[\s_-]+(?:sub[\s_-]+)?ita)\s*$", re.IGNORECASE)
@@ -103,13 +101,6 @@ def strip_language_suffix(name: str) -> str:
     return stripped or name
 
 
-def _format_has_year_token() -> bool:
-    try:
-        return _YEAR_TOKEN in (config_manager.config.get("OUTPUT", "episode_format") or "")
-    except Exception:
-        return False
-
-
 def _clean_year(value) -> str | None:
     """A plausible 4-digit year from a provider value, else None (empty, 0 and the 9999 placeholder are rejected)."""
     match = re.fullmatch(r"\s*(\d{4})\s*", str(value or ""))
@@ -123,21 +114,13 @@ def series_name_and_year(fallback_name: str, *, mal_id=None, anilist_id=None, tm
 
     Without a resolvable TMDB identity the provider's own name is kept, with ``fallback_year`` (the year the
     provider itself reports) when it gives one. With an identity, the TMDB title and year are used. The year
-    goes in ``series_year`` when ``OUTPUT.episode_format`` has a ``%(series_year)`` token, otherwise it
-    is appended to the name (``My Hero Academia (2016)``) so the folder is right with any format.
+    only fills ``%(series_year)``, as for every other service: a format without that token gets no year.
     """
     identity = canonical_identity(mal_id=mal_id, anilist_id=anilist_id, tmdb_id=tmdb_id)
     if identity:
         title, year = identity
-    else:
-        fallback_name = strip_language_suffix(fallback_name)
-        year = _clean_year(fallback_year)
-        if not year:
-            return fallback_name, None
-        title = fallback_name
-    if _format_has_year_token():
         return title, str(year)
-    return f"{title} ({year})", None
+    return strip_language_suffix(fallback_name), _clean_year(fallback_year)
 
 
 def anime_key(mal_id=None, anilist_id=None) -> str | None:

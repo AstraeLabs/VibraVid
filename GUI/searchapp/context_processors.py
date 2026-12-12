@@ -49,6 +49,13 @@ def quality_context(request):
     return {"max_quality": max_selectable_quality(), "quality_targets": ",".join(selectable_qualities())}
 
 
+def restream_context(request):
+    """Whether the "Add to Jellyfin" buttons are shown (``[RESTREAM] enabled``)."""
+    from VibraVid.restream import enabled
+
+    return {"restream_enabled": enabled()}
+
+
 def version_context(request):
     """Add version to template context."""
     from .security import gui_auth_enabled, service_upload_allowed

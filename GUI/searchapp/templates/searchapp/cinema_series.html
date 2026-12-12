@@ -44,6 +44,9 @@
 				        {% if not seasons %}disabled{% endif %}>
 					Download all
 				</button>
+				{% if restream_enabled and not series.is_album %}
+					<button class="cn-cta is-ghost" type="submit" id="cn-all-strm" data-strm {% if not seasons %}disabled{% endif %}>Add all to Jellyfin</button>
+				{% endif %}
 			</form>
 
 			<form action="{% url 'add_to_watchlist' %}" method="post" style="display:inline">
@@ -105,11 +108,15 @@
 		<input type="hidden" name="item_payload" value="{{ series.item_payload }}">
 		<input type="hidden" name="download_type" value="selected_seasons">
 		<input type="hidden" name="selected_seasons" id="cn-seasons-input" value="">
+		<input type="hidden" name="strm" id="cn-seasons-strm-input" value="">
 	</form>
 
 	<div class="cn-tray" id="cn-tray">
 		<span class="cn-tray-txt" id="cn-tray-txt"></span>
 		<button class="cn-cta" type="button" id="cn-seasons-btn">Download</button>
+		{% if restream_enabled and not series.is_album %}
+			<button class="cn-cta is-ghost" type="button" id="cn-seasons-strm">Add to Jellyfin</button>
+		{% endif %}
 	</div>
 	{% endif %}
 
@@ -147,6 +154,9 @@
 					<button class="cn-cta is-ghost" type="submit" style="padding:9px 18px;font-size:13px">
 						Whole season
 					</button>
+					{% if restream_enabled and not series.is_album %}
+						<button class="cn-cta is-ghost" type="submit" data-strm style="padding:9px 18px;font-size:13px">Season on Jellyfin</button>
+					{% endif %}
 				</form>
 			</div>
 
@@ -206,6 +216,10 @@
 				        id="cn-go-{{ season.number }}">
 					Download selected
 				</button>
+				{% if restream_enabled and not series.is_album %}
+					<button class="cn-cta is-ghost" type="submit" data-strm style="margin-top:15px"
+					        id="cn-go-strm-{{ season.number }}">Add selected to Jellyfin</button>
+				{% endif %}
 			</form>
 		</section>
 	{% empty %}
@@ -247,20 +261,27 @@
 		c.addEventListener("change", refreshTray);
 	});
 
-	if (seasonsBtn) {
-		seasonsBtn.addEventListener("click", function () {
-			var chosen = refreshTray();
-			if (!chosen.length) return;
-			if (!confirm("Download seasons " + chosen.join(", ") + "?")) return;
-			el("cn-seasons-input").value = chosen.join(",");
-			el("cn-seasons-form").requestSubmit();
-		});
+	function submitSeasons(question, strm) {
+		var chosen = refreshTray();
+		if (!chosen.length) return;
+		if (!confirm(question.replace("{n}", chosen.join(", ")))) return;
+		el("cn-seasons-input").value = chosen.join(",");
+		el("cn-seasons-strm-input").value = strm ? "on" : "";
+		el("cn-seasons-form").requestSubmit();
 	}
+
+	if (seasonsBtn) seasonsBtn.addEventListener("click", function () { submitSeasons("Download seasons {n}?", false); });
+	if (el("cn-seasons-strm")) el("cn-seasons-strm").addEventListener("click", function () { submitSeasons("Add seasons {n} to Jellyfin?", true); });
 
 	var allBtn = el("cn-all");
 	if (allBtn) {
 		allBtn.addEventListener("click", function (e) {
 			if (!confirm("Download ALL seasons? This can take a while.")) e.preventDefault();
+		});
+	}
+	if (el("cn-all-strm")) {
+		el("cn-all-strm").addEventListener("click", function (e) {
+			if (!confirm("Add ALL seasons to Jellyfin? This can take a while.")) e.preventDefault();
 		});
 	}
 

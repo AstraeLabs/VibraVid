@@ -219,6 +219,8 @@ OPTIONS: tuple[Option, ...] = (
     Option("audio_filter", context="audio_filter"),
     Option("video_quality", context="video_quality"),
     Option("manual_tracks", context="manual_tracks", switch=True),
+    Option("strm", context="strm"),
+    Option("exact_episode", context="exact_episode", switch=True),
 )
 OPTIONS_BY_DEST: dict[str, Option] = {o.dest: o for o in OPTIONS}
 

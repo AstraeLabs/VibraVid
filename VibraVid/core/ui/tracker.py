@@ -805,7 +805,6 @@ class ContextTracker:
 
     @property
     def capture(self):
-        """Per-thread list collecting ``ResolvedMedia`` instead of downloading (remote server ``resolve``), else ``None``."""
         return getattr(self.local, "capture", None)
 
     @capture.setter
@@ -814,12 +813,35 @@ class ContextTracker:
 
     @property
     def capture_keys(self):
-        """Per-thread list collecting ``kid:key`` strings; the downloader stops right after the key fetch (remote ``server_cdm``)."""
         return getattr(self.local, "capture_keys", None)
 
     @capture_keys.setter
     def capture_keys(self, value):
         self.local.capture_keys = value
+
+    @property
+    def strm(self):
+        return getattr(self.local, "strm", None)
+
+    @strm.setter
+    def strm(self, value):
+        self.local.strm = value
+
+    @property
+    def capture_streams(self):
+        return getattr(self.local, "capture_streams", None)
+
+    @capture_streams.setter
+    def capture_streams(self, value):
+        self.local.capture_streams = value
+
+    @property
+    def exact_episode(self) -> bool:
+        return bool(getattr(self.local, "exact_episode", False))
+
+    @exact_episode.setter
+    def exact_episode(self, value):
+        self.local.exact_episode = bool(value)
 
     @property
     def site_options(self):

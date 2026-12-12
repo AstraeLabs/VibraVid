@@ -83,6 +83,7 @@ class DownloadForm(AudioLanguageMixin, forms.Form):
     audio_format = forms.CharField(max_length=16, required=False, label="Formato audio")
     manual_tracks = forms.BooleanField(required=False)
     audio_language = forms.CharField(max_length=35, required=False)
+    strm = forms.BooleanField(required=False)
 
     def clean_quality(self):
         from VibraVid.core.utils.quality import max_selectable_quality, normalize_quality

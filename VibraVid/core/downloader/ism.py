@@ -250,6 +250,10 @@ class ISM_Downloader(BaseDownloader):
         if no_match is not None:
             return no_match
 
+        without_download = self._without_download()
+        if without_download is not None:
+            return without_download
+
         # ── DRM key fetch ─────────────────────────────────────────────────────
         raw_ism = (
             str(self.media_downloader.raw_ism)

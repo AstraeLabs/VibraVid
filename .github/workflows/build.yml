@@ -238,6 +238,7 @@ jobs:
                   --hidden-import=Cryptodome.Util.Padding \
                   --collect-all Cryptodome \
                   --exclude-module Cryptodome.SelfTest \
+                  --collect-submodules cryptography \
                   --add-data "VibraVid${{ matrix.separator }}VibraVid" \
                   --add-data "Conf/config.toml${{ matrix.separator }}Conf" \
                   --add-data "Conf/login.toml${{ matrix.separator }}Conf" \

@@ -34,10 +34,13 @@ DIRTY_CHAPTERS = [
     {"name": "Past the end", "seconds": 999},
 ]
 AUDIO_REF = [("ref", "it-it")]
+# The encoder named: the default one of ffmpeg n9.1 (late 2026 builds) never finishes a sound that starts after silence
+AAC = ["-c:a", "aac", "-aac_coder", "twoloop", "-b:a", "64k"]
+FFMPEG_SECONDS = 120  # a stuck ffmpeg fails the test instead of stopping the whole suite
 
 
 def _ffmpeg(*args):
-    subprocess.run([FFMPEG, "-v", "error", "-y", *args], check=True)
+    subprocess.run([FFMPEG, "-v", "error", "-y", *args], check=True, stdin=subprocess.DEVNULL, timeout=FFMPEG_SECONDS)
 
 
 @pytest.fixture(scope="module")
@@ -46,10 +49,10 @@ def media(tmp_path_factory):
     noise = f"anoisesrc=d={DURATION}:c=white:r=16000:seed=7"
     _ffmpeg("-f", "lavfi", "-i", f"testsrc2=d={DURATION}:s=160x120:r=5", "-c:v", "libx264", "-preset", "ultrafast", str(folder / "video.mp4"))
     _ffmpeg("-i", str(folder / "video.mp4"), "-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", str(folder / "video_frag.mp4"))
-    _ffmpeg("-f", "lavfi", "-i", noise, "-c:a", "aac", "-b:a", "64k", str(folder / "ref.m4a"))
-    _ffmpeg("-f", "lavfi", "-i", noise, "-af", "adelay=5000:all=1", "-c:a", "aac", "-b:a", "64k", str(folder / "delayed.m4a"))  # the same sound 5 s later
-    _ffmpeg("-f", "lavfi", "-i", noise, "-af", "atrim=start=5,asetpts=PTS-STARTPTS", "-c:a", "aac", "-b:a", "64k", str(folder / "advanced.m4a"))  # the same sound, 5 s of it already gone
-    _ffmpeg("-f", "lavfi", "-i", f"sine=f=440:d={DURATION + 20}:r=16000", "-c:a", "aac", "-b:a", "64k", str(folder / "long.m4a"))  # 20 s past the video
+    _ffmpeg("-f", "lavfi", "-i", noise, *AAC, str(folder / "ref.m4a"))
+    _ffmpeg("-f", "lavfi", "-i", noise, "-af", "adelay=5000:all=1", *AAC, str(folder / "delayed.m4a"))  # the same sound 5 s later
+    _ffmpeg("-f", "lavfi", "-i", noise, "-af", "atrim=start=5,asetpts=PTS-STARTPTS", *AAC, str(folder / "advanced.m4a"))  # the same sound, 5 s of it already gone
+    _ffmpeg("-f", "lavfi", "-i", f"sine=f=440:d={DURATION + 20}:r=16000", *AAC, str(folder / "long.m4a"))  # 20 s past the video
     return folder
 
 

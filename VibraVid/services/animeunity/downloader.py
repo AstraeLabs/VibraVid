@@ -227,7 +227,7 @@ def download_series(
         scrape_serie = ScrapeSerieAnime(site_constants.FULL_URL)
         scrape_serie.setup(None, select_title.id, select_title.slug)
 
-    # One "Title (Year)" folder for every season/part/dub of the show (TMDB or IMDb via the MAL/AniList crosswalk)
+    # One folder for every season/part/dub of the show, named after TMDB or IMDb via the MAL/AniList crosswalk (the year only in %(series_year))
     mal_id, anilist_id = getattr(select_title, "mal_id", None), getattr(select_title, "anilist_id", None)
     if not (mal_id or anilist_id) and hasattr(scrape_serie, "get_external_ids"):
         mal_id, anilist_id = scrape_serie.get_external_ids()
