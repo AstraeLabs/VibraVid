@@ -11,8 +11,9 @@ from .client import SUPPORTED_COUNTRIES, get_country, search_titles
 from .downloader import download_film, download_series
 from .scrapper import entry_kwargs_from_metadata, resolve_title
 
-indice = 20
+indice = 18
 _useFor = "Film_Serie"
+_service = {"label": "Plex", "tmdb_tv": True}
 _region = list(SUPPORTED_COUNTRIES)
 console = Console()
 entries_manager = EntriesManager()
