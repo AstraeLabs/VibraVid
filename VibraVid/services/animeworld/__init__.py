@@ -12,6 +12,7 @@ from .downloader import download_film, download_series
 
 indice = 4
 _useFor = "Anime"
+_service = {"label": "AnimeWorld", "tmdb_tv": True}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

@@ -408,6 +408,10 @@ def run_remote(args) -> bool:
     client.site_info(site)
 
     options = _site_options_from_args(args)
+    if getattr(args, "login", None) is not None:  # global --login [TYPE] / --logout: the service's own login, run on the server
+        options["login"] = args.login or True
+    if getattr(args, "logout", False):
+        options["logout"] = True
     if options.get("csv"):
         raise RemoteError("--csv reads a file on this machine, which the server cannot see: run it without --server (the service must be installed here)")
     if options.get("login") or options.get("logout"):

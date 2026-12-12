@@ -118,6 +118,14 @@ def _is_dv(s) -> bool:
     return any(codecs.startswith(p) for p in DV_CODEC_PREFIXES)
 
 
+def _is_encrypted(s) -> bool:
+    drm = getattr(s, "drm", None)
+    try:
+        return bool(drm and drm.is_encrypted())
+    except Exception:
+        return False
+
+
 def _normalize_lang(s) -> None:
     """Normalise language code"""
     if s.type not in ("audio", "subtitle"):
@@ -1566,13 +1574,6 @@ class Generic_Downloader(BaseDownloader):
 
             # Warn early if a source has encrypted tracks but no way to decrypt them.
             # Without this the file silently merges still-encrypted (the audio-without-key case).
-            def _is_encrypted(s) -> bool:
-                drm = getattr(s, "drm", None)
-                try:
-                    return bool(drm and drm.is_encrypted())
-                except Exception:
-                    return False
-
             encrypted_sel = [s for s in sel if _is_encrypted(s)]
             label = source.get("label") or (str(source.get("url") or "?")[:60])
 
@@ -1688,13 +1689,6 @@ class Generic_Downloader(BaseDownloader):
         for md, source in self._active:
             md.set_key(self._pooled_keys)
             sel = [s for s in md.streams if s.selected and not s.is_external and s.type in _MEDIA_TYPES]
-
-            def _is_encrypted(s) -> bool:
-                drm = getattr(s, "drm", None)
-                try:
-                    return bool(drm and drm.is_encrypted())
-                except Exception:
-                    return False
 
             encrypted_sel = [s for s in sel if _is_encrypted(s)]
             label = source.get("label") or (str(source.get("url") or "?")[:60])

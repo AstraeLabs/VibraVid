@@ -8,6 +8,7 @@ from .cinema import *  # noqa: F401,F403
 from .dashboard import *  # noqa: F401,F403
 from .download import *  # noqa: F401,F403
 from .logs_view import *  # noqa: F401,F403
+from .restream import *  # noqa: F401,F403
 from .search import *  # noqa: F401,F403
 from .series import *  # noqa: F401,F403
 from .service_login import *  # noqa: F401,F403

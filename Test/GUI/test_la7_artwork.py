@@ -1,7 +1,7 @@
 """Tests for episode-specific LA7 artwork without downloading full videos."""
 from unittest.mock import patch
 
-from GUI.searchapp.api.la7_artwork import _ArchiveCards, archive_artwork
+from GUI.searchapp.api._la7_artwork import _ArchiveCards, archive_artwork
 
 
 def test_archive_card_artwork_and_missing_image_fallback():
@@ -54,7 +54,7 @@ def test_fetch_pages_and_deduplicate_artwork():
             self.urls.append(url)
             return Response(second if "?page=2" in url else first)
     client = Client()
-    with patch("GUI.searchapp.api.la7_artwork.create_client", return_value=client):
+    with patch("GUI.searchapp.api._la7_artwork.create_client", return_value=client):
         images = archive_artwork("/programme")
     assert len(client.urls) == 2
     assert images["/programme/puntate/episode-101"].endswith("a.webp")

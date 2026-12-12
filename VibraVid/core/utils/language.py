@@ -422,9 +422,11 @@ def track_language_and_flags(track) -> tuple[str, set[str]]:
 def track_title_and_iso_lang(track) -> tuple[str, str]:
     """Title and ISO 639-2 code written for an audio or subtitle track: the language's display name plus ``[Forced]`` and ``[SDH]`` / ``[CC]``, e.g. ``Italian [Forced]``.
 
+    An audio track of a language that has more than one carries its codec (``title_codec``, set by velora): ``Italian [E-AC-3]``.
     This is the only place that names a track: join_media (ffmpeg and mkvmerge), the streaming mux and the chunks pipe all call it, so they write the same title and language.
     """
     base, flags = track_language_and_flags(track)
+    title_codec = (track.get("title_codec") if isinstance(track, dict) else getattr(track, "title_codec", "")) or ""
 
     labels = []
     if "forced" in flags:
@@ -432,4 +434,8 @@ def track_title_and_iso_lang(track) -> tuple[str, str]:
     for flag, label in (("cc", "[CC]"), ("sdh", "[SDH]"), ("hi", "[HI]"), ("ad", "[AD]")):
         if flag in flags:
             labels.append(label)
+    
+    if title_codec:
+        labels.append(f"[{title_codec}]")
+    
     return " ".join([resolve_language_display_name(base), *labels]).strip(), resolve_iso639_2(base)

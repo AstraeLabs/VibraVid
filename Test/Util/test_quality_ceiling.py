@@ -3,6 +3,7 @@
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 workspace_root = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(workspace_root))
@@ -20,6 +21,8 @@ from VibraVid.core.utils.quality import (
     normalize_quality,
     selectable_qualities,
 )
+from VibraVid.core.utils.resolution import parse_height, stream_height
+from VibraVid.core.utils.selector import FilterSpec, video_filter_height
 from VibraVid.utils import config_manager
 
 
@@ -108,3 +111,38 @@ def test_selectable_qualities_follow_the_ceiling(max_quality, ceiling, expected)
     assert selectable_qualities() == expected
     for quality in expected:
         assert normalize_quality(quality) == quality
+
+
+@pytest.mark.parametrize("raw, height", [
+    ("1080", 1080), ("1080P", 1080), (" 720p ", 720), (2160, 2160), ("4k", 2160), ("UHD", 2160), ("2K", 1440),
+    ("best", None), ("1080i", None), ("ita", None), ("", None), (None, None),
+])
+def test_one_parser_reads_every_quality(raw, height):
+    assert parse_height(raw) == height
+
+
+@pytest.mark.parametrize("raw, res", [("4k", "2160"), ("4K|best", "2160"), ("2k,H265", "1440"), ("1080p", "1080"), ("best", None)])
+def test_select_video_accepts_the_same_names(raw, res):
+    assert FilterSpec.parse(raw, "video").res == res
+
+
+@pytest.mark.parametrize("height, resolution, expected", [
+    (718, "1280x720", 718), (0, "1920x1080", 1080), (None, "720P", 720), (0, "n/a", 0), (0, None, 0),
+])
+def test_stream_height_falls_back_to_the_resolution(height, resolution, expected):
+    assert stream_height(SimpleNamespace(height=height, resolution=resolution)) == expected
+
+@pytest.mark.parametrize("spec, height", [
+    ("4k", 2160), ("4k,HEVC", 2160), ("2160|best", 2160), ("r=2160:f=best", 2160), ("1080p", 1080), ("1080,H264", 1080),
+    ("best", 0), ("worst", 0), ("H265", 0), ("false", 0), ("", 0),
+])
+def test_video_filter_height(spec, height):
+    assert video_filter_height(spec) == height
+
+
+def test_video_filter_height_reads_the_run_filter():
+    config_manager.config.set_run_override("DOWNLOAD", "select_video", "4k")
+    try:
+        assert video_filter_height() == 2160
+    finally:
+        config_manager.config.clear_run_override("DOWNLOAD", "select_video")

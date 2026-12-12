@@ -26,6 +26,12 @@ def test_subtitle_flag_aliases_share_dest(parser, flag):
         ("it eng", "it|eng"),
         ("ita_forced,en", "ita_forced|en"),
         ("l=ita:c=aac:f=best", "l=ita:c=aac:f=best"),
+        ("ita,AAC", "ita,AAC"),
+        ("ita|eng,AAC;ger,EAC3", "ita|eng,AAC;ger,EAC3"),
+        ("ita,EAC3;ita,AAC", "ita,EAC3;ita,AAC"),
+        ("it,en;ger,EAC3", "it|en;ger,EAC3"),
+        ("it en,ddplus", "it|en,ddplus"),
+        (",AAC", ",AAC"),
     ],
 )
 def test_normalize_lang_list(spec, expected):

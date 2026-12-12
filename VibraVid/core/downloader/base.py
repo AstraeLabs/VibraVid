@@ -15,6 +15,7 @@ from rich.console import Console
 
 from VibraVid.core.downloader._media_tokens import MEDIA_PLACEHOLDERS, media_token_values, strip_media_tokens
 from VibraVid.core.downloader.drm_keys import build_key_fallback
+from VibraVid.core.downloader.util.extra_video import ExtraVideoOutputs, requested_extra_videos
 from VibraVid.core.downloader.util.live_switches import (
     any_selected_encrypted,
     live_decrypt_allowed,
@@ -88,7 +89,7 @@ class DownloadResult(NamedTuple):
         return cls(str(result), False, None)
 
 
-class BaseDownloader:
+class BaseDownloader(ExtraVideoOutputs):
     # True for protocols whose encrypted tracks the chunks pipe (flux --chunks | ffmpeg) can mux without live decrypt.
     supports_chunks_pipe = False
 
@@ -306,8 +307,45 @@ class BaseDownloader:
         self._create_work_dirs()
         return None
 
+    def _without_download(self) -> "DownloadResult | None":
+        """Called when the tracks are chosen and no key was asked for yet: hand them to the player (``capture_streams``) or add the title to its library (``strm``). ``None`` = download as usual."""
+        if context_tracker.capture_streams is not None:
+            context_tracker.capture_streams.append(self.media_downloader)
+            return DownloadResult(self.output_path, False, None)
+        if context_tracker.strm is None:
+            return None
+
+        from VibraVid.restream import library
+
+        try:
+            path = library.add_manifest(self)
+        except Exception as exc:
+            logger.warning(f"Cannot add {self.filename_base!r} to the player: {exc}", exc_info=True)
+            console.print(f"[red]{exc}")
+            return self._fail(str(exc))
+        finally:
+            shutil.rmtree(self.output_dir, ignore_errors=True)
+            self._remove_unused_dirs()
+
+        library.finish(path, self._sidecar_target, self.download_id)
+        return DownloadResult(path, False, None)
+
+    def _remove_unused_dirs(self) -> None:
+        """Take back the folders created for a file that was not written there."""
+        for folder in self._created_dirs:
+            try:
+                os.rmdir(folder)
+            except OSError:  # something is in it
+                return
+
     def _create_work_dirs(self) -> None:
         """Create the temp folder and the output folder: the temp folder used to create the second as a side effect, which stops being true when it lives elsewhere (DOWNLOAD.temp_root)."""
+        folder = os.path.dirname(os.path.abspath(self.output_path))
+        self._created_dirs = []  # deepest first
+        while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+            self._created_dirs.append(folder)
+            folder = os.path.dirname(folder)
+
         os_manager.create_path(self.output_dir)
         os_manager.create_path(os.path.dirname(self.output_path) or ".")
 
@@ -339,7 +377,7 @@ class BaseDownloader:
 
     def _new_media_downloader(self, url: str, headers: dict, manifest_content: str | None, manifest_protocol: str, **extra) -> MediaDownloader:
         """MediaDownloader for this download: only url/headers/content/protocol change between HLS, DASH and ISM, the rest is download-wide."""
-        return MediaDownloader(
+        media_downloader = MediaDownloader(
             url=url,
             output_dir=self.output_dir,
             filename=self.filename_base,
@@ -356,6 +394,8 @@ class BaseDownloader:
             live_tail_seconds=getattr(self, "live_tail_seconds", None),
             **extra,
         )
+        media_downloader.extra_video_qualities = tuple(requested_extra_videos())
+        return media_downloader
 
     def _attach_key_fallback(
         self,
@@ -463,6 +503,7 @@ class BaseDownloader:
             logger.error(merge_error)
             return self._fail(merge_error)
 
+        self._save_extra_videos(final_file, status)
         self._finalize(final_file=final_file)
         if DELAY_SS > 0:
             console.print(f"\n[green]Sleeping {DELAY_SS} seconds before finishing...")
@@ -510,6 +551,11 @@ class BaseDownloader:
         )
         if _hybrid_video:
             logger.info("streaming_mux: not enabled (hybrid video tracks present)")
+            return
+
+        # The extra qualities are muxed with the main file's tracks once it is complete
+        if any(getattr(s, "extra_quality", "") for s in getattr(media_downloader, "streams", None) or []):
+            logger.info("streaming_mux: not enabled (extra qualities are downloaded too)")
             return
 
         media_downloader.enable_streaming_mux(self.output_path, chapters=self.chapters)
@@ -1008,6 +1054,10 @@ class BaseDownloader:
             if verified_ok:
                 retag_file(self.output_path)
                 Sidecars.write_for(self.output_path, getattr(self, "_sidecar_target", None))
+                self._place_extra_videos()
+                from VibraVid.restream.library import remove_strm
+
+                remove_strm(self.output_path)
 
             if self.output_path and os.path.exists(self.output_path):
                 title, media_type, site, _ = self._resolve_track_info()

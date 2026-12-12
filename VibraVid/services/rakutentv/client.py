@@ -96,49 +96,32 @@ def classification_id(market: str | None = None) -> str:
     return value
 
 
-def audio_language(market: str | None = None, detail: dict | None = None, requested: str | None = None) -> str:
-    if requested:
-        return requested.upper()
-
-    market = resolve_market(market)
-    wanted = MARKET_AUDIO.get(market)
-    offered: list[str] = []
+def _offered_languages(detail: dict | None, key: str, market: str | None) -> list[str]:
+    """Language ids listed under *key* anywhere in the view_options of a movie or episode (a show's own detail lists none), the market's first."""
+    wanted = MARKET_AUDIO.get(resolve_market(market))
 
     def walk(node):
         if isinstance(node, dict):
-            for key, value in node.items():
-                if key == "audio_languages" and isinstance(value, list):
-                    offered.extend(str(v.get("id")) for v in value if isinstance(v, dict) and v.get("id"))
+            for name, value in node.items():
+                if name == key and isinstance(value, list):
+                    yield from (str(v["id"]) for v in value if isinstance(v, dict) and v.get("id"))
                 else:
-                    walk(value)
+                    yield from walk(value)
         elif isinstance(node, list):
             for item in node:
-                walk(item)
+                yield from walk(item)
 
-    walk((detail or {}).get("view_options"))
-    if wanted and (not offered or wanted in offered):
-        return wanted
-    return offered[0] if offered else (wanted or "ENG")
+    return sorted(dict.fromkeys(walk((detail or {}).get("view_options"))), key=lambda lang: lang != wanted)
+
+
+def audio_languages(market: str | None = None, detail: dict | None = None) -> list[str]:
+    """Audio languages of the title, the market's first (only the market's when the title lists none)."""
+    return _offered_languages(detail, "audio_languages", market) or [MARKET_AUDIO.get(resolve_market(market), "ENG")]
 
 
 def subtitle_languages(market: str | None = None, detail: dict | None = None) -> list[str]:
-    """Subtitle languages the title offers, the market language first (a title may offer only e.g. ITA, never the 'MIS' wildcard)."""
-    offered: list[str] = []
-
-    def walk(node):
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key == "subtitle_languages" and isinstance(value, list):
-                    offered.extend(str(v.get("id")) for v in value if isinstance(v, dict) and v.get("id"))
-                else:
-                    walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
-
-    walk((detail or {}).get("view_options"))
-    wanted = MARKET_AUDIO.get(resolve_market(market))
-    return sorted(dict.fromkeys(offered), key=lambda lang: lang != wanted)
+    """Subtitle languages of the title, the market's first (a title may offer only e.g. ITA, never the 'MIS' wildcard)."""
+    return _offered_languages(detail, "subtitle_languages", market)
 
 
 def _api_headers(content_type: str | None = None) -> dict:
@@ -175,9 +158,19 @@ def _get(path: str, params: dict | None = None) -> dict:
     return response.json()
 
 
-def _post_json(path: str, params: dict, body: dict) -> dict:
+def _post_json(url: str, body: dict, params: dict | None = None) -> dict:
+    """POST whose error carries Rakuten's own code and message (the HTTP status alone never tells a wrong language from a geo block)."""
     with create_client(headers=_api_headers("application/json")) as client:
-        response = client.post(f"{GIZMO}{path}", params=params, json=body)
+        response = client.post(url, params=params, json=body)
+
+    if response.status_code >= 400:
+        try:
+            err = (response.json().get("errors") or [{}])[0]
+        except Exception:
+            err = {}
+        if err.get("code"):
+            raise RuntimeError(f"HTTP {response.status_code} {err.get('code')}: {err.get('message')}")
+
     response.raise_for_status()
     return response.json()
 
@@ -234,6 +227,10 @@ def get_tvshow_detail(show_id: str, market: str | None = None) -> dict:
 
 def get_season_detail(season_id: str, market: str | None = None) -> dict:
     return _get(f"/seasons/{season_id}", _detail_params(market)).get("data") or {}
+
+
+def get_live_detail(channel_id: str, market: str | None = None) -> dict:
+    return _get(f"/live_channels/{channel_id}", _detail_params(market)).get("data") or {}
 
 
 def purchase_kind(detail: dict) -> str:
@@ -336,9 +333,9 @@ def get_avod_streaming(
         }
         url = f"{GIZMO}/avod/streamings?{urllib.parse.urlencode(params)}"
         url += "&signature=" + _signature(session["access_token"], url)
-        data = _post_json_url(url, body)
+        data = _post_json(url, body)
     else:
-        data = _post_json("/avod/streamings", params, body)
+        data = _post_json(f"{GIZMO}/avod/streamings", body, params)
 
     _raise_if_error(data, content_id)
     stream_infos = data.get("data", {}).get("stream_infos") or []
@@ -347,12 +344,13 @@ def get_avod_streaming(
     return stream_infos[0]
 
 
-def get_live_streaming(channel_id: str, audio_language: str = "ITA", market: str | None = None) -> dict:
-    """Live/FAST channel -> HLS stream_infos entry (player web:HLS-NONE:NONE)."""
+def get_live_streaming(channel_id: str, market: str | None = None) -> dict:
+    """Live/FAST channel -> HLS stream_infos entry (player web:HLS-NONE:NONE), in the language the channel declares: any other one is rejected."""
     market = resolve_market(market)
+    languages = (get_live_detail(channel_id, market).get("labels") or {}).get("languages") or []
     params = _base_params({"disable_dash_legacy_packages": "false"}, market)
     body = {
-        "audio_language": audio_language,
+        "audio_language": languages[0]["id"] if languages else MARKET_AUDIO.get(market, "ENG"),
         "audio_quality": "2.0",
         "classification_id": int(classification_id(market)),
         "content_id": channel_id,
@@ -369,7 +367,7 @@ def get_live_streaming(channel_id: str, audio_language: str = "ITA", market: str
         "video_type": "stream",
         "subtitle_language": "MIS",
     }
-    data = _post_json("/avod/streamings", params, body)
+    data = _post_json(f"{GIZMO}/avod/streamings", body, params)
     _raise_if_error(data, channel_id)
     stream_infos = data.get("data", {}).get("stream_infos") or []
     if not stream_infos:
@@ -386,22 +384,6 @@ def _raise_if_error(data: dict, content_id: str) -> None:
                 f"No rights for '{content_id}': rental/purchase required (login + owned title needed)."
             )
         raise RuntimeError(f"Streaming error for '{content_id}': {err.get('message')} [{code}]")
-
-
-def _post_json_url(url: str, body: dict) -> dict:
-    with create_client(headers=_api_headers("application/json")) as client:
-        response = client.post(url, json=body)
-
-    if response.status_code >= 400:
-        try:
-            err = (response.json().get("errors") or [{}])[0]
-        except Exception:
-            err = {}
-        if err.get("code"):
-            raise RuntimeError(f"HTTP {response.status_code} {err.get('code')}: {err.get('message')}")
-    
-    response.raise_for_status()
-    return response.json()
 
 
 def _signature(access_token: str, url: str, method: str = "POST") -> str:
@@ -468,7 +450,7 @@ def login(force: bool = False, market: str | None = None, device: str = SESSION_
         "device_metadata": _device_metadata(device),
         "ifa_id": str(uuid.uuid4()),
     }
-    data = _post_json("/me/login_or_wuaki_link", params, body)
+    data = _post_json(f"{GIZMO}/me/login_or_wuaki_link", body, params)
     if data.get("errors"):
         err = data["errors"][0]
         raise RuntimeError(f"Rakuten TV login failed: {err.get('message')} [{err.get('code')}]")
@@ -541,7 +523,7 @@ def _me_streaming(session: dict, content_id: str, content_type: str, audio_langu
     }
     url = f"{GIZMO}/me/streamings?{urllib.parse.urlencode(params)}"
     url += "&signature=" + _signature(session["access_token"], url)
-    data = _post_json_url(url, {})
+    data = _post_json(url, {})
     _raise_if_error(data, content_id)
     stream_infos = data.get("data", {}).get("stream_infos") or []
     if not stream_infos:
@@ -591,6 +573,13 @@ def mpd_headers() -> dict:
         "User-Agent": get_userAgent(),
         "Accept": "*/*",
     }
+
+
+def get_mpd_text(url: str) -> str:
+    with create_client(headers=mpd_headers()) as client:
+        response = client.get(url)
+    response.raise_for_status()
+    return response.text
 
 
 def streaming_uuid(stream_info: dict) -> str:

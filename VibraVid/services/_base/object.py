@@ -178,6 +178,8 @@ class Entries(metaclass=EntriesMeta):
 
 
 class EntriesManager:
+    keep_order = False  # True: the results stay in their source order (a playlist), not re-sorted by score
+
     def __init__(self):
         self.media_list: list[Entries] = []
 
@@ -242,6 +244,7 @@ class EntriesManager:
 
     def clear(self) -> None:
         self.media_list.clear()
+        self.keep_order = False
 
     def __len__(self) -> int:
         return len(self.media_list)
@@ -254,6 +257,8 @@ class EntriesManager:
         Calculate fuzzy match scores for each media item based on the query and sort by score descending.
         """
         query_lower = query.lower()
+        if self.keep_order:
+            return
         for media in self.media_list:
             title = getattr(media, "name", "")
             score = 0 if title is None else difflib.SequenceMatcher(None, query_lower, title.lower()).ratio()

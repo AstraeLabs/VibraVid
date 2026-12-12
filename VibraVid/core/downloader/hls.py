@@ -160,7 +160,7 @@ class HLS_Downloader(BaseDownloader):
         kid_labels: dict[str, list] = {}
 
         for s in streams:
-            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False)):
+            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False) or getattr(s, "extra_quality", "")):
                 continue
 
             drm = getattr(s, "drm", None)
@@ -414,6 +414,10 @@ class HLS_Downloader(BaseDownloader):
             return no_match
 
         self._promote_single_audio_tracks()
+        without_download = self._without_download()
+        if without_download is not None:
+            return without_download
+
         self._embedded_cc_streams = self._collect_embedded_cc(streams)
         if not self._embedded_cc_streams and not self.embedded_audio_language:
             # The streaming-mux fast path builds a plain ffmpeg command with no

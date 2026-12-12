@@ -21,17 +21,14 @@ class GetSerieInfo:
         self._collect_lock = threading.Lock()
 
     def load_stream_info(self) -> None:
-        """Read once how the show is streamed: purchase kind (free / rental...) and the audio language to ask for."""
-        if getattr(self, "kind", None) and getattr(self, "audio", None):
+        """Read once how the show is streamed: purchase kind (free / rental...)."""
+        if getattr(self, "kind", None):
             return
         try:
-            detail = api.get_tvshow_detail(self.show_id, self.market)
-            self.kind = api.purchase_kind(detail)
-            self.audio = api.audio_language(self.market, detail)
+            self.kind = api.purchase_kind(api.get_tvshow_detail(self.show_id, self.market))
         except Exception as e:
             logger.error(f"Could not read the stream info of '{self.show_id}', assuming a free title: {e}")
             self.kind = "avod"
-            self.audio = None
 
     def collect_info_title(self) -> None:
         """Build the season list: first season from /tv_shows + other_seasons from /seasons."""
@@ -106,6 +103,7 @@ class GetSerieInfo:
                     image=images.get("snapshot") or images.get("artwork") or "",
                     year=ep.get("year"),
                     duration=ep.get("duration"),
+                    detail=ep,  # its view_options list the audio and subtitle languages
                 )
             )
 

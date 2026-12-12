@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from VibraVid.core.decryptor import Decryptor, KeysManager
+from VibraVid.core.manifest._utils import calc_base_url
 from VibraVid.core.manifest.stream import format_duration
 from VibraVid.core.ui.bar_manager import DownloadBarManager, console
 from VibraVid.setup import get_ffmpeg_path
@@ -18,7 +19,7 @@ from VibraVid.utils.http_client import create_client, get_with_retry
 from VibraVid.utils.os import os_manager
 
 from .util._dash import build_dash_ranged_segments, build_dash_sidx_segments
-from .util._hls import hls_base_url, parse_hls_variant_playlist
+from .util._hls import parse_hls_variant_playlist
 from .util._stream_helpers import detect_seg_ext, is_valid_frag_init, parse_range_header, repair_init_segment, safe_name
 from .util.formatting import format_size
 
@@ -243,6 +244,8 @@ class VodStreamMixin:
         if stream.type == "video":
             if getattr(stream, "dv_companion", False):
                 return f"{self._video_task_key}_dv"
+            if getattr(stream, "extra_quality", ""):
+                return f"{self._video_task_key}_x{stream.extra_quality}"
             return self._video_task_key
 
         if stream.type == "subtitle":
@@ -250,18 +253,20 @@ class VodStreamMixin:
             return f"sub_{lang.split('-')[0]}{self._sub_discriminator(stream)}"
 
         lang = (stream.resolved_language or stream.language or "und").lower()
-        return f"aud_{lang.split('-')[0]}"
+        return f"aud_{lang.split('-')[0]}{self._audio_discriminator(stream)}"
 
     def _make_stream_dir(self, stream, protocol: str) -> Path:
         if stream.type == "video":
             name = f"v_{safe_name(stream.resolution or 'unknown')}"
             if getattr(stream, "dv_companion", False):
                 name = f"{name}_dv"
+            elif getattr(stream, "extra_quality", ""):
+                name = f"{name}_x{stream.extra_quality}"
         elif stream.type == "subtitle":
             lang = safe_name((stream.language or "und").lower())
             name = f"s_{lang}{self._sub_discriminator(stream)}"
         else:
-            name = f"a_{safe_name((stream.language or 'und').lower())}"
+            name = f"a_{safe_name((stream.language or 'und').lower())}{self._audio_discriminator(stream)}"
 
         d = self._tmp_dir / name
         d.mkdir(parents=True, exist_ok=True)
@@ -303,15 +308,21 @@ class VodStreamMixin:
             return True
         return any(k == kid.lower() for k, _ in norm_keys)
 
+    def _add_decrypt_failure(self, stream, failure: dict) -> None:
+        """Remember a track that is still encrypted: it fails the download, unless it is the video of an extra quality (--extra-video), which only loses its copy."""
+        extra_quality = getattr(stream, "extra_quality", "")
+        with self._decrypt_failures_lock:
+            if extra_quality:
+                self.extra_video_failures[extra_quality] = f"still encrypted, {failure['message']}"
+            else:
+                self.decrypt_failures.append(failure)
+
     def _skip_stream_no_key(self, stream, required: str, bar_manager=None, task_key: str | None = None) -> None:
         """Log and report a track skipped pre-download for lack of a matching key. Never downloaded, so it's simply absent from the merge -- not a decrypt failure, doesn't block muxing the rest."""
         label = self._decrypt_track_label(stream)
         logger.error(f"Skipping {label}: no provided key matches required KID(s) {required}")
         console.print(f"[red]Skipping {label}:[/red] no key for required KID {required}")
-        with self._decrypt_failures_lock:
-            self.decrypt_failures.append(
-                {"label": label, "track": label, "message": f"no key for required KID(s): {required}", "skipped": True}
-            )
+        self._add_decrypt_failure(stream, {"label": label, "track": label, "message": f"no key for required KID(s): {required}", "skipped": True})
         task_key = task_key or self._stream_task_key(stream)
         self._finish_bar_task(bar_manager, task_key, "Skipped", self._skipped_track_bar_label(stream, task_key))
         self._record_track_done(self._stream_task_key(stream), None)
@@ -320,17 +331,17 @@ class VodStreamMixin:
         """Log and report a track skipped mid-download because a key-sanity check proved the stored key was wrong for the KID. The download is terminated, the track is skipped, and the KID is poisoned so any other segment of any track sharing that KID will also be skipped."""
         label = self._decrypt_track_label(stream)
         logger.error(f"Terminating {label}: stored key proven wrong for KID {kid} -- skipping undecryptable track")
-        with self._decrypt_failures_lock:
-            self.decrypt_failures.append(
-                {
-                    "label": label,
-                    "track": label,
-                    "message": f"wrong key for KID: {kid}",
-                    "kid": kid,
-                    "skipped": True,
-                    "stream_type": getattr(stream, "type", ""),
-                }
-            )
+        self._add_decrypt_failure(
+            stream,
+            {
+                "label": label,
+                "track": label,
+                "message": f"wrong key for KID: {kid}",
+                "kid": kid,
+                "skipped": True,
+                "stream_type": getattr(stream, "type", ""),
+            },
+        )
 
         task_key = task_key or self._stream_task_key(stream)
         self._finish_bar_task(bar_manager, task_key, "Failed", self._skipped_track_bar_label(stream, task_key))
@@ -664,7 +675,7 @@ class VodStreamMixin:
                         resp = get_with_retry(c, playlist_url)
                         first_content = resp.text
 
-                    base_url = hls_base_url(playlist_url)
+                    base_url = calc_base_url(playlist_url)
                 except Exception as exc:
                     logger.error(f"Failed to fetch HLS playlist for live detection: {exc}")
                     self._report_stream_error(stream, bar_manager, exc)
@@ -694,15 +705,42 @@ class VodStreamMixin:
 
         all_headers = self._build_headers()
         try:
-            with create_client(headers=all_headers, timeout=REQUEST_TIMEOUT, follow_redirects=True) as c:
-                resp = get_with_retry(c, playlist_url)
-                playlist_content = resp.text
+            playlist_content = self._fetch_hls_playlist(playlist_url, all_headers)
         except Exception as exc:
             logger.error(f"Failed to fetch HLS variant playlist: {exc}")
             self._report_stream_error(stream, bar_manager, exc)
             return
 
-        base_url = hls_base_url(playlist_url)
+        dl_segs = self._plan_hls_segments(stream, playlist_content)
+        if not dl_segs:
+            return
+
+        if self._probe_kid_or_skip(stream, dl_segs, all_headers, bar_manager):
+            return
+
+        dl_segs = self._limit_segments(dl_segs, "HLS")
+        dl_segs = self._apply_max_time(dl_segs)
+        self._sync_estimated_size(stream, dl_segs, all_headers)
+
+        self._download_stream_generic(
+            dl_segs,
+            stream,
+            "hls",
+            "ts",
+            bar_manager,
+            live_decryption=live_decryption,
+            seg_url_refresh_fn=self._make_seg_url_refresher("HLS", dl_segs),
+        )
+
+    @staticmethod
+    def _fetch_hls_playlist(playlist_url: str, headers: dict) -> str:
+        with create_client(headers=headers, timeout=REQUEST_TIMEOUT, follow_redirects=True) as c:
+            return get_with_retry(c, playlist_url).text
+
+    def _plan_hls_segments(self, stream, playlist_content: str) -> list[dict]:
+        """Segments of an HLS track as download entries (init first), with the service's ad decisions applied; empty when the playlist has none."""
+        playlist_url = stream.playlist_url
+        base_url = calc_base_url(playlist_url)
         ad_fn = getattr(self, "ad_decision_fn", None)
         rendition = getattr(stream, "language", "") or getattr(stream, "id", "")
 
@@ -755,7 +793,7 @@ class VodStreamMixin:
 
         if not media_segs and not init_url:
             logger.error(f"HLS variant playlist has no segments: {playlist_url}")
-            return
+            return []
 
         total_dur = sum(seg.get("duration", 0.0) for seg in media_segs)
         stream.duration = total_dur
@@ -775,7 +813,10 @@ class VodStreamMixin:
 
         dl_segs: list[dict] = []
         if init_url:
-            dl_segs.append({"url": init_url, "number": 0, "seg_type": "init", "enc": {"method": "NONE"}})
+            init_entry = {"url": init_url, "number": 0, "seg_type": "init", "enc": {"method": "NONE"}}
+            if media_segs and media_segs[0].get("init_headers"):
+                init_entry["headers"] = media_segs[0]["init_headers"]
+            dl_segs.append(init_entry)
 
         offset = len(dl_segs)
         for seg in media_segs:
@@ -787,31 +828,15 @@ class VodStreamMixin:
                     "enc": seg["enc"],
                     "duration": seg.get("duration", 0.0),
                     "headers": seg.get("headers", {}),
+                    "sequence": seg.get("sequence", 0),
+                    "discontinuity": seg.get("discontinuity", False),
                 }
             )
+        return dl_segs
 
-        if self._probe_kid_or_skip(stream, dl_segs, all_headers, bar_manager):
-            return
-
-        dl_segs = self._limit_segments(dl_segs, "HLS")
-        dl_segs = self._apply_max_time(dl_segs)
-        self._sync_estimated_size(stream, dl_segs, all_headers)
-
-        self._download_stream_generic(
-            dl_segs,
-            stream,
-            "hls",
-            "ts",
-            bar_manager,
-            live_decryption=live_decryption,
-            seg_url_refresh_fn=self._make_seg_url_refresher("HLS", dl_segs),
-        )
-
-    def _download_dash_stream(self, stream, bar_manager: DownloadBarManager, live_decryption: bool = False) -> None:
-        if not stream.segments:
-            logger.error(f"DASH stream has no segments: {stream}")
-            return
-
+    @staticmethod
+    def _flatten_dash_periods(stream) -> bool:
+        """Turn a multi-period track into one continuous segment list (in place) when its Periods allow it; False when each Period needs its own pass."""
         # Multi-period tracks (same representation id spread across Periods that use
         # distinct source files and/or mix clear + encrypted content) can't be
         # concatenated into one file: each Period has its own init/moov and DRM.
@@ -871,8 +896,17 @@ class VodStreamMixin:
                     stream.segments = flattened_segments
                 else:
                     logger.info(f"DASH multi-period stream detected ({len(media_periods)} periods) — using per-period pipeline | {stream.type} {stream.resolution or stream.language}")
-                    self._download_dash_multiperiod(stream, bar_manager, live_decryption)
-                    return
+                    return False
+        return True
+
+    def _download_dash_stream(self, stream, bar_manager: DownloadBarManager, live_decryption: bool = False) -> None:
+        if not stream.segments:
+            logger.error(f"DASH stream has no segments: {stream}")
+            return
+
+        if not self._flatten_dash_periods(stream):
+            self._download_dash_multiperiod(stream, bar_manager, live_decryption)
+            return
 
         all_headers = self._build_headers()
         chunk_size = _RANGED_CHUNK_BYTES

@@ -51,10 +51,6 @@ def _make_rendition_id(group_id: str, language: str, name: str) -> str:
     return ":".join(parts) if parts else "unknown"
 
 
-def _infer_video_range_from_codecs(codecs: str) -> str:
-    return infer_video_range(codecs)
-
-
 def _sniff_audio_codec_from_uri(uri: str) -> str:
     """Best-effort per-track codec hint from the rendition URI's filename."""
     filename = uri.rsplit("/", 1)[-1].lower()
@@ -486,7 +482,7 @@ class HLSParser:
 
         s.supplemental_codecs = self._attr(line, "SUPPLEMENTAL-CODECS", "")
         vr = self._attr(line, "VIDEO-RANGE", "").upper()
-        s.video_range = vr if vr else _infer_video_range_from_codecs(s.codecs)
+        s.video_range = vr if vr else infer_video_range(s.codecs)
 
         hdcp = self._attr(line, "HDCP-LEVEL", "").upper()
         if hdcp:

@@ -105,6 +105,9 @@ def process_season_selection(
                 if num in available_numbers:
                     list_season_select.append(num)
                 return
+            if context_tracker.exact_episode and num in available_numbers:
+                list_season_select.append(num)
+                return
             if 1 <= num <= len(seasons_list):
                 list_season_select.append(seasons_list[num - 1].number)
             elif num in available_numbers:
@@ -275,12 +278,14 @@ def process_episode_download(
             # Map selection to indices
             list_episode_select = []
             for val in list_selection:
-                if context_tracker.audio_filter:
+                if context_tracker.audio_filter or context_tracker.exact_episode:
                     exact = next((idx for idx, ep in enumerate(episodes, 1)
                                   if _episode_number(ep, idx) == val), None)
                     if exact is not None:
                         list_episode_select.append(exact)
-                    continue
+                        continue
+                    if context_tracker.audio_filter:
+                        continue
                 # 1. Check if it's a valid index (1-based)
                 if 1 <= val <= len(episodes):
                     list_episode_select.append(val)

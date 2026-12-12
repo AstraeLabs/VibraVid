@@ -15,6 +15,7 @@ from .downloader import download_film, download_series
 indice = 7
 _useFor = "Film_Serie"
 _region = ["US"]
+_service = {"label": "Tubi TV", "tmdb_tv": True}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

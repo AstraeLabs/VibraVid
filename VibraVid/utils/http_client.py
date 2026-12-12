@@ -14,6 +14,7 @@ from curl_cffi import requests
 from curl_cffi.const import CurlECode, CurlHttpVersion, CurlOpt
 from curl_cffi.requests.impersonate import REAL_TARGET_MAP
 
+from VibraVid import vpn
 from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,9 @@ def _resolve_verify(verify: bool | str | None) -> bool | str:
 
 
 def _raw_proxies() -> dict[str, str] | None:
+    vpn_url = vpn.proxy_url()
+    if vpn_url:
+        return {"http": vpn_url, "https": vpn_url}
     if not _use_proxy():
         return None
 
@@ -112,8 +116,8 @@ def _get_proxies() -> dict[str, str] | None:
     return _raw_proxies()
 
 
-def get_proxy_url() -> str | None:
-    if _get_proxy_scope() not in ("down", "scrap+down"):
+def get_proxy_url(scope: str = "down") -> str | None:
+    if _get_proxy_scope() not in (scope, "scrap+down"):
         return None
     proxies = _raw_proxies()
     if not proxies:

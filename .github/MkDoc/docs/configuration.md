@@ -85,6 +85,8 @@ args = "--quality 1080 --range HDR10"
 args = "--country es"
 ```
 
+Besides the service's own options, every service takes `--extra-video` here (`args = "--extra-video 1080p"`): each download of that service is also saved at that quality ([extra qualities](cli.md#extra-qualities-extra-video)).
+
 ## Pipeline switches for a service (`process`)
 
 A service section of `Conf/login.toml` switches two parts of the download pipeline on or off for that service only, without touching the service itself. **Without a `process` line both are off** (the old `_live_mux` flag of the services is no longer read):
@@ -199,7 +201,7 @@ Tokens that can't be resolved (no TMDB key, `absolute` on non-anime) are removed
 
 ### Anime folders (AnimeUnity, AnimeWorld)
 
-Every season, part and dub of a show lands in one `Title (Year)` folder, named after TMDB (or IMDb without a TMDB key) through the MAL/AniList crosswalk (`ARR.anime_id_crosswalk_enabled`); the year goes in `%(series_year)` when `episode_format` has it, otherwise it is appended to `%(series_name)`.
+Every season, part and dub of a show lands in one folder, named after TMDB (or IMDb without a TMDB key) through the MAL/AniList crosswalk (`ARR.anime_id_crosswalk_enabled`). As for every other service, the year is only written where `episode_format` has `%(series_year)`: `%(series_name) (%(series_year))` gives `Attack on Titan (2013)`, `%(series_name)` alone gives `Attack on Titan`.
 
 - **Seasons**: `Vinland Saga 2` is written as `Vinland Saga (2019)/S02/...`.
 - **Parts**: a `Part 2` continues its season, e.g. Mushoku Tensei Part 2 starts at `S01E12`.
@@ -317,9 +319,12 @@ Same native keys as video plus `l=` language, e.g. `"l=ita:c=aac:f=best"`.
 |-------|-----------|
 | `"ita\|eng,AAC;ger,EAC3"` | Italian and English in AAC, German in E-AC-3 |
 | `"ita,AAC;ger"` | Italian in AAC, the best German track (any codec) |
+| `"ita,EAC3;ita,AAC"` | Italian twice: in E-AC-3 (the default track) and in AAC |
 | `"l=ita\|eng:c=aac;l=ger:c=ec-3"` | The same as the first row, with the native keys |
 
 If a group's language is in the title but not in its codec, the best track of that language is taken (with `--skip-no-match` / strict mode the download is skipped instead). If the language is not in the title at all, that group adds nothing and the other groups are downloaded. The tracks are written in the order the groups name their languages. With `-sa` / `--audio` put the value in quotes: `-sa "ita|eng,AAC;ger,EAC3"`.
+
+**More tracks of one language** (`"ita,EAC3;ita,AAC"`, or `all`): every track is downloaded with its own progress bar. The track of the first group is the main one, saved as `<name>.ita.m4a` and muxed first; the next ones are saved with their codec, `<name>.ita.aac.m4a` (two tracks with the same codec add their bitrate: `<name>.ita.aac-96k.m4a`). In the output file each track of that language has its codec in its title: `Italian [E-AC-3]`, `Italian [AAC]`.
 
 An audio description is detected the same way in HLS (`CHARACTERISTICS="public.accessibility.describes-video"` or a name such as "Audio Description"), DASH (`Role` or `Accessibility` `description` / AudioPurpose 1), ISM (name) and custom manifests. A plain language request (`"ita"`) always takes the main audio, even when the description has a higher bitrate, and the description goes after the main audio in the output file so it never becomes the default track. It is titled `Italian [AD]` and saved as `<name>.ita_ad.m4a`.
 
@@ -422,6 +427,46 @@ The proxy can be HTTP or SOCKS5. Use `socks5h://` to resolve DNS through the pro
 http  = "socks5h://localhost:1080"
 https = "socks5h://user:pass@localhost:1080"
 ```
+
+## VPN
+
+Route VibraVid through a node of your VPN provider (v2rayN today): VibraVid runs a mihomo core with the node you pick,
+so each run can use a different country. Setup, step by step: [VPN](vpn.md).
+
+```toml
+[VPN]
+provider = "v2rayn"
+node = ""
+port = 0
+
+[VPN.v2rayn]
+path = 'C:\Tools\v2rayN-windows-64'
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `provider` | `"v2rayn"` | Where the nodes come from; its settings go in `[VPN.<provider>]` |
+| `node` | `""` | `""` = off; a country (`IT`, `Japan`), part of a node name, several with commas (`JP,US`) or `active`. When set it replaces `[REQUESTS.proxy]`; `proxy_scope` still applies. CLI: `--vpn` |
+| `port` | `0` | Local port of the core (`0` = any free port) |
+| `v2rayn.path` | `""` | v2rayN folder (with `guiConfigs` and `bin`) |
+
+## RESTREAM
+
+Watch a title on Jellyfin without downloading it: the web GUI gets an **Add to Jellyfin** button, which writes a small
+`.strm` file in the library. Only titles without DRM. Setup, step by step: [Jellyfin](jellyfin.md).
+
+```toml
+[RESTREAM]
+enabled = false
+base_url = ""
+output = ""
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `enabled` | `false` | Shows the buttons and answers the player |
+| `base_url` | `""` | Address of the VibraVid web GUI as Jellyfin **and** your devices reach it, e.g. `http://192.168.1.10:8000`. Not `localhost` |
+| `output` | `""` | Folder of the `.strm` files. Empty = the same library as the downloads |
 
 ## DRM
 

@@ -109,7 +109,7 @@ class ISM_Downloader(BaseDownloader):
         seen: dict[str, set] = {DRMType.WIDEVINE: set(), DRMType.PLAYREADY: set()}
 
         for s in streams:
-            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False)):
+            if not (getattr(s, "selected", False) or getattr(s, "dv_companion", False) or getattr(s, "extra_quality", "")):
                 continue
 
             drm = getattr(s, "drm", None)
@@ -249,6 +249,10 @@ class ISM_Downloader(BaseDownloader):
         no_match = self._no_match_result()
         if no_match is not None:
             return no_match
+
+        without_download = self._without_download()
+        if without_download is not None:
+            return without_download
 
         # ── DRM key fetch ─────────────────────────────────────────────────────
         raw_ism = (

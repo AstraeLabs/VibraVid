@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 indice = 13
 _useFor = "Film_Serie"
+_service = {"label": "TIMvision", "login": "required"}
 
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

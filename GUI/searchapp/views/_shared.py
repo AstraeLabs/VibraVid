@@ -11,9 +11,12 @@ import time
 import uuid
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.contrib import messages
 from django.http import HttpRequest, HttpResponse
+from django.http.request import validate_host
 from django.shortcuts import redirect
 from django.utils import timezone
 from searchapp.api import get_api, get_available_sites, get_site_categories
@@ -30,6 +33,7 @@ from VibraVid.core.utils.audio_selection import (
     filter_series_audio,
     normalize_audio_language,
 )
+from VibraVid.restream import base_url, setup_problem
 from VibraVid.services._base.site_extra_args import (
     get_site_extra_args_schema as get_site_extra_args_schema,
 )
@@ -74,7 +78,7 @@ _DIRECT_KINDS = {'movie', 'song', 'book'}
 _FILTER_GROUPS = {'album': 'song'}
 _update_check_cache: dict = {}
 _UPDATE_CHECK_TTL = 3600
-__all__ = ['_recent_webhooks', '_recent_webhooks_lock', '_WEBHOOK_DEDUP_WINDOW', '_GLOBAL_SEARCH_TIMEOUT', '_is_recent_webhook', '_mark_native_webhook_seen', '_MEDIA_KINDS', '_DIRECT_KINDS', '_FILTER_GROUPS', '_is_anime_source', '_media_item_to_display_dict', '_accepts_audio_format', '_to_bool', '_resolve_global_sites', '_run_global_search', '_log_gui_equivalent_command', '_run_download_in_thread', '_handle_series_download', '_tag_anime_entries', '_update_single_item', '_conf_dir', '_update_check_cache', '_UPDATE_CHECK_TTL']
+__all__ = ['_recent_webhooks', '_recent_webhooks_lock', '_WEBHOOK_DEDUP_WINDOW', '_GLOBAL_SEARCH_TIMEOUT', '_is_recent_webhook', '_mark_native_webhook_seen', '_MEDIA_KINDS', '_DIRECT_KINDS', '_FILTER_GROUPS', '_is_anime_source', '_media_item_to_display_dict', '_accepts_audio_format', '_to_bool', '_resolve_global_sites', '_run_global_search', '_log_gui_equivalent_command', '_run_download_in_thread', '_strm_problem', '_handle_series_download', '_tag_anime_entries', '_update_single_item', '_conf_dir', '_update_check_cache', '_UPDATE_CHECK_TTL']
 
 
 def _mark_task_failed(download_id: str, title: str, site: str, media_type: str, error: str) -> None:
@@ -247,13 +251,31 @@ def _log_gui_equivalent_command(site: str, item_payload: dict[str, Any], season:
         pass
 
 
+def _strm_options(site: str, item_payload: dict[str, Any], season: str | None, quality: str | None, audio_filter: str | None) -> dict[str, Any]:
+    """Run options that add the title to Jellyfin as a ``.strm`` instead of downloading it (see ``VibraVid.restream``)."""
+    source = {"site": site, "payload": item_payload, "season": season, "quality": quality, "audio_filter": audio_filter}
+    return {"strm": source, "exact_episode": True}
+
+
+def _strm_problem(item_payload: dict[str, Any]) -> str | None:
+    """Why this title cannot be added to Jellyfin, or None."""
+    kind = _MEDIA_KINDS.get(str(item_payload.get("type") or "").strip().lower(), "movie" if item_payload.get("is_movie") else "series")
+    if kind not in ("movie", "series"):
+        return "Only films and series can be added to Jellyfin."
+    problem = setup_problem()
+    host = urlsplit(base_url()).hostname
+    if not problem and not validate_host(host, settings.ALLOWED_HOSTS):
+        problem = f"VibraVid refuses requests for {host}: add it to the ALLOWED_HOSTS variable and restart."
+    return problem
+
+
 def _run_download_in_thread(
     site: str, item_payload: dict[str, Any], season: str = None, episodes: str = None,
     media_type: str = "Film", output_path: str = None, audio_format: str = None,
     poster: str = None, _submit: bool = True, _metadata: list | None = None,
     _batch_id: str | None = None, quality: str | None = None,
     manual_tracks: bool = False, audio_language: str | None = None,
-    strict_audio: bool = False,
+    strict_audio: bool = False, strm: bool = False,
 ) -> concurrent.futures.Future | Callable[[], bool]:
     """Register a job, then submit it or return its worker for a sequential batch."""
     from VibraVid.core.utils.quality import normalize_quality
@@ -284,6 +306,7 @@ def _run_download_in_thread(
         "audio_filter": audio_filter,
         "video_quality": None if manual_tracks else quality,
         "manual_tracks": bool(manual_tracks),
+        **(_strm_options(site, item_payload, season, quality, audio_filter) if strm else {}),
     })
     planned_episodes = None
     if season and str(season).isdigit() and episodes:
@@ -392,7 +415,8 @@ def _run_download_in_thread(
             if output_path:
                 context_tracker.output_path = output_path
 
-            _log_gui_equivalent_command(site, item_payload, season, episodes)
+            if not strm:  # the CLI has no equivalent of "Add to Jellyfin"
+                _log_gui_equivalent_command(site, item_payload, season, episodes)
             logger.debug("[_task] Calling api.start_download with: season=%s, episodes=%s, output_path=%s, audio_format=%s", season, episodes, output_path, audio_format,)
             if audio_format and _accepts_audio_format(api.start_download):
                 provider_result = api.start_download(
@@ -491,6 +515,13 @@ def _handle_series_download(request: HttpRequest) -> HttpResponse:
     except (ValueError, TypeError):
         messages.error(request, "Error parsing the data.")
         return redirect("search_home")
+
+    if request.POST.get("strm") == "on":
+        problem = _strm_problem(item_payload)
+        if problem:
+            messages.error(request, problem)
+            return redirect("search_home")
+        track_options["strm"] = True
 
     media_type = (item_payload.get("type") or "tv").lower()
 

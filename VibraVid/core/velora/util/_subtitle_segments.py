@@ -128,7 +128,7 @@ def merge_vtt_segments(segment_texts: list[str], durations: list[float] | None =
     return _merge_cue_segments(per_segment, logger, durations=durations)
 
 
-def _ts_to_seconds(hh: str, mm: str, ss: str, ms: str) -> float:
+def vtt_time_to_seconds(hh: str, mm: str, ss: str, ms: str) -> float:
     """Convert a WebVTT cue timestamp to seconds."""
     return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(ms) / 1000.0
 
@@ -170,8 +170,8 @@ def _extract_vtt_cues(text: str):
             m = _CUE_TIME_RE.match(lines[i].strip())
             if not m:
                 continue
-        start = _ts_to_seconds(m.group(1), m.group(2), m.group(3), m.group(4))
-        end = _ts_to_seconds(m.group(6), m.group(7), m.group(8), m.group(9))
+        start = vtt_time_to_seconds(m.group(1), m.group(2), m.group(3), m.group(4))
+        end = vtt_time_to_seconds(m.group(6), m.group(7), m.group(8), m.group(9))
         i += 1
         body = []
         while i < n and lines[i].strip():

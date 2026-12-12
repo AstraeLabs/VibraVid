@@ -98,10 +98,11 @@ def _iter_top_boxes(data: bytes):
         off += size
 
 
-def _parse_sidx_refs(box: bytes, box_offset: int, hdr: int) -> list[tuple[int, int]]:
-    """Absolute ``(start, size)`` of every subsegment a (flat) ``sidx`` references."""
+def _parse_sidx_refs(box: bytes, box_offset: int, hdr: int) -> list[tuple[int, int, float]]:
+    """Absolute ``(start, size, seconds)`` of every subsegment a (flat) ``sidx`` references."""
     b = box[hdr:]
     version = b[0]
+    timescale = int.from_bytes(b[8:12], "big")
     p = 12  # version/flags + reference_ID + timescale
     if version == 0:
         first_offset = int.from_bytes(b[p + 4:p + 8], "big")
@@ -112,54 +113,63 @@ def _parse_sidx_refs(box: bytes, box_offset: int, hdr: int) -> list[tuple[int, i
     count = int.from_bytes(b[p + 2:p + 4], "big")
     p += 4
     pos = box_offset + len(box) + first_offset
-    refs: list[tuple[int, int]] = []
+    refs: list[tuple[int, int, float]] = []
     for _ in range(count):
         ref = int.from_bytes(b[p:p + 4], "big")
+        ticks = int.from_bytes(b[p + 4:p + 8], "big")
         p += 12
         if ref & 0x80000000:  # hierarchical sidx -> not a flat moof list
             return []
         size = ref & 0x7FFFFFFF
-        refs.append((pos, size))
+        refs.append((pos, size, ticks / timescale if timescale else 0.0))
         pos += size
     return refs
+
+
+def read_sidx_index(media_url: str, headers: dict, request_timeout: int) -> tuple[int, list[tuple[int, int, float]]]:
+    """``(header size, [(start, size, seconds)])`` of a single-file fragmented MP4, from its ``sidx`` box; ``(0, [])`` when it has no usable one."""
+    head = b""
+    want = 256 * 1024
+    with create_client(headers=headers, timeout=request_timeout, follow_redirects=True) as c:
+        for _ in range(4):
+            probe_headers = dict(headers)
+            probe_headers["Range"] = f"bytes=0-{want - 1}"
+            r = c.get(media_url, headers=probe_headers)
+            if r.status_code != 206:
+                logger.debug(f"DASH sidx-split skipped | url={media_url} | status={r.status_code}")
+                return 0, []
+
+            head = r.content
+            sidx = next(((o, s, h) for o, t, s, h in _iter_top_boxes(head) if t == b"sidx"), None)
+            if sidx is None:
+                if any(t == b"moof" for _o, t, _s, _h in _iter_top_boxes(head)) or len(head) < want:
+                    logger.debug(f"DASH sidx-split skipped | url={media_url} | no sidx before first moof")
+                    return 0, []
+            elif sidx[0] + sidx[1] <= len(head):
+                break
+            want *= 4
+        else:
+            return 0, []
+
+    off, size, hdr = sidx
+    refs = _parse_sidx_refs(head[off:off + size], off, hdr)
+    if not refs:
+        logger.debug(f"DASH sidx-split skipped | url={media_url} | empty/hierarchical sidx")
+        return 0, []
+    return off, refs
 
 
 def build_dash_sidx_segments(media_url: str, headers: dict, chunk_size: int, request_timeout: int) -> tuple[list[dict], int]:
     """Return ``(chunks, total_size)`` for a single-file fragmented-MP4 asset, split on the ``sidx``'s moof+mdat boundaries (grouped to ~``chunk_size``)."""
     try:
-        head = b""
-        want = 256 * 1024
-        with create_client(headers=headers, timeout=request_timeout, follow_redirects=True) as c:
-            for _ in range(4):
-                probe_headers = dict(headers)
-                probe_headers["Range"] = f"bytes=0-{want - 1}"
-                r = c.get(media_url, headers=probe_headers)
-                if r.status_code != 206:
-                    logger.debug(f"DASH sidx-split skipped | url={media_url} | status={r.status_code}")
-                    return [], 0
-                
-                head = r.content
-                sidx = next(((o, s, h) for o, t, s, h in _iter_top_boxes(head) if t == b"sidx"), None)
-                if sidx is None:
-                    if any(t == b"moof" for _o, t, _s, _h in _iter_top_boxes(head)) or len(head) < want:
-                        logger.debug(f"DASH sidx-split skipped | url={media_url} | no sidx before first moof")
-                        return [], 0
-                elif sidx[0] + sidx[1] <= len(head):
-                    break
-                want *= 4
-            else:
-                return [], 0
-
-        off, size, hdr = sidx
-        refs = _parse_sidx_refs(head[off:off + size], off, hdr)
+        _, refs = read_sidx_index(media_url, headers, request_timeout)
         if not refs:
-            logger.debug(f"DASH sidx-split skipped | url={media_url} | empty/hierarchical sidx")
             return [], 0
 
         total_size = refs[-1][0] + refs[-1][1]
         ranges: list[tuple[int, int]] = []
         start, acc = refs[0][0], 0
-        for ref_start, ref_size in refs:
+        for ref_start, ref_size, _seconds in refs:
             acc += ref_size
             if acc >= chunk_size:
                 ranges.append((start, ref_start + ref_size - 1))

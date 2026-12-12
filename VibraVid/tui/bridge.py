@@ -13,9 +13,9 @@ from typing import NamedTuple
 
 from VibraVid.core.ui.pair_codes import BrokerSink, bind_pair_sink
 from VibraVid.services._base import load_search_functions
+from VibraVid.services._base.site_loader import service_meta
 
 logger = logging.getLogger(__name__)
-LOGIN_REQUIRED = ("amazon_music", "crunchyroll", "timvision")
 SCOPE_USE_FOR = {"anime": {"anime"}, "film": {"film_serie"}, "serie": {"film_serie", "serie", "anime"}, "music": {"song"}}
 
 
@@ -172,8 +172,8 @@ def available_adapters() -> list[str]:
 
 
 def has_login(site: str) -> bool:
-    """Whether *site* needs no account, or has a credential in login.toml or a cached session."""
-    if site not in LOGIN_REQUIRED:
+    """Whether *site* needs no account (no ``"login": "required"`` in its ``_service``), or has a credential in login.toml or a cached session."""
+    if service_meta(site).get("login") != "required":
         return True
 
     from VibraVid.tui.screens.settings import service_is_set_up

@@ -4,6 +4,8 @@ import importlib
 import logging
 import os
 
+from VibraVid.services._base.site_loader import service_for_alias, service_names
+
 from .base import BaseStreamingAPI
 
 logger = logging.getLogger(__name__)
@@ -39,16 +41,7 @@ _PREFERRED_ORDER = [
     "youtube",
     "youtube_music",
 ]
-_OPTIONAL_EXTERNAL = {"primevideo", "appletv", "paramountplus", "amazon_music", "disney", "hbomax", "nowtvit", "netflix", "justwatch"}
 _SITE_CATEGORIES: dict[str, str] = {}
-_SITE_ALIASES: dict[str, str] = {
-    "discovery": "aurora",
-    "nove": "aurora",
-    "foodnetwork": "aurora",
-    "homegardentv": "aurora",
-    "realtime": "aurora",
-    "dmax": "aurora",
-}
 __all__ = [
     "get_available_sites",
     "get_api",
@@ -112,8 +105,8 @@ def _initialize_registry():
             api_cls._indice = idx
             new_registry[module_name] = api_cls
         except Exception as e:
-            if module_name in _OPTIONAL_EXTERNAL and isinstance(e, ModuleNotFoundError):
-                logger.info("'%s' not available in this checkout (optional external service)", module_name)
+            if isinstance(e, ModuleNotFoundError) and module_name not in service_names():
+                logger.info("'%s' not available in this checkout (its service is in no imp_service source)", module_name)
                 continue
 
             err = f"{module_name}: {type(e).__name__}: {e}"
@@ -198,9 +191,11 @@ def reset_site_categories_cache() -> None:
 
 
 def normalize_site(site: str) -> str:
-    """Return the canonical GUI provider identifier, accepting legacy aliases."""
+    """Return the canonical GUI provider identifier, accepting the aliases a service lists in its ``_service``."""
     site_lower = site.lower().strip()
-    return _SITE_ALIASES.get(site_lower, site_lower)
+    if site_lower in service_names():
+        return site_lower
+    return service_for_alias(site_lower) or site_lower
 
 
 def get_api(site: str) -> BaseStreamingAPI:

@@ -207,6 +207,7 @@
 		</script>
 
         {{ audio_language_config|json_script:"cn-audio-config" }}
+        {% if restream_enabled %}<script src="{% static 'searchapp/jellyfin.js' %}?v={{ app_version }}"></script>{% endif %}
         <script src="{% static 'searchapp/audio_languages.js' %}?v={{ app_version }}&audio_ui=2"></script>
         <script src="{% static 'searchapp/quality.js' %}?v={{ app_version }}"
                 data-quality-url="{% url 'available_qualities' %}"

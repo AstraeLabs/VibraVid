@@ -13,7 +13,7 @@ from searchapp.api.base import Entries
 from VibraVid.core.utils.audio_selection import audio_language_context, normalize_audio_language
 
 from ..forms import DownloadForm
-from ._shared import _run_download_in_thread
+from ._shared import _run_download_in_thread, _strm_problem
 
 logger = logging.getLogger(__name__)
 __all__ = ['series_metadata', 'start_download', 'available_qualities']
@@ -131,6 +131,12 @@ def start_download(request: HttpRequest) -> HttpResponse:
     options = {"manual_tracks": True} if manual_tracks else {}
     if audio_language:
         options["audio_language"] = audio_language
+    if form.cleaned_data["strm"]:
+        problem = _strm_problem(item_payload)
+        if problem:
+            messages.error(request, problem)
+            return redirect("search_home")
+        options["strm"] = True
     _run_download_in_thread(source_alias, item_payload, season, episode, media_type,
                             audio_format=audio_format, quality=quality, **options)
     return redirect("download_dashboard")

@@ -20,6 +20,7 @@ from .downloader import download_film, download_series
 
 indice = 10
 _useFor = "Film_Serie"
+_service = {"label": "La7"}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

@@ -1,35 +1,57 @@
 # 15.09.26
 
 import argparse
+import inspect
 import json
 import logging
 import shlex
 from contextlib import contextmanager
 
-from VibraVid.utils import config_manager
+from rich.console import Console
 
-from .site_loader import load_search_functions
+from VibraVid.core.ui.tracker import context_tracker
+from VibraVid.utils import config_manager, disk_cache
 
+from .site_loader import load_search_functions, service_meta
+
+console = Console()
 logger = logging.getLogger(__name__)
 _LOGIN_NON_CREDENTIAL_KEYS = {"cdm", "args", "country", "region", "locale", "profile", "process"}
 _PROCESS_SWITCHES = ("live_mux", "live_decrypt", "rebase_tfdt")
+_SHARED_SITE_DESTS = ("extra_video",)  # the options every service takes in its login.toml args (_register_shared_site_args)
+
+
+class SiteLoginError(Exception):
+    """``--login`` cannot run for this service: it has no such login, or not with its current options."""
+
+
+def _register_shared_site_args(parser: argparse.ArgumentParser) -> list[str]:
+    """The options every service takes in its login.toml ``args``, beside its own ``register_cli_args``: they apply to every download of that service."""
+    if "--extra-video" in parser._option_string_actions:
+        return []
+    parser.add_argument("--extra-video", dest="extra_video", default=None, metavar="QUALITIES", help='Also save every download of this service at these qualities, one file each with the same audio and subtitles (e.g. "1080p" or "1080p,720p")')
+    return ["extra_video"]
+
+
+def _site_args_parser(site: str) -> tuple[argparse.ArgumentParser, list[str]]:
+    """A parser of the options *site* takes in its login.toml ``args``: its own ``register_cli_args`` ones, then the shared ones."""
+    lazy = load_search_functions().get(f"{site}_search")
+    module = lazy.get_module() if lazy else None
+    register = getattr(module, "register_cli_args", None) if module else None
+    mini_parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    dests = list(register(mini_parser) or []) if callable(register) else []
+    dests += _register_shared_site_args(mini_parser)
+    return mini_parser, dests
 
 
 def parse_site_extra_args(site: str, raw: str) -> dict:
     """
-    Parse a free-text CLI-style string  using the target site's own register_cli_args(parser), the same argparse definitions the CLI already uses.
+    Parse a free-text CLI-style string  using the target site's own register_cli_args(parser), the same argparse definitions the CLI already uses, plus the shared options (``--extra-video``).
     """
     if not raw or not raw.strip():
         return {}
 
-    lazy = load_search_functions().get(f"{site}_search")
-    module = lazy.get_module() if lazy else None
-    register = getattr(module, "register_cli_args", None) if module else None
-    if not callable(register):
-        return {}
-
-    mini_parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
-    dests = list(register(mini_parser) or [])
+    mini_parser, dests = _site_args_parser(site)
 
     try:
         tokens = shlex.split(raw)
@@ -38,22 +60,22 @@ def parse_site_extra_args(site: str, raw: str) -> dict:
         raise ValueError(f"Invalid custom option for '{site}': {e}") from e
 
     # dests such as season/episode are registered by the main parser, not by the mini parser
-    return {dest: getattr(parsed, dest) for dest in dests if hasattr(parsed, dest)}
+    # A shared option is there only when written, so a service sees the same options as before
+    return {
+        dest: getattr(parsed, dest)
+        for dest in dests
+        if hasattr(parsed, dest) and not (dest in _SHARED_SITE_DESTS and getattr(parsed, dest) is None)
+    }
 
 
 def get_site_extra_args_schema(site: str) -> list[dict]:
     """
-    Introspect the target site's register_cli_args(parser)
+    Introspect the target site's register_cli_args(parser), plus the shared options every service takes (``--extra-video``)
     """
-    lazy = load_search_functions().get(f"{site}_search")
-    module = lazy.get_module() if lazy else None
-    register = getattr(module, "register_cli_args", None) if module else None
-    if not callable(register):
+    if load_search_functions().get(f"{site}_search") is None:
         return []
 
-    mini_parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
-    register(mini_parser)
-
+    mini_parser, _ = _site_args_parser(site)
     args = []
     for action in mini_parser._actions:
         flags = [f for f in action.option_strings if f.startswith("--")] or list(action.option_strings)
@@ -93,17 +115,58 @@ def get_site_interactive_login(site: str):
     return hook if callable(hook) else None
 
 
-def interactive_login_available(site: str) -> bool:
-    """The site's ``interactive_login()`` hook is present and the site is usable right now (all required keys are present)."""
+def interactive_login_available(site: str, options: dict | None = None) -> bool:
+    """The site's ``interactive_login()`` hook is usable with *options* (default: its ``args`` in login.toml), e.g. only some --country have one."""
     lazy = load_search_functions().get(f"{site}_search")
     module = lazy.get_module() if lazy else None
     check = getattr(module, "interactive_login_available", None) if module else None
-    return bool(check(resolve_persisted_site_options(site))) if callable(check) else True
+    return bool(check(resolve_persisted_site_options(site) if options is None else options)) if callable(check) else True
 
 
 def site_can_pair(site: str) -> bool:
     """'Log in / pair device' makes sense for this site: it has ``interactive_login()`` and it is usable right now."""
     return get_site_interactive_login(site) is not None and interactive_login_available(site)
+
+
+def _site_label(site: str) -> str:
+    return service_meta(site).get("label") or site
+
+
+def run_site_login(site: str, kind: str | None = None) -> bool:
+    """``--login``: the site's ``interactive_login()`` now, as 'Log in / pair device' in the GUI/TUI; *kind* picks one of several logins (amazon_music: tv, phone)."""
+    hook = get_site_interactive_login(site)
+    options = {**resolve_persisted_site_options(site), **(context_tracker.site_options or {})}
+    if hook is None:
+        raise SiteLoginError(f"{_site_label(site)} has no device pairing or interactive login: its credentials go in the [{site}] section of {config_manager.login_file_path}")
+    if not interactive_login_available(site, options):
+        raise SiteLoginError(f"{_site_label(site)} has no interactive login with these options (e.g. --country)")
+    if not kind:
+        return hook() is not False
+
+    try:
+        takes_kind = bool(inspect.signature(hook).parameters)
+    except (TypeError, ValueError):  # compiled hook without a readable signature: let it answer
+        takes_kind = True
+    if not takes_kind:
+        raise SiteLoginError(f"{_site_label(site)} has a single login: use --login without '{kind}'")
+    return hook(kind) is not False
+
+
+def run_site_logout(site: str) -> bool:
+    """``--logout``: the site's ``logout()`` hook, else its saved sessions (cached files) and ``tv_login = false``; credentials typed in login.toml stay."""
+    lazy = load_search_functions().get(f"{site}_search")
+    module = lazy.get_module() if lazy else None
+    hook = getattr(module, "logout", None) if module else None
+    if callable(hook):
+        return hook() is not False
+
+    removed = disk_cache.clear_service(site)
+    console.print(f"[cyan][+][/cyan] [white]{_site_label(site)}: removed {removed} saved session file(s)[/white]")
+    if config_manager.login.get_bool(site, "tv_login", default=False):
+        config_manager.login.set_key(site, "tv_login", False)
+        config_manager.save_login()
+        console.print(f"[cyan][+][/cyan] [white]tv_login = false saved in[/white] [green]{config_manager.login_file_path}[/green]")
+    return True
 
 
 def get_site_login_status(site: str) -> dict | None:

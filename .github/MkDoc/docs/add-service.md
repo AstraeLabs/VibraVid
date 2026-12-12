@@ -23,6 +23,19 @@ indice = 900            # position in the CLI/GUI site list; pick a free number,
 _useFor = "Film_Serie"  # Anime, Film_Serie, Live, Serie, Song or Tor
 ```
 
+Optional: describe the service in a `_service` dict. It is read without importing the module (it must be a plain literal: no names, no calls), and an unknown key or a wrong value is logged as a warning and ignored:
+
+```python
+_service = {
+    "label": "My Service",        # name shown in the GUI/TUI (default: the folder name, capitalised)
+    "tmdb_tv": True,              # its season/episode numbering lines up with TMDB (see Metadata below)
+    "login": "required",          # "required": global searches skip it until it has a login; or "optional"
+    "aliases": ["mysvc", "my"],   # other names accepted for it in the GUI (e.g. the channels of one service)
+}
+```
+
+Every key is optional; leave out what does not apply. Nothing about a service has to be added to the core, so a service of an external `imp_service` folder or repository declares the same dict.
+
 To keep a service out of the CLI, TUI and GUI while you build it, list its folder name in `hidden_services` ([configuration](configuration.md#default)); it is not loaded at all until you remove it.
 
 The folder name must be a valid Python identifier if any code references it with a literal import (`from VibraVid.services.<name>.scrapper import X`). The loader itself works with any name; for other names resolve submodules dynamically with `resolve_service_submodule(module_name, submodule)` (`VibraVid/services/_base/site_loader.py`), see the GUI adapter below.
@@ -65,6 +78,7 @@ No fixed pattern (credential logins, static tokens, session cookies, sometimes s
 - **A fresh HTTP client per request drops cookies** from earlier responses. Capture the session cookie after login (`dict(http_client.cookies)`) and pass `cookies=...` to every later `create_client(...)`.
 - **A "web session" and an "app/API session" can be unrelated logins** on the same domain. If an endpoint returns empty/short data despite a valid session, check whether it belongs to a different auth path.
 - For IP/region use `VibraVid.utils.http_client.get_my_location()` (cached in `.cache/ip.json`).
+- **Device / interactive login**: define `interactive_login()` in `__init__.py` (pair a TV code, or ask what the login needs) and the CLI `--login`, the GUI/TUI **Log in / pair device** and `--server ... --login` all call it. With several logins take the type as the first parameter (`def interactive_login(kind=None)`, `None` = ask), it receives `--login TYPE`. Optional: `interactive_login_available(options) -> bool` when only some options have it (e.g. one `--country`), and `logout() -> bool` when forgetting the login needs more than the default (the service's `.cache` files removed and `tv_login = false`). Do not register your own `--login` / `--logout` in `register_cli_args`: they are the core's.
 
 ### Metadata (`scrapper.py`)
 
@@ -74,7 +88,7 @@ Fill `VibraVid.services._base.object.Episode`/`Season` (CLI) or the GUI's `Entri
 - **`slug` must be a human-readable title slug, never an opaque content ID**: TMDB year/poster lookups use it as the search key and silently miss otherwise.
 - **Prefer the site's own release year over a TMDB guess**; the TMDB slug/name lookup is only a fallback.
 - **If the year is unknown, use the string `"9999"`**: `EntriesManager.add()` treats it as the trigger for the TMDB year lookup (current year if no key or no match). An empty year skips the fallback (`VibraVid/services/_base/object.py`).
-- **TV/series services: add the module name to `_TV_MATCH_SITES`** in `VibraVid/services/_base/tmdb_artwork.py`. Series/episode TMDB matching (artwork, season names) is gated by it; without it `resolve_series_tmdb_id()` returns `None` even with a key. Movies have no allowlist.
+- **TV/series services: declare `"tmdb_tv": True` in `_service`** ([Registration](#registration-auto-discovery)) when the site numbers seasons and episodes like TMDB. Series/episode TMDB matching (artwork, season names) is gated by it; without it `resolve_series_tmdb_id()` returns `None` even with a key. Leave it out for sites with their own numbering (daily shows, archives by date): a wrong match puts another show's artwork on the files. Movies have no allowlist.
 
 ### Building the download (`downloader.py`)
 

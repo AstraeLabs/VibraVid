@@ -12,7 +12,7 @@ from VibraVid.core.ui.bar_manager import console
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.velora.util.formatting import parse_time_scalar
 from VibraVid.utils.os import internet_manager
-from VibraVid.utils.system.proc import log_command
+from VibraVid.utils.system.proc import log_command, terminate_process
 
 logger = logging.getLogger(__name__)
 terminate_flag = threading.Event()
@@ -258,24 +258,6 @@ def parse_output_line(line: str) -> dict:
     except Exception as e:
         logger.error(f"Error parsing line: {line} - {e}")
         return {}
-
-
-def terminate_process(process):
-    """
-    Function to terminate a subprocess if it's still running.
-
-    Parameters:
-        process (subprocess.Popen): The subprocess to terminate.
-    """
-    try:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=2.0)
-            except Exception:
-                process.kill()
-    except Exception as e:
-        logger.error(f"Failed to terminate process: {e}")
 
 
 def capture_ffmpeg_real_time(

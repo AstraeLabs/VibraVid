@@ -5,6 +5,8 @@ import re
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote
 
+from VibraVid.core.manifest._utils import parse_iso_duration
+
 logger = logging.getLogger(__name__)
 
 _AD_PATH_RE = re.compile(
@@ -12,9 +14,6 @@ _AD_PATH_RE = re.compile(
     re.IGNORECASE,
 )
 _PLUTO_EXPLICIT_AD_RE = re.compile(r"ad_bumper|ad%2f|ad/creative", re.IGNORECASE)
-_DURATION_RE = re.compile(
-    r"^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?)?$"
-)
 _CUE_OUT_RE = re.compile(r"#EXT-X-CUE-OUT(?:-CONT)?:?(.*)$")
 _CUE_IN_RE = re.compile(r"#EXT-X-CUE-IN")
 _DATERANGE_RE = re.compile(r"#EXT-X-DATERANGE:([^\r\n]+)")
@@ -24,21 +23,6 @@ _ID_TS_SUFFIX_RE = re.compile(r"^(.*)-(\d{10,})$")
 _HLS_AD_URL_RE = re.compile(r"ad_bumper|ad%2f|/creative/|47_ad|[_/]dai[_/]|[_/]ssai[_/]|[_/]ad[_/]", re.IGNORECASE)
 _ISM_AD_ATTR_RE = re.compile(r"ad[_-]?bumper|preroll|midroll|postroll|/creative/|[_/]ads?[_/]|[_-]ads?[_-]", re.IGNORECASE)
 _CLIP_ID_RE = re.compile(r"/clip/([^/_]+)")
-
-
-def _parse_iso_duration(value: str | None) -> float:
-    match = _DURATION_RE.match((value or "").strip())
-    if not match:
-        return 0.0
-    years, months, days, hours, minutes, seconds = match.groups()
-    return (
-        int(years or 0) * 365 * 86400
-        + int(months or 0) * 30 * 86400
-        + int(days or 0) * 86400
-        + int(hours or 0) * 3600
-        + int(minutes or 0) * 60
-        + float(seconds or 0)
-    )
 
 
 def _local(tag: str) -> str:
@@ -109,7 +93,7 @@ def _decide_dash_periods(content: str) -> dict:
             {
                 "idx": idx,
                 "prefix": _period_id_prefix(period.get("id")),
-                "duration": _parse_iso_duration(period.get("duration")),
+                "duration": parse_iso_duration(period.get("duration")),
                 "has_video": has_video,
                 "has_audio": has_audio,
                 "langs": langs,

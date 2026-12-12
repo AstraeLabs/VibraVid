@@ -35,18 +35,19 @@ python manual.py -i streamingcommunity --search "batman" --year "1990-2015" # ra
 ## Track selection and output
 
 ```bash
-python manual.py ... -sv 1080                  # video
+python manual.py ... -sv 1080                  # video (also 4k, 2k)
 python manual.py ... -sa "eng"                 # audio language (long form: --audio-langs)
 python manual.py ... -ss "eng"                 # subtitles (long form: --sub-langs)
 python manual.py ... -ss "ita_forced"          # only the forced subtitle track
 python manual.py ... -ss "ita_forced|eng_sdh"  # flags per language: forced, cc, sdh, hi (combinable: "ita_forced_sdh")
 python manual.py ... -sa "deu" --skip-no-match # skip the whole download if the filter matches no track
+python manual.py ... -sv best --extra-video 1080p # also a 1080p copy with the same audio and subtitles
 python manual.py ... --extension mp4           # container (overrides PROCESS.extension for this run)
 ```
 
 Full filter syntax: [Stream selection filters](configuration.md#stream-selection-filters).
 
-Every download option (`-sv/-sa/-ss`, `--extension`, `--use_proxy`, `--proxy-scope`, `--close-console`, `--max-speed`, `--sidecars`, `--metadata-provider`, `--cdm`, ...) applies **to this run only**: `config.toml` is never written. All of them are checked before the search starts, and every problem is printed at once (for example `-sv "r=1080p"`: the native `r=` takes the height in pixels, `r=1080`). The GUI and the TUI apply the same options through the same check.
+Every download option (`-sv/-sa/-ss`, `--extension`, `--use_proxy`, `--proxy-scope`, `--vpn`, `--close-console`, `--max-speed`, `--sidecars`, `--metadata-provider`, `--cdm`, ...) applies **to this run only**: `config.toml` is never written. All of them are checked before the search starts, and every problem is printed at once (for example `-sv "r=1080p"`: the native `r=` takes the height in pixels, `r=1080`). The GUI and the TUI apply the same options through the same check.
 
 ## Console, proxy, progress
 
@@ -57,6 +58,10 @@ python manual.py -i ... --close-console true                          # close it
 python manual.py -i ... --use_proxy                                   # configured proxy, default scope
 python manual.py -i ... --use_proxy --proxy-scope down                # only downloads (Velora)
 python manual.py -i ... --use_proxy --proxy-scope scrap               # only scraping
+
+python manual.py --vpn-list                                           # nodes of the VPN provider, by country
+python manual.py -i ... --vpn JP                                      # this run through a Japanese VPN node
+python manual.py -i ... --vpn JP,US --proxy-scope scrap               # fastest JP/US node, only for scraping
 
 python manual.py -i ... --plain-progress                              # one line per track every 5s, e.g.
 #   Vid [H.264] 720p 2.4 Mbps  28%  290.2M / 1012.7M  65.27M/s  ETA 00:11
@@ -186,8 +191,12 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 |---|---|
 | `--use-curl-cffi` | Download segments via curl_cffi (browser TLS impersonation) instead of Velora, for Cloudflare-protected segments |
 | `--http-version {1.1,2,3}` | Force the HTTP version |
+| `--vpn <NODE>` | Route this run through a node of the `[VPN]` provider (e.g. v2rayN): a country (`IT`, `Japan`), part of a node name, several with commas, `active` or `off` (see [VPN](vpn.md)) |
+| `--vpn-list` | List the nodes of the `[VPN]` provider grouped by country, then exit |
 | `-o`, `--output <PATH>` | Output path for `--down` / `--yt-dlp` |
 | `--clear` | Delete the cached login/session tokens of the service given with `-i` (requires `-i`; never touches other services or `login.toml`) |
+| `--login [TYPE]` | Log in to the service given with `-i` now (TV code pairing, or what the service asks), like **Log in / pair device** in the GUI/TUI, then exit. `TYPE` only for a service with several logins. See [Log in / pair device](login.md#log-in-pair-device-login-logout) |
+| `--logout` | Forget the saved login of the service given with `-i` (its cached sessions, `tv_login = false`), then exit; credentials typed in `login.toml` stay. `--logout --login` logs in again from scratch |
 | `--key <KID:KEY>` | Hex decryption key, repeatable. With `--down` or a service run (`-i 0 --key <KID>:<KEY>`): used instead of the vault/CDM for the KIDs it covers, other KIDs resolve normally |
 | `--no-vault-cache` | Bypass the vault cache; fresh CDM license request every run |
 | `--vault-import <PATH>` | Send the keys of a [local vault](configuration.md#local-vault) `.db` (or every `vault.db` in a folder, e.g. `.cache/services`) to the server of `[DRM.vault.default]`, then exit. The server skips keys it already has. The service is the folder name under `.cache/services/`, else `--meta-site`, else `generic`. Add `--vault-import-all` to send the already imported keys again, `--vault-import-dry-run` to only count |
@@ -197,6 +206,7 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 | `--no-live-decrypt` | Disable in-flight (per-segment) decryption for this run: segments are decrypted after the download. It is on only with `process.live_decrypt` / `DOWNLOAD.use_live_decrypt` ([`process`](configuration.md#pipeline-switches-for-a-service-process) in `login.toml`, `DOWNLOAD.use_live_decrypt`) |
 | `--no-concurrent` | Download video, audio and subtitles sequentially (concurrent by default) |
 | `--skip-no-match` | Skip the download if `-sv`/`-sa`/`-ss` match no track, instead of falling back to the best |
+| `--extra-video <QUALITIES>` | Also save the title at these qualities (`"1080p"`, `"1080p,720p"`, `4k`), one file each with the same audio, subtitles and chapters: their video is downloaded together with the other tracks. See [extra qualities](#extra-qualities-extra-video) |
 | `--log-decryptor-output` | Write flux's stdout/stderr to the log, tagged with the engine name (e.g. `[FLUX]`) |
 | `--abc` | Anonymize printed KID:KEY pairs (alternating characters masked with `?`) |
 | `--hls-method AES_128\|NONE` | Override the HLS encryption method, ignoring `#EXT-X-KEY` (or supplying it). `NONE` = clear segments; `AES_128` = AES-128-CBC (pair with `--hls-key`/`--hls-iv`) |
@@ -221,6 +231,24 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 python manual.py --down "https://example.com/master.m3u8" --type hls --hls-method AES_128 \
   --hls-key "0011223344556677889900112233445566" --hls-iv "00000000000000000000000000000001" -o "./Video/clip.mkv"
 ```
+
+### Extra qualities (`--extra-video`)
+
+`--extra-video` saves the title again at other qualities, each in its own file with **the same audio, subtitles, chapters and tags** as the main one. The video of each quality comes from the same manifest and is downloaded together with the other tracks, in parallel: the track table marks it `X` with `1080p copy`, and it has its own progress bar. The audio and subtitles are downloaded once; after the merge they are copied from the main file into each copy.
+
+```bash
+python manual.py ... -sv best --extra-video 1080p          # main file e.g. 2160p, plus a 1080p copy
+python manual.py ... -sv best --extra-video "1080p, 720p"  # a list (also 4k, 2k)
+```
+
+For every download of a service, put it in the `args` of that service in `login.toml` (`args = "--extra-video 1080p"`, also from the GUI: System → Custom CLI options). `--extra-video` on the command line wins over it.
+
+- The copy is named after the main file: its quality replaces the main one when the name carries it (`%(quality)` in the name template, or the GUI quality picker), else ` [1080p]` is appended (`Title.mkv` + `Title [1080p].mkv`).
+- A quality must be in the manifest as it is (no fallback to the nearest one); the one of the main file is skipped. Among several videos of that quality the main file's preferences pick one (`prefer_h265`, `prefer_hdr10`, `codec_priority`, ...).
+- The keys are fetched once, for the main video and the copies; the CDM is chosen for the tallest of them (a 4K copy may need a higher CDM level than a 1080p main file). A copy whose video gets no key is skipped before the download.
+- With a copy the streaming mux is off: the main file is muxed after the download, then each copy.
+- A copy that fails never fails the main download: the reason is printed and the main file is kept.
+- HLS, DASH and ISM downloads only (not direct MP4 links, yt-dlp or live streams).
 
 ### Default options for a service
 

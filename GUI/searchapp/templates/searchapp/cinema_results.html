@@ -138,6 +138,9 @@
 									<input type="hidden" name="source_alias" value="{{ result.source_alias }}">
 									<input type="hidden" name="item_payload" value="{{ result.payload_json }}">
 									<button class="cn-mini" type="submit">Download</button>
+									{% if restream_enabled and result.media_kind == "movie" %}
+										<button class="cn-mini is-mark" type="submit" data-strm title="Add to Jellyfin" aria-label="Add to Jellyfin"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="m10 8 5 2.5-5 2.5zM8 21h8"/></svg></button>
+									{% endif %}
 								</form>
 							{% else %}
 								<form id="cn-detail-{{ forloop.counter }}" action="{% url 'series_detail' %}" method="post">

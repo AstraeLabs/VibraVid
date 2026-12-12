@@ -16,6 +16,7 @@ from .downloader import download_film, download_series
 indice = 12
 _useFor = "Film_Serie"
 _region = api.REGIONS
+_service = {"label": "CHILI"}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

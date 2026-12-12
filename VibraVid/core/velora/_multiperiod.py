@@ -14,6 +14,7 @@ from VibraVid.core.ui.bar_manager import DownloadBarManager
 from VibraVid.setup import get_ffmpeg_path
 from VibraVid.utils import config_manager
 
+from .util._subtitle_segments import vtt_time_to_seconds
 from .util.formatting import (
     estimate_eta as _estimate_eta,
 )
@@ -54,10 +55,6 @@ def _seg_number_from_path(path: Path) -> int:
     return 999_999_999
 
 
-def _vtt_parts_to_s(h: str, m: str, s: str, ms: str) -> float:
-    return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000.0
-
-
 def _vtt_s_to_stamp(value: float) -> str:
     value = max(0.0, value)
     h = int(value // 3600)
@@ -75,8 +72,8 @@ def _vtt_cue_bounds(text: str) -> tuple[float | None, float | None]:
         if not m:
             continue
         if first is None:
-            first = _vtt_parts_to_s(m.group(1), m.group(2), m.group(3), m.group(4))
-        last = _vtt_parts_to_s(m.group(5), m.group(6), m.group(7), m.group(8))
+            first = vtt_time_to_seconds(m.group(1), m.group(2), m.group(3), m.group(4))
+        last = vtt_time_to_seconds(m.group(5), m.group(6), m.group(7), m.group(8))
     return first, last
 
 
@@ -117,8 +114,8 @@ def _vtt_shift(text: str, offset: float) -> str:
     for line in text.splitlines():
         m = _VTT_CUE.match(line)
         if m:
-            start = _vtt_parts_to_s(m.group(1), m.group(2), m.group(3), m.group(4)) + offset
-            end = _vtt_parts_to_s(m.group(5), m.group(6), m.group(7), m.group(8)) + offset
+            start = vtt_time_to_seconds(m.group(1), m.group(2), m.group(3), m.group(4)) + offset
+            end = vtt_time_to_seconds(m.group(5), m.group(6), m.group(7), m.group(8)) + offset
             line = f"{_vtt_s_to_stamp(start)} --> {_vtt_s_to_stamp(end)}{m.group(9)}"
         out.append(line)
     return "\n".join(out)

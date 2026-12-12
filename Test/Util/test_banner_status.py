@@ -3,9 +3,11 @@
 """The labelled status items (country, platform, version, type) sit in a column to the right of the banner and are read once; the community links stay on their own line."""
 
 import io
+import platform
 
 import pytest
 from rich.console import Console
+from rich.text import Text
 
 from VibraVid.utils.console import message
 from VibraVid.utils.upload import update as updater
@@ -79,6 +81,14 @@ def test_the_status_is_read_once_however_many_pages_redraw_the_banner(monkeypatc
     assert len(calls) == 1
     assert [label for label, _ in first] == ["Geo", "Sys", "Ver", "Typ"]
     assert first[-1] == ("Typ", "[green]Source code")
+
+
+def test_the_version_names_the_python_it_runs_on(monkeypatch):
+    monkeypatch.setattr(updater, "get_execution_mode", lambda: "source_code")
+    version = Text.from_markup(dict(updater.status_info())["Ver"]).plain
+
+    assert version.endswith(f" - P {platform.python_version()}")
+    assert message.status_column(updater.status_info(), 80) != message.UNDER_BANNER_INDENT  # still right of the art on an 80-column terminal
 
 
 def test_the_links_stay_on_their_own_line_under_the_banner(monkeypatch):

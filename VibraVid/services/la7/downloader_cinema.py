@@ -2,7 +2,6 @@
 # LA7 Cinema downloader - Widevine DRM (Kodi plugin approach)
 
 import os
-import time
 
 from rich.console import Console
 
@@ -11,74 +10,13 @@ from VibraVid.core.drm.system import DRMType
 from VibraVid.services._base import Entries, movie_folder
 from VibraVid.services._base.tv_display_manager import map_movie_path
 from VibraVid.utils import config_manager, os_manager, start_message
-from VibraVid.utils.http_client import create_client, get_userAgent
+from VibraVid.utils.http_client import get_userAgent
 
 from .client import get_playback_info
+from .downloader import _build_widevine_license_info
 
 console = Console()
 extension_output = config_manager.config.get("PROCESS", "extension")
-
-WIDEVINE_LICENSE_URL = "https://la7.prod.conax.cloud/widevine/license"
-
-
-def _get_widevine_preauth_token(page_url: str) -> str | None:
-    """Get Widevine preAuthToken from la7 token endpoint (like Kodi plugin)."""
-    try:
-        with create_client(headers={"user-agent": get_userAgent(), "referer": page_url}) as client:
-            response = client.get(page_url)
-            response.raise_for_status()
-            html = response.text
-        
-            # Find preTokenUrl in page
-            import re
-            pre_token_url_match = re.search(r'preTokenUrl\s*=\s*["\']([^"\']+)["\']', html)
-            if not pre_token_url_match:
-                return None
-            
-            pre_token_url = pre_token_url_match.group(1)
-            
-            # Request token with headers (same client session)
-            headers_tok = {
-                'host': 'pat.la7.it',
-                'user-agent': get_userAgent(),
-                'accept': '*/*',
-                'accept-language': 'en,en-US;q=0.9,it;q=0.8',
-                'dnt': '1',
-                'te': 'trailers',
-                'origin': 'https://www.la7.it',
-                'referer': 'https://www.la7.it/',
-            }
-            tok_response = client.get(pre_token_url, headers=headers_tok)
-            tok_response.raise_for_status()
-            tok_data = tok_response.json()
-            return tok_data.get('preAuthToken')
-    except Exception as exc:
-        console.print(f"[yellow]Could not get Widevine preAuthToken: {exc}")
-    return None
-
-
-def _build_widevine_license_info(page_url: str) -> tuple[str, dict]:
-    """Build Widevine license URL and headers (like Kodi plugin)."""
-    tsatmp = str(int(time.time()))
-    preauth_token = _get_widevine_preauth_token(page_url)
-    
-    headers_lic = {
-        'host': 'la7.prod.conax.cloud',
-        'user-agent': get_userAgent(),
-        'accept': '*/*',
-        'accept-language': 'en,en-US;q=0.9,it;q=0.8',
-        'origin': 'https://www.la7.it',
-        'referer': 'https://www.la7.it/',
-    }
-    if preauth_token:
-        headers_lic['preAuthorization'] = preauth_token
-        console.print("[cyan]Got Widevine preAuthToken")
-    else:
-        console.print("[yellow]Could not get Widevine preAuthToken")
-    
-    license_url = f"{WIDEVINE_LICENSE_URL}?d={tsatmp}"
-    return license_url, headers_lic
-
 
 def download_film_cinema(select_title: Entries):
     start_message()

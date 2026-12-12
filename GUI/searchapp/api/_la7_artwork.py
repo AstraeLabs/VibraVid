@@ -1,4 +1,4 @@
-"""Resolve LA7Play episode artwork from program archive cards."""
+# 11.12.26
 
 import re
 from html.parser import HTMLParser

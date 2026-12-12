@@ -17,6 +17,7 @@ from .downloader import download_album_tracks, download_song
 
 indice = 14
 _useFor = "Song"
+_service = {"label": "YouTube Music"}
 console = Console()
 logger = logging.getLogger(__name__)
 entries_manager = EntriesManager()
@@ -221,6 +222,37 @@ def title_search(query: str) -> int:
     return len(entries_manager)
 
 
+class AlbumScraper:
+    """An album as the season of a series, for the shared managers."""
+
+    def __init__(self, title, artist, cover_url, year, seasons_manager):
+        self.title = title
+        self.artist = artist
+        self.cover_url = cover_url
+        self.year = year
+        self.seasons_manager = seasons_manager
+
+    def getEpisodeSeasons(self, season_number: int):
+        """Return the tracklist as episode dicts for the shared managers."""
+        season = self.seasons_manager.get_season_by_number(season_number)
+        if not season:
+            return []
+        episodes = []
+        for ep in season.episodes.episodes:
+            episodes.append({
+                "id": ep.id,
+                "name": ep.name,
+                "number": ep.number,
+                "url": ep.url,
+                "duration_seconds": ep.duration_seconds,
+                "artist": ep.artist,
+                "album": self.title,
+                "year": self.year,
+                "cover": ep.cover,
+            })
+        return episodes
+
+
 def _build_album_scraper(select_title: Entries):
     """Build album tracklist from YouTube Music album (ytmusicapi)."""
     yt = _get_ytmusic()
@@ -267,34 +299,6 @@ def _build_album_scraper(select_title: Entries):
     
     seasons_manager.add(season)
 
-    class AlbumScraper:
-        def __init__(self, title, artist, cover_url, year, seasons_manager):
-            self.title = title
-            self.artist = artist
-            self.cover_url = cover_url
-            self.year = year
-            self.seasons_manager = seasons_manager
-        
-        def getEpisodeSeasons(self, season_number: int):
-            """Return the tracklist as episode dicts for the shared managers."""
-            season = self.seasons_manager.get_season_by_number(season_number)
-            if not season:
-                return []
-            episodes = []
-            for ep in season.episodes.episodes:
-                episodes.append({
-                    "id": ep.id,
-                    "name": ep.name,
-                    "number": ep.number,
-                    "url": ep.url,
-                    "duration_seconds": ep.duration_seconds,
-                    "artist": ep.artist,
-                    "album": self.title,
-                    "year": self.year,
-                    "cover": ep.cover,
-                })
-            return episodes
-
     return AlbumScraper(scraper_title, scraper_artist, scraper_cover, scraper_year, seasons_manager)
 
 
@@ -337,34 +341,6 @@ def _build_album_scraper_ytdlp(select_title: Entries):
         season.episodes.add(Episode(**episode))
     
     seasons_manager.add(season)
-
-    class AlbumScraper:
-        def __init__(self, title, artist, cover_url, year, seasons_manager):
-            self.title = title
-            self.artist = artist
-            self.cover_url = cover_url
-            self.year = year
-            self.seasons_manager = seasons_manager
-        
-        def getEpisodeSeasons(self, season_number: int):
-            """Return the tracklist as episode dicts for the shared managers."""
-            season = self.seasons_manager.get_season_by_number(season_number)
-            if not season:
-                return []
-            episodes = []
-            for ep in season.episodes.episodes:
-                episodes.append({
-                    "id": ep.id,
-                    "name": ep.name,
-                    "number": ep.number,
-                    "url": ep.url,
-                    "duration_seconds": ep.duration_seconds,
-                    "artist": ep.artist,
-                    "album": self.title,
-                    "year": self.year,
-                    "cover": ep.cover,
-                })
-            return episodes
 
     return AlbumScraper(scraper_title, scraper_artist, scraper_cover, "", seasons_manager)
 

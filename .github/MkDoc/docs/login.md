@@ -13,6 +13,24 @@ Most services below need data from your logged-in browser session. Open the serv
 
 Every service section also has `args = ""`: options added to each download of that service (e.g. `args = "--quality 1080"`). See [Default options for a service](configuration.md#default-options-for-a-service-args).
 
+## Log in / pair device (`--login`, `--logout`)
+
+Some services log in with a code shown on screen (open the link, type the code, the TV way) or ask what they need, instead of reading cookies: for example Crunchyroll and Mediaset Infinity (Italy only).
+
+- **Web GUI / TUI**: **Log in / pair device** on the service.
+- **CLI**:
+
+```bash
+python manual.py -i crunchyroll --login            # log in / pair now, then exit
+python manual.py -i <service> --login phone        # TYPE, only for a service with several logins
+python manual.py -i crunchyroll --logout           # forget the saved login
+python manual.py -i crunchyroll --logout --login   # log in again from scratch (e.g. another account)
+```
+
+A successful login keeps the session in `.cache` and, for services that have the key, writes `tv_login = true` in the service's `login.toml` section: from then on the service uses that account by itself. There is no need to edit `tv_login` by hand: `--logout` removes the saved sessions and sets `tv_login = false`. Credentials you typed in `login.toml` (cookies, email/password) stay: remove them there.
+
+A service without such a login answers with the `login.toml` section its credentials go in. With `--server` the login runs on the server and the tokens come back to you ([Remote](remote.md#logging-in-through-the-server-login-logout)).
+
 ### Account profile (`profile`)
 
 For services with several profiles per account, `profile` picks the one to download with, instead of the profile your cookies were exported from:

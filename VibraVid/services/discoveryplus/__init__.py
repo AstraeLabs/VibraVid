@@ -15,6 +15,7 @@ from .downloader import download_film, download_live, download_series
 
 indice = 8
 _useFor = "Film_Serie"
+_service = {"label": "Discovery+", "tmdb_tv": True}
 console = Console()
 entries_manager = EntriesManager()
 table_show_manager = TVShowManager()

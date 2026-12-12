@@ -2,26 +2,13 @@
 
 import logging
 import os
-import threading
 from urllib.parse import urlparse
 
 from VibraVid.utils import config_manager
+from VibraVid.utils.disk_cache import path_lock
 from VibraVid.utils.http_client import fetch_image_bytes
 
 logger = logging.getLogger(__name__)
-
-_locks: dict[str, threading.Lock] = {}
-_locks_guard = threading.Lock()
-
-
-def _lock_for(path: str) -> threading.Lock:
-    with _locks_guard:
-        lock = _locks.get(path)
-        if lock is None:
-            lock = threading.Lock()
-            _locks[path] = lock
-        return lock
-
 
 def _tmdb_cache_path(url: str) -> str | None:
     """Resolve `.cache/images/tmdb/<image_path_basename>` for a TMDB image URL"""
@@ -43,7 +30,7 @@ def get_cached_tmdb_image(url: str | None) -> bytes | None:
     if not path:
         return fetch_image_bytes(url)
 
-    with _lock_for(path):
+    with path_lock(path):
         try:
             with open(path, "rb") as fh:
                 return fh.read()

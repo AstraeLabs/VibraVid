@@ -198,6 +198,7 @@ CODEC_EXTENSION_MAP: dict[str, str] = {
     "stpp": "ttml",
     "ttml": "ttml",
     "srt": "srt",
+    "subrip": "srt",  # what ffprobe calls SRT
     "ass": "ass",
     "ssa": "ssa",
 }
@@ -273,6 +274,12 @@ def get_codec_extension(codec_str: str, default: str = "mp4") -> str:
         if c.startswith(prefix):
             return ext
     return default
+
+
+def is_codec_name(token: str) -> bool:
+    """Whether *token* names a codec ("AAC", "EAC3", "H265"), not a language."""
+    name = (token or "").strip().lower()
+    return name in _AUDIO_CODEC_TOKEN or name in _VIDEO_CODEC_TOKEN
 
 
 def get_codec_token(user_codec: str, stream_type: str) -> str:

@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from VibraVid.core.ui.tracker import context_tracker
+from VibraVid.core.utils.codec import is_codec_name
+from VibraVid.core.utils.selector import split_filter_groups
 from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
@@ -23,10 +25,18 @@ class RunPlanError(ValueError):
         super().__init__("\n".join(self.errors))
 
 
+def _normalize_lang_group(group: str) -> str:
+    """One ";" group of a -sa / -ss value: "it,en" -> "it|en"; a codec after the last comma stays one ("ita|eng,AAC")."""
+    langs, comma, last = group.rpartition(",")
+    codec = last.strip() if comma and is_codec_name(last) else ""
+    tokens = [t for t in re.split(r"[,|\s]+", langs if codec else group) if t]
+    return f"{'|'.join(tokens)},{codec}" if codec else "|".join(tokens)
+
+
 def normalize_lang_list(spec: str) -> str:
-    """Accept comma-separated plain language lists ("it,en") as the "it|en" the track filters expect."""
+    """Accept comma-separated plain language lists ("it,en") as the "it|en" the track filters expect, keeping the codecs and the ";" groups ("ita,EAC3;ita,AAC")."""
     spec = str(spec)
-    return spec if any(c in spec for c in "=:") else "|".join(t for t in re.split(r"[,|\s]+", spec) if t)
+    return spec if any(c in spec for c in "=:") else ";".join(_normalize_lang_group(group) for group in split_filter_groups(spec))
 
 
 def _filter_problem(kind: str) -> Callable[[Any], str | None]:
@@ -54,6 +64,16 @@ def _filter_problem(kind: str) -> Callable[[Any], str | None]:
         return None
 
     return check
+
+
+def _quality_list_problem(value: Any) -> str | None:
+    from VibraVid.core.utils.quality import parse_quality_list
+
+    try:
+        parse_quality_list(value)
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 def _non_negative(value: Any) -> str | None:
@@ -90,6 +110,12 @@ def _metadata_problem(value: Any) -> str | None:
 
     unknown = [t for t in re.split(r"[,|;\s]+", str(value).lower()) if t and t not in PROVIDERS]
     return f"unknown provider(s) {', '.join(unknown)} (valid: {', '.join(PROVIDERS)})" if unknown else None
+
+
+def _vpn_problem(value: Any) -> str | None:
+    from VibraVid.vpn import spec_problem
+
+    return spec_problem(value)
 
 
 def _bool_text(value: Any) -> bool:
@@ -157,10 +183,12 @@ OPTIONS: tuple[Option, ...] = (
     Option("audio", "-sa", config=("DOWNLOAD", "select_audio"), normalize=normalize_lang_list, validate=_filter_problem("audio")),
     Option("subtitle", "-ss", config=("DOWNLOAD", "select_subtitle"), normalize=normalize_lang_list, validate=_filter_problem("subtitle")),
     Option("skip_no_match", "--skip-no-match", context="skip_no_match", switch=True, context_default=False),
+    Option("extra_video", "--extra-video", context="extra_video", validate=_quality_list_problem),
     # output / network
     Option("extension", "--extension", config=("PROCESS", "extension"), normalize=_extension, validate=_extension_problem),
     Option("use_proxy", "--use_proxy", config=("REQUESTS", "use_proxy"), switch=True),
     Option("proxy_scope", "--proxy-scope", config=("REQUESTS", "proxy_scope"), validate=_one_of("scrap", "down", "scrap+down")),
+    Option("vpn", "--vpn", config=("VPN", "node"), normalize=lambda v: str(v).strip(), validate=_vpn_problem),
     Option("use_curl_cffi", "--use-curl-cffi", config=("DOWNLOAD", "use_curl_cffi_segments"), switch=True),
     Option("max_speed_mbps", "--max-speed", config=("DOWNLOAD", "max_speed_mbps"), normalize=float, validate=_non_negative),
     Option("http_version", "--http-version", context="http_version", validate=_one_of("1.1", "2", "3")),
@@ -191,6 +219,8 @@ OPTIONS: tuple[Option, ...] = (
     Option("audio_filter", context="audio_filter"),
     Option("video_quality", context="video_quality"),
     Option("manual_tracks", context="manual_tracks", switch=True),
+    Option("strm", context="strm"),
+    Option("exact_episode", context="exact_episode", switch=True),
 )
 OPTIONS_BY_DEST: dict[str, Option] = {o.dest: o for o in OPTIONS}
 
