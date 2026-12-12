@@ -99,11 +99,19 @@ def test_a_track_known_by_its_tag_is_matched_like_a_manifest_stream(value, langu
     assert tag_matches_filter(value, "subtitle", language, **kwargs) is expected
 
 
-def _downloader(captions, monkeypatch, enabled):
+def _downloader(captions, monkeypatch, enabled, select_subtitle="spa|eng"):
     monkeypatch.setattr(hls_module, "EXTRACT_EMBEDDED_CC", enabled)
     host = object.__new__(hls_module.HLS_Downloader)
-    host.media_downloader = SimpleNamespace(_ext_lang_matches=lambda lang, kind: tag_matches_filter("spa|eng", kind, lang))
+    host.media_downloader = SimpleNamespace(
+        _ext_track_matches=lambda track, kind: tag_matches_filter(select_subtitle, kind, track["language"], cc=bool(track.get("cc")))
+    )
     return host
+
+
+@pytest.mark.parametrize("select_subtitle,count", [("cc", 2), ("eng_cc", 1), ("spa", 1), ("normal", 0), ("forced", 0), ("sdh", 0)])
+def test_captions_inside_the_video_count_as_cc(monkeypatch, select_subtitle, count):
+    host = _downloader(_captions(), monkeypatch, enabled=True, select_subtitle=select_subtitle)
+    assert len(host._collect_embedded_cc(_captions())) == count
 
 
 def test_captions_are_only_collected_when_extract_embedded_cc_is_on(monkeypatch):

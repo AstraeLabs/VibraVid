@@ -10,6 +10,7 @@ from typing import Any
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.core.utils.codec import is_codec_name
 from VibraVid.core.utils.selector import split_filter_groups
+from VibraVid.core.utils.subtitle_flags import AD, NORMAL, split_request
 from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
@@ -39,10 +40,25 @@ def normalize_lang_list(spec: str) -> str:
     return spec if any(c in spec for c in "=:") else ";".join(_normalize_lang_group(group) for group in split_filter_groups(spec))
 
 
+def _words_problem(kind: str, text: str) -> str | None:
+    """A token that can match nothing: -ss "normal" (a subtitle without flags) with forced / cc / sdh / hi, -sa "normal" (the main audio) with "ad"."""
+    for token in re.split(r"[|\s,;:]+", text):
+        token = token.rsplit("=", 1)[-1].lstrip("0123456789")  # "l=ita_normal", the slot number of "1ita_normal"
+        if kind == "subtitle":
+            flags = split_request(token)[1]
+            if NORMAL in flags and len(flags) > 1:
+                return f"{token!r}: normal is a subtitle without flags, it can't go with {', '.join(sorted(flags - {NORMAL}))}"
+        elif NORMAL in token.lower().split("_") and AD in token.lower().split("_"):
+            return f"{token!r}: normal is the main audio, it can't go with ad (the audio description)"
+    return None
+
+
 def _filter_problem(kind: str) -> Callable[[Any], str | None]:
     """Validator for a -sv/-sa/-ss value: the native key=value form must use known keys and sane values."""
     def check(value: Any) -> str | None:
         text = str(value).strip()
+        if kind in ("audio", "subtitle") and (problem := _words_problem(kind, text)):
+            return problem
         if "=" not in text:
             return None
         for seg in text.split(":"):

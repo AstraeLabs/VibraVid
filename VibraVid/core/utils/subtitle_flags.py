@@ -7,6 +7,14 @@ from dataclasses import dataclass
 FLAG_ORDER = ("forced", "cc", "sdh", "hi")
 FLAG_WORDS = (*FLAG_ORDER, "default")
 
+# select_subtitle word for a subtitle without any flag ("ita_normal", or "normal" for every language)
+NORMAL = "normal"
+REQUEST_WORDS = (*FLAG_ORDER, NORMAL)
+
+# select_audio words: "ad" the audio description of every language, "normal" the main audio of every language ("ita_normal" for one)
+AD = "ad"
+AUDIO_WORDS = (AD, NORMAL)
+
 # sdh and hi are two spellings of "hearing impaired": a request for one accepts the other
 _HEARING_GROUP = frozenset({"sdh", "hi"})
 
@@ -224,11 +232,32 @@ def canonical_name(language: str, flags: SubFlags | Iterable[str] | None = None)
     return f"{base or 'und'}{flags.suffix()}"
 
 
+def split_request(token: str) -> tuple[str, set[str]]:
+    """A ``select_subtitle`` token as (language, wanted flags): ``ita_forced`` -> ("ita", {"forced"}), ``ita_normal`` -> ("ita", {"normal"}).
+
+    A token made only of flag words asks for every language: ``forced`` / ``sdh_forced`` / ``normal`` -> ("", {...}).
+    ``hi`` as the first word is Hindi, as in a language tag: ``hi`` and ``hi_forced`` name the language.
+    Words after the first that are not flags are ignored, as before.
+    """
+    words = [w for w in (token or "").strip().lower().split("_") if w]
+    if not words:
+        return "", set()
+
+    first, rest = words[0], words[1:]
+    flags = {w for w in rest if w in REQUEST_WORDS}
+    if first in REQUEST_WORDS and first != "hi":
+        return "", flags | {first}
+    return first, flags
+
+
 def flags_satisfy(have: SubFlags | Iterable[str], wanted: Iterable[str]) -> bool:
-    """Whether a track carrying ``have`` fulfils a request for ``wanted`` flags (sdh and hi are interchangeable)."""
+    """Whether a track carrying ``have`` fulfils a request for ``wanted`` flags (sdh and hi are interchangeable; ``normal`` wants no flag at all)."""
     have_set = have.as_set() if isinstance(have, SubFlags) else {str(f).lower() for f in have}
+    wanted = {str(f).lower() for f in wanted}
+    if NORMAL in wanted:
+        return wanted == {NORMAL} and not (have_set & set(FLAG_ORDER))
+
     for flag in wanted:
-        flag = str(flag).lower()
         if flag in _HEARING_GROUP:
             if not (have_set & _HEARING_GROUP):
                 return False

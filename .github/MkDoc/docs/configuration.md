@@ -309,6 +309,10 @@ Native `key=value` filters combine constraints with `:`: `r=` resolution, `c=` c
 | `"1ita\|2eng"` | Numbered slots, exclusive priority | Skips the whole download |
 | `"ita\|eng,AAC;ger,EAC3"` | Several filters separated by `;`, each one with its own codec: Italian and English in AAC, German in E-AC-3 | Per group: see below |
 | `"ita_ad"` | The audio description (narration for the visually impaired) of that language | Falls back to best (nothing in strict mode) |
+| `"ad"` | The audio description of every language | Falls back to best (nothing in strict mode) |
+| `"normal"` | The main audio of every language, never a description, even for a language that only has one | Falls back to best (nothing in strict mode) |
+| `"ita_normal"` | The Italian main audio, never its description | Falls back to best (nothing in strict mode) |
+| `"ita;ad"` | The Italian main audio plus every audio description (`;` applies each filter on its own) | Per group |
 | `"false"` | Skip audio | n/a |
 
 Same native keys as video plus `l=` language, e.g. `"l=ita:c=aac:f=best"`.
@@ -328,7 +332,7 @@ If a group's language is in the title but not in its codec, the best track of th
 
 An audio description is detected the same way in HLS (`CHARACTERISTICS="public.accessibility.describes-video"` or a name such as "Audio Description"), DASH (`Role` or `Accessibility` `description` / AudioPurpose 1), ISM (name) and custom manifests. A plain language request (`"ita"`) always takes the main audio, even when the description has a higher bitrate, and the description goes after the main audio in the output file so it never becomes the default track. It is titled `Italian [AD]` and saved as `<name>.ita_ad.m4a`.
 
-**Subtitle**: `"all"`, `"default"`, `"non-default"`, `"ita|eng"` (languages), `"ita_forced"` (flags `forced`, `cc`, `sdh`, `hi`), `"ita_forced|eng_cc"`, `"false"`.
+**Subtitle**: `"all"`, `"default"`, `"non-default"`, `"ita|eng"` (languages), `"ita_forced"` (flags `forced`, `cc`, `sdh`, `hi`), `"ita_forced|eng_cc"`, `"forced"` / `"sdh"` / `"cc"` / `"normal"` (that kind in every language), `"false"`.
 
 | Value | Selects | If the flag is missing |
 |---|---|---|
@@ -337,6 +341,14 @@ An audio description is detected the same way in HLS (`CHARACTERISTICS="public.a
 | `"eng_cc"` | Only the closed captions (CC) | Skips English |
 | `"eng_sdh"` or `"eng_hi"` | Subtitles for the deaf and hard of hearing: the track spelled as asked first, otherwise the other one | Skips English |
 | `"ita_forced_sdh"` | A track carrying both flags | Skips Italian |
+| `"ita_normal"` | Only the plain Italian track: no forced, cc, sdh or hi | Skips Italian |
+| `"forced"` | The forced track of every language | No subtitles |
+| `"sdh"` | The sdh (or hi) track of every language; `cc` is separate: `"sdh\|cc"` takes both | No subtitles |
+| `"cc"` | The closed captions of every language, including the ones inside an HLS video when `extract_embedded_cc` is on | No subtitles |
+| `"normal"` | The plain track of every language | No subtitles |
+| `"forced\|ita_sdh"` | Every forced track plus the Italian SDH | What matches |
+
+A word alone asks for every language, one track each; `hi` alone is Hindi, so ask for the hearing impaired with `sdh`. `normal` can't be combined with another flag (`"ita_normal_sdh"` is refused before the search). When nothing matches, no subtitle is downloaded; with `--skip-no-match` the whole download is skipped. With `--yt-dlp` only the languages are passed on (`"ita_forced"` -> `ita`): those sites do not mark forced or SDH subtitles.
 
 Every track keeps the flags its manifest declares, separately: `forced`, `cc` (closed captions), `sdh` and `hi` (hearing impaired). One never implies another, so a track is never labelled `[CC]` only because its name says "SDH". When matching, `sdh` and `hi` are interchangeable; `cc` and `forced` match only themselves. Files and track titles carry every flag in a fixed order (`forced`, `cc`, `sdh`, `hi`), e.g. `ita_forced_sdh` and `Italian [Forced] [SDH]`.
 

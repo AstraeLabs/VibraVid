@@ -9,7 +9,17 @@ from types import SimpleNamespace
 from VibraVid.core.utils.codec import DV_CODEC_PREFIXES, get_codec_token
 from VibraVid.core.utils.language import canonical_iso639_2, resolve_iso639_1, resolve_locale
 from VibraVid.core.utils.resolution import parse_height, stream_height
-from VibraVid.core.utils.subtitle_flags import FLAG_ORDER, SubFlags, flags_satisfy
+from VibraVid.core.utils.subtitle_flags import (
+    AD,
+    AUDIO_WORDS,
+    FLAG_ORDER,
+    NORMAL,
+    REQUEST_WORDS,
+    SubFlags,
+    flags_satisfy,
+    split_lang_flags,
+    split_request,
+)
 from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
@@ -19,7 +29,7 @@ _AUDIO_SLOT_RESERVED = {"best", "worst", "all", "false", "default", "non-default
 NON_MUXABLE_AUDIO_CODECS = frozenset({"dtsx"})
 NON_MUXABLE_AUDIO_ID_PREFIXES = ("dts-x", "atmos")
 _UNSUPPORTED_VIDEO_CODEC_PREFIXES = ("vp09", "vp90", "vp08", "av01", "av1")
-_LANG_FLAG_AFFIXES = frozenset(FLAG_ORDER)
+_LANG_FLAG_AFFIXES = frozenset(REQUEST_WORDS)
 _CODEC_FAMILIES = {
     "hevc": ("hvc1", "hev1", "hevc", "h265"),
     "avc": ("avc1", "avc3", "avc", "h264"),
@@ -54,8 +64,24 @@ def split_filter_groups(raw) -> list[str]:
     return [group.strip() for group in text.split(";") if group.strip()] or [text]
 
 
-def filter_language_groups(raw: str, stream_type: str) -> list[str]:
-    """The languages a filter asks for, "|"-joined, one entry per exclusive-priority slot ("1ita|2eng" -> ["ita", "eng"]) or one for a plain filter ("ita|eng,AAC" -> ["ita|eng"]). With ";" groups every group is downloaded, so their languages come as one entry ("ita|eng,AAC;ger,EAC3" -> ["ita|eng|ger"]). Empty for filters that name no language ("best", "all", "false", a codec or an id)."""
+def _audio_language_tokens(langs: str) -> str:
+    """The languages of an audio filter's tokens: "ita_normal|ad" -> "ita". "ad" and "normal" alone name no language, "_normal" only narrows one."""
+    kept: list[str] = []
+    for token in re.split(r"[|\s]+", langs or ""):
+        lowered = token.lower()
+        if not token or lowered in AUDIO_WORDS:
+            continue
+        if lowered.endswith(f"_{NORMAL}"):
+            token = token[: -len(NORMAL) - 1]
+        kept.append(token)
+    return "|".join(kept)
+
+
+def filter_language_groups(raw: str, stream_type: str, keep_words: bool = False) -> list[str]:
+    """The languages a filter asks for, "|"-joined, one entry per exclusive-priority slot ("1ita|2eng" -> ["ita", "eng"]) or one for a plain filter ("ita|eng,AAC" -> ["ita|eng"]). With ";" groups every group is downloaded, so their languages come as one entry ("ita|eng,AAC;ger,EAC3" -> ["ita|eng|ger"]). Empty for filters that name no language ("best", "all", "false", a codec or an id).
+
+    For audio the words "ad" / "normal" name no language and "ita_normal" is "ita", unless *keep_words* (to match a track against the filter).
+    """
     groups = split_filter_groups(raw)
     found: list[str] = []
     for group in groups:
@@ -63,14 +89,16 @@ def filter_language_groups(raw: str, stream_type: str) -> list[str]:
             continue
         slots = split_audio_slots(group)
         found += [slots[num] for num in sorted(slots)] if slots else [FilterSpec.parse(group, stream_type).langs or ""]
+    if stream_type == "audio" and not keep_words:
+        found = [_audio_language_tokens(langs) for langs in found]
     found = [langs for langs in found if langs]
     return ["|".join(found)] if len(groups) > 1 and found else found
 
 
-def filter_language_order(raw: str, stream_type: str) -> list[str]:
+def filter_language_order(raw: str, stream_type: str, keep_words: bool = False) -> list[str]:
     """Language tokens of a select_audio/select_subtitle value in the order they rank: as written ("ita|eng", "ita eng", "l=ita|eng"), slots by number ("2eng|1ita" -> ita, eng), ";" groups one after the other. Empty for filters that name no language ("best", "all", "false", a codec or an id)."""
     tokens: list[str] = []
-    for langs in filter_language_groups(raw, stream_type):
+    for langs in filter_language_groups(raw, stream_type, keep_words):
         for token in re.split(r"[|\s]+", langs):
             if token and token.lower() not in ("best", "worst") and token not in tokens:
                 tokens.append(token)
@@ -680,6 +708,18 @@ def _matches_lang(s, langs: str) -> bool:
     rl_iso = canonical_iso639_2(rl_base) if rl_base else "und"
 
     for t in tokens:
+        if t in AUDIO_WORDS:
+            # "ad" / "normal" alone: the audio description / the main audio of every language
+            if bool(getattr(s, "is_ad", False)) == (t == AD):
+                return True
+            continue
+
+        if t.endswith(f"_{NORMAL}"):
+            # "<lang>_normal" asks for the main audio of that language, never its description
+            if getattr(s, "is_ad", False):
+                continue
+            t = t[: -len(NORMAL) - 1]
+
         if t.endswith("_ad"):
             # "<lang>_ad" asks for the audio description of that language
             if not getattr(s, "is_ad", False):
@@ -777,20 +817,17 @@ def _canon_lang_token(token: str) -> str:
 
 
 def _parse_subtitle_lang_requests(langs: str) -> list[tuple[str, set]]:
-    """Parse subtitle language requests into a list of (base_lang, flags) tuples."""
+    """Parse subtitle language requests into a list of (base_lang, flags) tuples; base_lang is "" for a token of flags only ("forced", "sdh", "normal"), which asks for every language."""
     requests: list[tuple[str, set]] = []
     seen: set = set()
 
     for raw in [t.strip().lower() for t in re.split(r"[|\s]+", langs or "") if t.strip()]:
-        parts = [p for p in raw.split("_") if p]
-        if not parts:
+        base_raw, flags = split_request(raw)
+        if not base_raw and not flags:
             continue
 
-        base_raw = parts[0]
-        flags = {p for p in parts[1:] if p in FLAG_ORDER}
-
-        base = _canon_lang_token(base_raw)
-        if not base:
+        base = _canon_lang_token(base_raw) if base_raw else ""
+        if base_raw and not base:
             continue
 
         key = (base, tuple(sorted(flags)))
@@ -803,8 +840,8 @@ def _parse_subtitle_lang_requests(langs: str) -> list[tuple[str, set]]:
 
 
 def _subtitle_matches_request(s, base: str, req_flags: set) -> bool:
-    """Check if a subtitle stream matches the requested base language and flags."""
-    if not _matches_lang(s, base):
+    """Check if a subtitle stream matches the requested base language ("" = any language) and flags."""
+    if base and not _matches_lang(s, base):
         return False
 
     if not req_flags:
@@ -825,9 +862,47 @@ def tag_matches_filter(raw: str, stream_type: str, language: str, forced: bool =
     if value.lower() == "false":
         return False
 
+    if stream_type == "audio":
+        # An audio track has no subtitle flags: "ita_ad" / "ad" / "normal" / "ita_normal" look at its description flag only
+        clean, flags = split_lang_flags(language)
+        track = SimpleNamespace(language=clean or language, resolved_language=clean or language, is_ad=AD in flags)
+        return _matches_lang(track, "|".join(filter_language_order(value, stream_type, keep_words=True)))
+
     track = SimpleNamespace(language=language, resolved_language=language, forced=forced, is_cc=cc, is_sdh=sdh, is_hi=hi)
     requests = _parse_subtitle_lang_requests("|".join(filter_language_order(value, stream_type)))
     return any(_subtitle_matches_request(track, base, flags) for base, flags in requests)
+
+
+def _pick_subtitles(subs: list, base: str, req_flags: set, used_ids: set) -> list:
+    """The subtitles one request selects, marked selected and not already in *used_ids*.
+
+    Flags with a language ("ita_forced"): the one best matching track. Flags alone ("forced", "normal"): the best matching
+    track of every language. A plain language ("ita"): one best track per variant, so CC + Forced + SDH + plain come without
+    duplicate copies. sdh and hi are interchangeable when matching, but the track that spells the requested flags wins.
+    """
+    pool = [s for s in subs if _subtitle_matches_request(s, base, req_flags)]
+    if not pool:
+        return []
+
+    def group_of(s) -> object:
+        if not req_flags:
+            return _subtitle_variant_key(s)
+        return "" if base else _subtitle_lang_key(s)
+
+    groups: dict = {}
+    for s in pool:
+        groups.setdefault(group_of(s), []).append(s)
+
+    picks: list = []
+    for group in groups.values():
+        pick = sorted(group, key=lambda t: (req_flags <= _subtitle_flags(t), _subtitle_pref_score(t)), reverse=True)[0]
+        sid = _stream_id(pick) or id(pick)
+        if sid in used_ids:
+            continue
+        used_ids.add(sid)
+        pick.selected = True
+        picks.append(pick)
+    return picks
 
 
 def _subtitle_variant_key(s) -> tuple[str, ...]:
@@ -1499,37 +1574,7 @@ class StreamSelector:
             used_ids: set = set()
 
             for base, req_flags in requests:
-                pool = [s for s in subs if _subtitle_matches_request(s, base, req_flags)]
-                if not pool:
-                    continue
-
-                # Explicit flags (e.g. it_forced) are strict: choose one best matching track.
-                if req_flags:
-                    # sdh and hi are interchangeable when matching, but the track that spells the requested flags wins
-                    pick = sorted(pool, key=lambda t: (req_flags <= _subtitle_flags(t), _subtitle_pref_score(t)), reverse=True)[0]
-                    sid = _stream_id(pick) or id(pick)
-                    if sid in used_ids:
-                        continue
-                    used_ids.add(sid)
-                    pick.selected = True
-                    selected.append(pick)
-                    continue
-
-                # Plain language request (e.g. "it"): keep one best track per subtitle variant
-                # so we can download CC + Forced + SDH + Plain without duplicate copies.
-                variants: dict = {}
-                for s in pool:
-                    vkey = _subtitle_variant_key(s)
-                    variants.setdefault(vkey, []).append(s)
-
-                for _vkey, vpool in variants.items():
-                    pick = sorted(vpool, key=_subtitle_pref_score, reverse=True)[0]
-                    sid = _stream_id(pick) or id(pick)
-                    if sid in used_ids:
-                        continue
-                    used_ids.add(sid)
-                    pick.selected = True
-                    selected.append(pick)
+                selected += _pick_subtitles(subs, base, req_flags, used_ids)
 
             if selected:
                 result.streams = self._apply_default_filter(selected, spec)
@@ -1573,36 +1618,7 @@ class StreamSelector:
             used_ids: set = set()
 
             for base, req_flags in requests:
-                pool = [s for s in subs if _subtitle_matches_request(s, base, req_flags)]
-                if not pool:
-                    continue
-
-                if req_flags:
-                    # sdh and hi are interchangeable when matching, but the track that spells the requested flags wins
-                    pick = sorted(pool, key=lambda t: (req_flags <= _subtitle_flags(t), _subtitle_pref_score(t)), reverse=True)[0]
-                    sid = _stream_id(pick) or id(pick)
-                    if sid in used_ids:
-                        continue
-                    used_ids.add(sid)
-                    pick.selected = True
-                    selected.append(pick)
-                    continue
-
-                # Plain language slot (e.g. "1it"): keep one best track per subtitle
-                # variant, same as the non-slot plain-language branch above.
-                variants: dict = {}
-                for s in pool:
-                    vkey = _subtitle_variant_key(s)
-                    variants.setdefault(vkey, []).append(s)
-
-                for vpool in variants.values():
-                    pick = sorted(vpool, key=_subtitle_pref_score, reverse=True)[0]
-                    sid = _stream_id(pick) or id(pick)
-                    if sid in used_ids:
-                        continue
-                    used_ids.add(sid)
-                    pick.selected = True
-                    selected.append(pick)
+                selected += _pick_subtitles(subs, base, req_flags, used_ids)
 
             if not selected:
                 logger.info(f"StreamSelector subtitle slot {slot_num} lang={langs!r} — no match, trying next slot")

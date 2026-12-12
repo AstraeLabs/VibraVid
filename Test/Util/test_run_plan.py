@@ -151,3 +151,25 @@ def test_equivalent_command_uses_the_real_flag_names():
 
 def test_format_command_quotes_what_the_shell_would_split():
     assert equivalent_command_builder.format_command(["-i", "sc", "-s", "a title"]) == 'python manual.py -i sc -s "a title"'
+
+
+@pytest.mark.parametrize("spec", ["forced", "sdh", "cc", "normal", "ita_normal", "forced|ita_sdh", "forced,sdh", "1ita_normal|2forced"])
+def test_subtitle_flag_words_pass(parse, spec):
+    RunPlan.from_args(parse("-ss", spec)).check()
+
+
+@pytest.mark.parametrize("spec", ["ita_normal_sdh", "normal_forced", "eng|1ita_normal_cc", "l=ita_normal_forced"])
+def test_normal_with_another_flag_is_refused(parse, spec):
+    with pytest.raises(RunPlanError, match="normal is a subtitle without flags"):
+        RunPlan.from_args(parse("-ss", spec)).check()
+
+
+@pytest.mark.parametrize("spec", ["ad", "normal", "ita_normal", "ita_ad", "ita;ad", "1deu_ad|2ad"])
+def test_audio_words_pass(parse, spec):
+    RunPlan.from_args(parse("-sa", spec)).check()
+
+
+@pytest.mark.parametrize("spec", ["ita_normal_ad", "normal_ad", "eng|ita_ad_normal"])
+def test_normal_audio_with_ad_is_refused(parse, spec):
+    with pytest.raises(RunPlanError, match="normal is the main audio"):
+        RunPlan.from_args(parse("-sa", spec)).check()

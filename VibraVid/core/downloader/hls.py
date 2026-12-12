@@ -330,8 +330,9 @@ class HLS_Downloader(BaseDownloader):
             if getattr(s, "playlist_url", None) or getattr(s, "segments", None):
                 continue
 
+            # Captions inside the video are closed captions by definition: "-ss cc" / "eng_cc" ask for them
             lang = getattr(s, "resolved_language", "") or getattr(s, "language", "") or ""
-            if self.media_downloader._ext_lang_matches(lang, "subtitle"):
+            if self.media_downloader._ext_track_matches({"language": lang, "cc": True}, "subtitle"):
                 matches.append(s)
 
         if matches:
