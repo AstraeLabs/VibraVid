@@ -3,11 +3,14 @@
 import concurrent.futures
 import re
 from urllib.parse import urljoin, urlparse
+
 from curl_cffi.requests.exceptions import HTTPError
 from rich.console import Console
+
 from VibraVid.services._base import Entries, EntriesManager
 from VibraVid.services._base.site_search_manager import make_search_entrypoints
 from VibraVid.utils import TVShowManager
+
 from .downloader import download_film, download_series
 from .scrapper import (
     BASE_URL,

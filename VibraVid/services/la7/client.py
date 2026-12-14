@@ -3,7 +3,9 @@
 import json
 import re
 from urllib.parse import urljoin, urlsplit
+
 from VibraVid.utils.http_client import create_client, get_userAgent, get_with_retry
+
 
 def _extract_video_data_block(html: str) -> dict | None:
     """Extract playback fields from La7's embedded videoData object."""

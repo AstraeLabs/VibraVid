@@ -2,7 +2,9 @@
 
 import os
 import time
+
 from rich.console import Console
+
 from VibraVid.core.downloader import DASH_Downloader, HLS_Downloader, MP4_Downloader
 from VibraVid.core.drm.system import DRMType
 from VibraVid.services._base import Entries, movie_folder, print_download_header, print_episode_header, series_folder
@@ -10,6 +12,7 @@ from VibraVid.services._base.tv_display_manager import map_episode_path, map_mov
 from VibraVid.services._base.tv_download_manager import process_episode_download, process_season_selection
 from VibraVid.utils import config_manager, os_manager, start_message
 from VibraVid.utils.http_client import create_client, get_userAgent
+
 from .client import get_playback_info
 from .scrapper import BASE_URL, GetSerieInfo
 

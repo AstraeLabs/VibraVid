@@ -7,9 +7,11 @@ import re
 import time
 import unicodedata
 from urllib.parse import parse_qs, urljoin, urlparse
+
 from bs4 import BeautifulSoup
 from curl_cffi.requests.exceptions import HTTPError
 from rich.console import Console
+
 from VibraVid.services._base.object import Episode, Season, SeasonManager
 from VibraVid.utils.http_client import create_client, get_userAgent, get_with_retry
 
