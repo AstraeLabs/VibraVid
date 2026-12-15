@@ -76,9 +76,9 @@ def service_login_start(request: HttpRequest) -> JsonResponse:
     try:
         hook = get_site_interactive_login(site)
         available = hook is not None and interactive_login_available(site)
-    except Exception as exc:
+    except Exception:
         logger.exception("Could not load the login of %s", site)
-        return _error(str(exc), 500)
+        return _error(f"Could not load the login of {site}: details in the Logs page", 500)
     if not available:
         return _error(f"{site} has no device pairing or interactive login (with its current options)", 404)
 
@@ -95,7 +95,7 @@ def service_login_start(request: HttpRequest) -> JsonResponse:
         try:
             job = _jobs.create(GUI_USER, request.META.get("REMOTE_ADDR", ""), None, job_runner(site, resolve_persisted_site_options(site), hook))
         except RemoteError as exc:
-            return _error(str(exc), exc.status or 500)
+            return _error(exc.message, exc.status or 500)
         _site_jobs[site] = job.id
 
     logger.info("Started the interactive login of %s (job %s...)", site, job.id[:6])
@@ -112,7 +112,7 @@ def service_login_poll(request: HttpRequest, job_id: str) -> JsonResponse:
     try:
         job = _get_job(job_id)
     except RemoteError as exc:
-        return _error(str(exc), exc.status or 500)
+        return _error(exc.message, exc.status or 500)
 
     if request.method == "DELETE":
         job.abort()
@@ -134,5 +134,5 @@ def service_login_answer(request: HttpRequest, job_id: str) -> JsonResponse:
     try:
         _get_job(job_id).answer(str(_json_body(request).get("answer", "")))
     except RemoteError as exc:
-        return _error(str(exc), exc.status or 500)
+        return _error(exc.message, exc.status or 500)
     return JsonResponse({"accepted": True})

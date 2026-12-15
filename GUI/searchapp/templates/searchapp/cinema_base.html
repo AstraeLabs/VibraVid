@@ -77,6 +77,7 @@
 
 			<div class="cn-top-right">
 				<span class="cn-vtag">v{{ app_version }}</span>
+				{% include "searchapp/_notify_bell.html" %}
 				{% include "searchapp/_lang_select.html" %}
 				{% if gui_auth_enabled %}
 				<form method="post" action="{% url 'logout' %}" style="display:inline">{% csrf_token %}<button class="cn-donate" type="submit" style="cursor:pointer">Logout</button></form>

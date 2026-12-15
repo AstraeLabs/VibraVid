@@ -16,6 +16,13 @@ logger = logging.getLogger(__name__)
 DOCKER_SOCKET = "/var/run/docker.sock"
 PROJECT_MOUNT = "/project"
 _UPDATE_STASH = os.path.join(os.environ.get("DJANGO_DB_DIR", "/app/data"), ".vibravid_update.json")
+LOGS_HINT = "details in the Logs page"
+
+
+def _failed(what: str, detail) -> dict:
+    """A step that failed: *detail* (an exception or the output of a tool) goes to the log, the GUI gets *what* only."""
+    logger.warning("%s: %s", what, detail)
+    return {"success": False, "message": f"{what}: {LOGS_HINT}"}
 
 
 def _looks_poisoned(path: str) -> bool:
@@ -154,9 +161,9 @@ def _update_docker() -> dict:
                 "needs_manual": True,
                 "message": "Permission denied on the Docker socket: the container user is not in the socket's group.",
             }
-        return {"success": False, "message": f"docker inspect failed: {msg}"}
+        return _failed("docker inspect failed", msg)
     except Exception as exc:
-        return {"success": False, "message": f"docker inspect failed: {exc}"}
+        return _failed("docker inspect failed", exc)
 
     labels_line, _, image_ref = raw.partition("\n")
     image_ref = image_ref.strip()
@@ -227,9 +234,9 @@ def _update_docker() -> dict:
             encoding="utf-8", errors="replace",
         )
     except subprocess.CalledProcessError as exc:
-        return {"success": False, "message": f"Failed to start updater: {(exc.stderr or exc.stdout or '').strip()}"}
+        return _failed("Failed to start updater", (exc.stderr or exc.stdout or "").strip())
     except Exception as exc:
-        return {"success": False, "message": f"Failed to start updater: {exc}"}
+        return _failed("Failed to start updater", exc)
 
     logger.info("Docker self-update helper launched (image=%s)", image_ref)
     return {"success": True, "message": "Update started: pulling the image and recreating the container."}
@@ -239,7 +246,7 @@ def _update_installer() -> dict:
     try:
         from VibraVid.utils.upload.update import auto_update
     except Exception as exc:
-        return {"success": False, "message": f"auto_update not available: {exc}"}
+        return _failed("auto_update not available", exc)
 
     # auto_update() downloads the new executable and calls sys.exit() to
     # relaunch; run it detached so we can still answer the HTTP request.
@@ -280,7 +287,7 @@ def _update_source() -> dict:
             encoding="utf-8", errors="replace",
         ).strip()
     except Exception as exc:
-        return {"success": False, "message": f"git remote failed: {exc}"}
+        return _failed("git remote failed", exc)
     if not remotes:
         return {
             "success": False,
@@ -294,9 +301,9 @@ def _update_source() -> dict:
             encoding="utf-8", errors="replace",
         )
     except subprocess.CalledProcessError as exc:
-        return {"success": False, "message": f"git pull failed: {(exc.stderr or exc.stdout or '').strip()}"}
+        return _failed("git pull failed", (exc.stderr or exc.stdout or "").strip())
     except Exception as exc:
-        return {"success": False, "message": f"git pull failed: {exc}"}
+        return _failed("git pull failed", exc)
 
     logger.info("Source update: %s", (out.stdout or "").strip())
     threading.Thread(target=_delayed_reexec, daemon=True).start()
