@@ -162,3 +162,13 @@ class DownloadHistory(models.Model):
 
     def __str__(self):
         return f"{self.download_id} @ {self.created_at}"
+
+
+class NotificationMark(models.Model):
+    """One row: the end of the newest finished download already seen in the bell, shared by every device."""
+
+    seen_until = models.FloatField(default=0.0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"seen until {self.seen_until}"

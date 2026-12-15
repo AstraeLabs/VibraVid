@@ -14,6 +14,7 @@ from VibraVid.setup import get_ffmpeg_path, get_ffprobe_path
 SECONDS = 12
 AES_KEY = bytes(range(16))
 KID = "0123456789abcdef0123456789abcdef"
+DRM_KEY = "00112233445566778899aabbccddeeff"  # the key of the CENC titles under /cenc
 MEDIA_SEQUENCE = 5
 VIDEO = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25", "-keyint_min", "25", "-sc_threshold", "0"]
 AUDIO = ["-c:a", "aac", "-b:a", "64k", "-ac", "2"]
@@ -47,6 +48,22 @@ SINGLE_FILE_MPD = f"""<?xml version="1.0"?>
 </MPD>
 """
 WIDEVINE_PSSH = "AAAAOHBzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAABgSEAAAAAAAAAAAAAAAAAAAAABI49yVmwY="
+WIDEVINE_PROTECTION = f"""
+   <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"><cenc:pssh>{WIDEVINE_PSSH}</cenc:pssh></ContentProtection>"""
+CENC_MPD = """<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static" mediaPresentationDuration="PT{seconds}S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">
+ <Period>
+  <AdaptationSet mimeType="video/mp4" contentType="video">
+   <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc" cenc:default_KID="01234567-89ab-cdef-0123-456789abcdef"/>{protection}
+   <Representation id="v" bandwidth="900000" width="320" height="180" codecs="avc1.64001f">
+   <BaseURL>video.mp4</BaseURL><SegmentBase indexRange="0-1"><Initialization range="0-1"/></SegmentBase></Representation></AdaptationSet>
+  <AdaptationSet mimeType="audio/mp4" contentType="audio" lang="it">
+   <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc" cenc:default_KID="01234567-89ab-cdef-0123-456789abcdef"/>{protection}
+   <Representation id="a" bandwidth="64000" codecs="mp4a.40.2" audioSamplingRate="44100">
+   <BaseURL>audio.mp4</BaseURL><SegmentBase indexRange="0-1"><Initialization range="0-1"/></SegmentBase></Representation></AdaptationSet>
+ </Period>
+</MPD>
+"""
 PROTECTED_HLS = f"""#EXTM3U
 #EXT-X-TARGETDURATION:4
 #EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI="data:text/plain;base64,{WIDEVINE_PSSH}",KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",KEYFORMATVERSIONS="1"
@@ -60,6 +77,27 @@ def ffmpeg(*args, cwd=None) -> subprocess.CompletedProcess:
     result = subprocess.run([get_ffmpeg_path(), "-hide_banner", "-y", *map(str, args)], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     assert result.returncode == 0, result.stderr[-2000:]
     return result
+
+
+def _cenc_playlist(file: Path) -> str:
+    """HLS of a fragmented MP4 encrypted with CENC: its init and fragments as byte ranges of the one file, Widevine key tag."""
+    data = file.read_bytes()
+    boxes, start, fragments = [], 0, []
+    while start + 8 <= len(data):
+        size = int.from_bytes(data[start:start + 4], "big")
+        boxes.append((start, data[start + 4:start + 8], size))
+        start += size
+    init_size = next(offset for offset, kind, _size in boxes if kind == b"moof")
+    for (offset, kind, size), (_next, next_kind, next_size) in zip(boxes, boxes[1:], strict=False):
+        if kind == b"moof" and next_kind == b"mdat":
+            fragments.append((offset, size + next_size))
+    seconds = SECONDS / len(fragments)
+    lines = ["#EXTM3U", "#EXT-X-VERSION:6", f"#EXT-X-TARGETDURATION:{round(seconds)}", "#EXT-X-PLAYLIST-TYPE:VOD",
+             f'#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI="data:text/plain;base64,{WIDEVINE_PSSH}",KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",KEYFORMATVERSIONS="1"',
+             f'#EXT-X-MAP:URI="{file.name}",BYTERANGE="{init_size}@0"']
+    for offset, size in fragments:
+        lines += [f"#EXTINF:{seconds:.3f},", f"#EXT-X-BYTERANGE:{size}@{offset}", file.name]
+    return "\n".join([*lines, "#EXT-X-ENDLIST", ""])
 
 
 def ffmpeg_major() -> int:
@@ -77,7 +115,7 @@ def build_site(root: Path) -> Path:
     """Every kind of title the tests need, under *root*."""
     source = root / "source.mkv"
     hls = ["-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod"]
-    for name in ("ts", "aes", "fmp4/video", "fmp4/ita", "fmp4/eng", "single", "dash", "dashfile", "mp4", "drm"):
+    for name in ("ts", "aes", "fmp4/video", "fmp4/ita", "fmp4/eng", "single", "dash", "dashfile", "mp4", "drm", "cenc"):
         (root / name).mkdir(parents=True)
 
     ffmpeg("-f", "lavfi", "-i", f"testsrc=size=320x180:rate=25:duration={SECONDS}",
@@ -114,6 +152,12 @@ def build_site(root: Path) -> Path:
     ffmpeg(*muxed, "-movflags", "+faststart", "film.mp4", cwd=root / "mp4")
     (root / "drm" / "index.m3u8").write_text(PROTECTED_HLS, encoding="utf-8")
     ffmpeg(*muxed, "-movflags", "+faststart", "-encryption_scheme", "cenc-aes-ctr", "-encryption_key", KID, "-encryption_kid", KID, "film.mp4", cwd=root / "drm")
+    for name, stream in (("video", "0:v"), ("audio", "0:a:0")):
+        ffmpeg("-i", source, "-map", stream, "-c", "copy", "-movflags", "cmaf+global_sidx", "-frag_duration", "2000000",
+               "-encryption_scheme", "cenc-aes-ctr", "-encryption_key", DRM_KEY, "-encryption_kid", KID, f"{name}.mp4", cwd=root / "cenc")
+    (root / "cenc" / "index.mpd").write_text(CENC_MPD.format(seconds=SECONDS, protection=""), encoding="utf-8")
+    (root / "cenc" / "widevine.mpd").write_text(CENC_MPD.format(seconds=SECONDS, protection=WIDEVINE_PROTECTION), encoding="utf-8")
+    (root / "cenc" / "index.m3u8").write_text(_cenc_playlist(root / "cenc" / "video.mp4"), encoding="utf-8", newline="\n")
     return root
 
 

@@ -15,6 +15,7 @@ from ..security import require_service_upload
 from ._shared import _UPDATE_CHECK_TTL, _update_check_cache
 
 logger = logging.getLogger(__name__)
+LOGS_HINT = "details in the Logs page"  # what failed is written to the log, never sent back to the browser
 __all__ = [
     'registry_status', 'site_cli_options_schema', 'reload_config',
     'check_updates', 'trigger_binaries_update', 'refresh_external_import', 'trigger_update',
@@ -75,9 +76,9 @@ def site_cli_options_schema(request: HttpRequest) -> JsonResponse:
         args = get_site_extra_args_schema(site)
         login = get_site_login_status(site)
         can_pair = site_can_pair(site)
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to load CLI options schema for site '%s'", site)
-        return JsonResponse({"error": str(exc)}, status=500)
+        return JsonResponse({"error": f"Could not load the options of {site}: {LOGS_HINT}"}, status=500)
 
     return JsonResponse({"args": args, "login": login, "can_pair": can_pair})
 
@@ -106,10 +107,11 @@ def reload_config(request: HttpRequest) -> JsonResponse:
             "success": True,
             "message": message
         })
-    except Exception as e:
+    except Exception:
+        logger.exception("Config reload failed")
         return JsonResponse({
             "success": False,
-            "error": f"Errore nel reload: {str(e)}"
+            "error": f"Errore nel reload: {LOGS_HINT}"
         }, status=500)
 
 
@@ -137,7 +139,7 @@ def check_updates(request: HttpRequest) -> JsonResponse:
         html_url = data.get("html_url", "")
     except Exception as exc:
         logger.warning(f"Update check failed: {exc}")
-        return JsonResponse({"error": str(exc)}, status=502)
+        return JsonResponse({"error": "The release check on GitHub failed"}, status=502)
 
     def _ver_tuple(v):
         try:
@@ -164,9 +166,9 @@ def trigger_binaries_update(request: HttpRequest) -> JsonResponse:
 
     try:
         result = check_all_binaries_update()
-    except Exception as exc:
+    except Exception:
         logger.exception("Binaries update failed")
-        return JsonResponse({"success": False, "message": str(exc)}, status=500)
+        return JsonResponse({"success": False, "message": f"Binaries update failed: {LOGS_HINT}"}, status=500)
 
     return JsonResponse({"success": True, "results": result})
 
@@ -184,9 +186,9 @@ def refresh_external_import(request: HttpRequest) -> JsonResponse:
         if any(r["updated"] for r in results):
             for err in _reload_service_registries([]):
                 logger.warning("imp_service reload: %s", err)
-    except Exception as exc:
+    except Exception:
         logger.exception("External import refresh failed")
-        return JsonResponse({"success": False, "message": str(exc)}, status=500)
+        return JsonResponse({"success": False, "message": f"External import refresh failed: {LOGS_HINT}"}, status=500)
 
     return JsonResponse({"success": True, "results": results})
 
@@ -198,8 +200,8 @@ def trigger_update(request: HttpRequest) -> JsonResponse:
 
     try:
         result = perform_update()
-    except Exception as exc:
+    except Exception:
         logger.exception("Self-update failed")
-        return JsonResponse({"success": False, "message": str(exc)}, status=500)
+        return JsonResponse({"success": False, "message": f"Update failed: {LOGS_HINT}"}, status=500)
 
     return JsonResponse(result)

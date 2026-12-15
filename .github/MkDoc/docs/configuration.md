@@ -465,7 +465,8 @@ path = 'C:\Tools\v2rayN-windows-64'
 ## RESTREAM
 
 Watch a title on Jellyfin without downloading it: the web GUI gets an **Add to Jellyfin** button, which writes a small
-`.strm` file in the library. Only titles without DRM. Setup, step by step: [Jellyfin](jellyfin.md).
+`.strm` file in the library. Titles with DRM work too, with the keys asked at the first playback.
+Setup, step by step: [Jellyfin](jellyfin.md).
 
 ```toml
 [RESTREAM]
