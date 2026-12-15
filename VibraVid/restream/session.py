@@ -130,7 +130,6 @@ class StreamSession:
         self._crypt_lock = threading.Lock()
         self._decryptor: Decryptor | None = None
         self._folder: Path | None = None
-        self._generation = 0  # the links were asked again: the inits on disk belong to the previous ones
         self._inits: dict[str, Path] = {}
         self._clear_inits: dict[str, bytes] = {}
         self._checked: set[str] = set()
@@ -164,7 +163,6 @@ class StreamSession:
         self._source = source
         self._keys.clear()
         with self._crypt_lock:
-            self._generation += 1
             self._inits.clear()
             self._clear_inits.clear()
         return source
@@ -308,7 +306,7 @@ class StreamSession:
         data = self._raw_segment(track_id, None)  # may ask the links again, and they forget the inits of the old ones
         with self._crypt_lock:
             if track_id not in self._inits:  # else another request wrote it meanwhile
-                path = self._work_folder() / f"{track_id}.{self._generation}.init.mp4"
+                path = self._work_folder() / f"{uuid.uuid4().hex}.init.mp4"  # no name from the address the player asked
                 path.write_bytes(data)
                 self._inits[track_id] = path
             return self._inits[track_id]

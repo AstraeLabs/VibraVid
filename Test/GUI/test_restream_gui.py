@@ -51,7 +51,6 @@ FILMS = {
 FRAGMENTED = {"fmp4", "single", "dash", "dashfile"}
 PROTECTED = {"dash": "/cenc/index.mpd", "hls": "/cenc/index.m3u8"}  # CENC that VibraVid decrypts while streaming
 CENC_TRACKS = ("video.mp4", "audio.mp4")  # the files of /cenc
-IV_BOX = b"senc"  # the per-sample IVs of a fragment
 WRONG_KEY = "ff" * 16
 
 
@@ -63,18 +62,28 @@ def _has_flux() -> bool:
     return bool(path) and Path(str(path)).exists()
 
 
-def _ivs_in_every_fragment(file: Path) -> bool:
-    """Every moof of ``file`` has its IVs: ffmpeg 7 writes them from the second fragment on, Ubuntu and Debian ship it."""
-    data = file.read_bytes()
+def _boxes(data: bytes):
+    """``(type, content)`` of the MP4 boxes in ``data``."""
     position = 0
     while position + 8 <= len(data):
-        size, kind = int.from_bytes(data[position:position + 4], "big"), data[position + 4:position + 8]
+        size, kind, header = int.from_bytes(data[position:position + 4], "big"), data[position + 4:position + 8], 8
         if size == 1:
-            size = int.from_bytes(data[position + 8:position + 16], "big")
+            size, header = int.from_bytes(data[position + 8:position + 16], "big"), 16
         size = size or len(data) - position
-        if kind == b"moof" and IV_BOX not in data[position:position + size]:
-            return False
+        yield kind, data[position + header:position + size]
         position += size
+
+
+def _ivs_of_every_sample(file: Path) -> bool:
+    """Every fragment of ``file`` has one IV per sample. ffmpeg before 9 gets it wrong: none at all, or not as many as the samples."""
+    for moof in (content for kind, content in _boxes(file.read_bytes()) if kind == b"moof"):
+        for traf in (content for kind, content in _boxes(moof) if kind == b"traf"):
+            counts = {b"trun": 0, b"senc": 0}
+            for kind, content in _boxes(traf):
+                if kind in counts:
+                    counts[kind] += int.from_bytes(content[4:8], "big")
+            if counts[b"trun"] != counts[b"senc"]:
+                return False
     return True
 
 
@@ -173,9 +182,9 @@ def settings(monkeypatch, tmp_path, gui):
 
 @pytest.fixture
 def decryptable(media):
-    """The CENC title of this ffmpeg can be decrypted, else flux rightly refuses its first fragment."""
-    if not all(_ivs_in_every_fragment(media / "cenc" / name) for name in CENC_TRACKS):
-        pytest.skip(f"ffmpeg {ffmpeg_major()} left the IVs out of the first fragment of the test title")
+    """The CENC title of this ffmpeg can be decrypted, else flux rightly refuses its fragments."""
+    if not all(_ivs_of_every_sample(media / "cenc" / name) for name in CENC_TRACKS):
+        pytest.skip(f"ffmpeg {ffmpeg_major()} wrote the wrong IVs in the test title")
 
 
 @pytest.fixture

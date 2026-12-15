@@ -337,7 +337,6 @@ def test_an_init_that_arrives_with_new_links_is_written(tmp_path, monkeypatch):
 
     def renewed(track_id, index):  # the site refused the old links: asking again forgets the inits of the old ones
         with playing._crypt_lock:
-            playing._generation += 1
             playing._inits.clear()
         return b"init"
 
