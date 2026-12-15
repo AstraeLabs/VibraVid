@@ -88,7 +88,7 @@ class RemoteError(RuntimeError):
     """A remote call failed; ``status`` carries the HTTP status when there is one."""
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
+        self.message = message
         self.status = status
-        self.wanted_cache: list[str] = []
         self.wanted_cache: list[str] = []
         self.wanted: list[str] = []

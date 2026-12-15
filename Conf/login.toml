@@ -95,6 +95,10 @@ args = ""
 process = { live_mux = true, live_decrypt = true }
 
 [paramountplus]
+email = ""
+password = ""
+region = ""
+cbs_com = ""
 st = ""
 cdm = ""
 args = ""

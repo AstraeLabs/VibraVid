@@ -16,7 +16,6 @@ from VibraVid.services._base.sidecars import Sidecars
 from VibraVid.utils import config_manager
 from VibraVid.utils.hooks import execute_hooks
 
-from . import protection
 from .items import RestreamError, StreamItem, output_root, setup_problem, write_atomic
 from .session import direct_source, forget_session
 from .tracks import collect_tracks
@@ -48,7 +47,7 @@ def strm_path(output_path: str) -> str:
 def add_manifest(downloader) -> str:
     """Add the title of an HLS/DASH downloader whose manifest is parsed; returns the path of its ``.strm``."""
     media_downloader = downloader.media_downloader
-    collect_tracks(media_downloader, key=downloader.key)  # everything the player will need is there, and nothing is protected
+    collect_tracks(media_downloader)  # everything the player will need is there; the keys of a protected title are asked at the first playback
     path = _write(downloader.output_path, "hls", _picked_by_hand(media_downloader) if context_tracker.manual_tracks else {})
     downloader._update_status("Saving subtitles ...")
     _save_subtitles(media_downloader, path)
@@ -67,8 +66,7 @@ def _picked_by_hand(media_downloader) -> dict:
 
 def add_direct(output_path: str, url: str, headers: dict, key=None) -> str:
     """Add a title the site serves as one MP4 file."""
-    protection.check_key(key)
-    direct_source(url, headers)
+    direct_source(url, headers, key)
     return _write(output_path, "mp4", {})
 
 

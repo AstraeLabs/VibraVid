@@ -2,10 +2,11 @@
 
 import json
 import logging
+import math
 from datetime import datetime, timezone
 
 from django.http import HttpRequest, JsonResponse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from VibraVid.core.ui.manual_tracks import TrackSelectionError, manual_track_broker
 from VibraVid.core.ui.pair_codes import pair_code_broker
@@ -23,9 +24,15 @@ from .._download_infra import (
     scheduled_downloads,
     scheduled_downloads_lock,
 )
+from ..models import NotificationMark
 from ._shared import _tag_anime_entries
 
 logger = logging.getLogger(__name__)
+NOTICE_STATUSES = frozenset({"completed", "failed", "timed_out"})  # cancelled ones were stopped by the user: nothing to tell
+NOTICE_LIMIT = 15
+NOTICE_ERROR_CHARS = 160
+NOTICE_MARK_ID = 1
+STRM_EXTENSION = ".strm"  # a title added to Jellyfin: its history entry points to the .strm, not to a video
 __all__ = [
     'get_downloads_json',
     'confirm_manual_tracks',
@@ -36,6 +43,8 @@ __all__ = [
     'kill_and_clear_queue',
     'clear_download_history',
     'stop_all_downloads',
+    'download_notifications',
+    'download_notifications_seen',
 ]
 
 
@@ -111,6 +120,64 @@ def get_downloads_summary(request: HttpRequest) -> JsonResponse:
         "current": current,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+def _finished_downloads() -> list[dict]:
+    """Finished downloads worth a notice, newest first."""
+    finished = [item for item in download_tracker.get_history() if item.get("status") in NOTICE_STATUSES and item.get("end_time")]
+    return sorted(finished, key=lambda item: float(item["end_time"]), reverse=True)
+
+
+def _notice_mark(finished: list[dict]) -> NotificationMark:
+    """The shared mark; the first time, everything already in the history counts as seen."""
+    newest = float(finished[0]["end_time"]) if finished else 0.0
+    mark, _created = NotificationMark.objects.get_or_create(pk=NOTICE_MARK_ID, defaults={"seen_until": newest})
+    return mark
+
+
+def _notice(item: dict, seen_until: float) -> dict:
+    error = str(item.get("error") or "")
+    return {
+        "id": item.get("id"),
+        "title": item.get("title") or "",
+        "season": item.get("season"),
+        "episode": item.get("episode"),
+        "site": item.get("site") or "",
+        "status": "completed" if item.get("status") == "completed" else "failed",
+        "jellyfin": bool(item.get("jellyfin")) or str(item.get("path") or "").lower().endswith(STRM_EXTENSION),
+        "end_time": float(item["end_time"]),
+        "error": error if len(error) <= NOTICE_ERROR_CHARS else error[:NOTICE_ERROR_CHARS - 1] + "…",
+        "seen": float(item["end_time"]) <= seen_until,
+    }
+
+
+@require_GET
+def download_notifications(request: HttpRequest) -> JsonResponse:
+    """The bell: the last finished downloads and how many of them nobody has seen yet, on any device."""
+    finished = _finished_downloads()
+    seen_until = _notice_mark(finished).seen_until
+    return JsonResponse({
+        "unseen": sum(1 for item in finished if float(item["end_time"]) > seen_until),
+        "items": [_notice(item, seen_until) for item in finished[:NOTICE_LIMIT]],
+    })
+
+
+@require_POST
+def download_notifications_seen(request: HttpRequest) -> JsonResponse:
+    """{"until": end_time}: everything finished up to there was seen. The mark only moves forward, and never past the newest download."""
+    try:
+        until = float(json.loads(request.body or b"{}").get("until"))
+    except (TypeError, ValueError, AttributeError, json.JSONDecodeError):
+        return JsonResponse({"status": "error", "message": "'until' must be a number"}, status=400)
+    if not math.isfinite(until):
+        return JsonResponse({"status": "error", "message": "'until' must be a number"}, status=400)
+
+    finished = _finished_downloads()
+    mark = _notice_mark(finished)
+    newest = float(finished[0]["end_time"]) if finished else 0.0
+    until = min(until, newest)
+    NotificationMark.objects.filter(pk=mark.pk, seen_until__lt=until).update(seen_until=until)
+    return JsonResponse({"status": "success", "unseen": sum(1 for item in finished if float(item["end_time"]) > max(until, mark.seen_until))})
 
 
 def kill_download(request: HttpRequest) -> JsonResponse:

@@ -167,6 +167,7 @@ class DownloadTracker(metaclass=SingletonMeta):
                 "tasks": {},  # For multi-stream downloads (video, audio, etc)
                 "cli_search": context_tracker.cli_search,
                 "cli_item": context_tracker.cli_item,
+                "jellyfin": context_tracker.strm is not None,
             }
             hook_context = {
                 "download_id": download_id,

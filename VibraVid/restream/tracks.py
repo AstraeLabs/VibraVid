@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
+from VibraVid.core.decryptor import Decryptor
 from VibraVid.core.velora.util._dash import read_sidx_index
 from VibraVid.utils import config_manager
 from VibraVid.utils.http_client import create_client, get_proxy_url
@@ -18,6 +19,7 @@ RAW_AUDIO = frozenset({"aac", "ac3", "ec3", "mp3"})  # HLS audio segments that a
 FRAGMENT = "m4s"
 TRANSPORT = "ts"
 DEFAULT_SECONDS = 6.0
+NO_FLUX = "This title is protected and flux, which decrypts it, is missing: run VibraVid once to download it, or download the title"
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class Track:
     width: int = 0
     height: int = 0
     channels: str = ""
+    decrypt: bool = False
 
     @property
     def keys(self) -> list[str]:
@@ -55,6 +58,7 @@ class Source:
     headers: dict
     tracks: dict[str, Track] = field(default_factory=dict)
     file: Piece | None = None  # a plain MP4 has no tracks
+    drm_keys: list[str] = field(default_factory=list)  # "kid:key" of the protected tracks
 
     def track(self, track_id: str) -> Track:
         try:
@@ -77,8 +81,11 @@ def _is_own(stream) -> bool:
     return bool(stream.selected and not stream.is_external)
 
 
-def collect_tracks(media_downloader, key=None) -> Source:
-    """The selected video and audio tracks of a parsed manifest, ready to be listed for the player. Raises when a track is protected or cannot be played this way."""
+def collect_tracks(media_downloader) -> Source:
+    """The selected video and audio tracks of a parsed manifest, ready to be listed for the player. Raises when a track cannot be played this way.
+
+    A protected track is marked ``decrypt``: its keys are asked afterwards, and only at playback (``session.load_source``).
+    """
     streams = list(media_downloader.streams)
     video = next((s for s in streams if s.type == "video" and _is_own(s)), None)
     ranks = {id(s): rank for rank, s in enumerate(getattr(media_downloader, "_audio_pick_order", None) or [])}
@@ -86,28 +93,37 @@ def collect_tracks(media_downloader, key=None) -> Source:
     headers = media_downloader._build_headers()
     tracks: dict[str, Track] = {}
 
-    protection.check_key(key)
     if video is None:
         raise RestreamError("No video track to stream in this title", 422)
     if any(s.is_live for s in (video, *audios)):
         raise RestreamError("Live channels cannot be added to Jellyfin", 422)
-    for stream in (video, *audios):
-        protection.check_stream(stream)
+    protected = {id(stream) for stream in (video, *audios) if protection.check_stream(stream)}
     if not audios and (media_downloader.manifest_type == "DASH" or any(s.type == "audio" and s.selected for s in streams)):
         raise RestreamError("The audio of this title was not chosen or comes from another source, which cannot be streamed", 422)
 
-    tracks[VIDEO_ID] = _build_track(media_downloader, video, VIDEO_ID, headers)
+    tracks[VIDEO_ID] = _build_track(media_downloader, video, VIDEO_ID, headers, id(video) in protected)
     for stream in audios:
         if media_downloader.manifest_type == "HLS" and not stream.playlist_url:
             continue  # listed in the manifest, but carried by the video segments
         track_id = f"audio{len(tracks)}"
-        tracks[track_id] = _build_track(media_downloader, stream, track_id, headers)
+        tracks[track_id] = _build_track(media_downloader, stream, track_id, headers, id(stream) in protected)
 
     with media_client(headers) as client:
         for track in tracks.values():
-            if track.init is not None:
-                protection.check_bytes(_init_bytes(client, track.init), f"The {track.kind} track")
+            if track.init is not None and not track.decrypt and protection.encrypted_bytes(_init_bytes(client, track.init)):
+                track.decrypt = True  # the manifest said nothing, the init does
+    if any(track.decrypt for track in tracks.values()):
+        _check_decryption(tracks)
     return Source(headers=headers, tracks=tracks)
+
+
+def _check_decryption(tracks: dict[str, Track]) -> None:
+    """Protected tracks are decrypted one fragment at a time, as the live decryption of the downloads does: it needs their init and flux."""
+    for track in tracks.values():
+        if track.decrypt and track.init is None:
+            raise protection.ProtectedError(f"The {track.kind} track", "DRM", protection.TS_SEGMENTS)
+    if not Decryptor().flux_path:
+        raise RestreamError(NO_FLUX, 422)
 
 
 def _init_bytes(client, init: Piece) -> bytes:
@@ -118,10 +134,10 @@ def _init_bytes(client, init: Piece) -> bytes:
     return response.content
 
 
-def _build_track(media_downloader, stream, track_id: str, headers: dict) -> Track:
+def _build_track(media_downloader, stream, track_id: str, headers: dict, protected: bool = False) -> Track:
     if media_downloader.manifest_type == "HLS":
         entries = media_downloader._plan_hls_segments(stream, media_downloader._fetch_hls_playlist(stream.playlist_url, headers))
-        protection.check_segments(stream, entries)
+        protected = protection.check_segments(stream, entries) or protected
         init, pieces = _hls_pieces(entries)
     elif media_downloader.manifest_type == "DASH":
         init, pieces = _dash_pieces(media_downloader, stream, headers)
@@ -143,6 +159,7 @@ def _build_track(media_downloader, stream, track_id: str, headers: dict) -> Trac
         width=int(stream.width or 0),
         height=int(stream.height or 0),
         channels=str(stream.channels or ""),
+        decrypt=protected,
     )
 
 
