@@ -133,7 +133,7 @@ class ServiceLoginModal(ModalScreen[bool]):
             self._job = job
             job.start()
         except Exception as exc:
-            logger.exception("Interactive login of %s did not start", self._site)
+            logger.exception(f"Interactive login of {self._site} did not start")
             self.app.call_from_thread(self._apply, {"done": True, "error": str(exc), "output": []})
             return
 

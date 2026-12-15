@@ -49,16 +49,17 @@
 
     function row(item) {
         const ok = item.status === "completed";
+        const skipped = item.status === "skipped";  // the file was already there: neither a success nor a failure
         const node = document.createElement("li");
-        node.className = "cn-bell-item" + (ok ? " is-ok" : " is-fail") + (item.seen ? "" : " is-new");
-        node.appendChild(span("cn-bell-mark", ok ? "✓" : "✗", true)).setAttribute("aria-hidden", "true");
+        node.className = "cn-bell-item" + (ok ? " is-ok" : skipped ? " is-skip" : " is-fail") + (item.seen ? "" : " is-new");
+        node.appendChild(span("cn-bell-mark", ok ? "✓" : skipped ? "–" : "✗", true)).setAttribute("aria-hidden", "true");
 
         const body = document.createElement("div");
         body.className = "cn-bell-body";
         body.appendChild(span("cn-bell-title", name(item), true));
         const meta = document.createElement("div");
         meta.className = "cn-bell-meta";
-        const state = item.jellyfin ? (ok ? "Added to Jellyfin" : "Not added to Jellyfin") : (ok ? "Downloaded" : "Download failed");
+        const state = skipped ? "Not downloaded" : item.jellyfin ? (ok ? "Added to Jellyfin" : "Not added to Jellyfin") : (ok ? "Downloaded" : "Download failed");
         meta.appendChild(span("cn-bell-state", state, false));
         if (item.site) meta.appendChild(span("cn-bell-site", item.site, true));
         meta.appendChild(span("cn-bell-when", ago(item.end_time), false));

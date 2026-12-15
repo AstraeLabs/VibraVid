@@ -58,7 +58,7 @@ class DownloadTracker(metaclass=SingletonMeta):
             from django.apps import apps
             return apps.get_model("searchapp", "DownloadHistory")
         except Exception as exc:
-            logger.warning("Unable to load Django download history model: %s", exc)
+            logger.warning(f"Unable to load Django download history model: {exc}")
             return None
 
     def _history_file_path(self) -> str:
@@ -82,11 +82,11 @@ class DownloadTracker(metaclass=SingletonMeta):
                     try:
                         payloads.append(json.loads(row.payload))
                     except (ValueError, TypeError) as exc:
-                        logger.warning("Unable to decode history entry %s: %s", row.download_id, exc)
+                        logger.warning(f"Unable to decode history entry {row.download_id}: {exc}")
                 database_loaded = True
             except Exception as exc:
                 self._history_retry_at = time.monotonic() + 30
-                logger.warning("Unable to load SQLite history; using JSON fallback: %s", exc)
+                logger.warning(f"Unable to load SQLite history; using JSON fallback: {exc}")
 
         # Include fallback entries even after SQLite recovers, without losing
         # downloads completed in memory while the database was unavailable.
@@ -98,7 +98,7 @@ class DownloadTracker(metaclass=SingletonMeta):
         except FileNotFoundError:
             pass
         except Exception as exc:
-            logger.warning("Unable to load history JSON fallback: %s", exc)
+            logger.warning(f"Unable to load history JSON fallback: {exc}")
 
         payloads.extend(self.history)
         unique = {}
@@ -119,7 +119,7 @@ class DownloadTracker(metaclass=SingletonMeta):
                 model.objects.create(download_id=str(entry.get("id") or ""), payload=json.dumps(entry))
                 return
             except Exception as exc:
-                logger.warning("Unable to save history to SQLite; using JSON fallback: %s", exc)
+                logger.warning(f"Unable to save history to SQLite; using JSON fallback: {exc}")
 
         try:
             path = self._history_file_path()
@@ -130,7 +130,7 @@ class DownloadTracker(metaclass=SingletonMeta):
                 json.dump(self.history[-50:], fh, indent=2)
             os.replace(temporary_path, path)
         except Exception as exc:
-            logger.warning("Unable to save history JSON fallback: %s", exc)
+            logger.warning(f"Unable to save history JSON fallback: {exc}")
 
     def start_download(
         self, download_id: str, title: str, site: str, media_type: str = "Film", path: str = None, poster: str = None
@@ -138,6 +138,8 @@ class DownloadTracker(metaclass=SingletonMeta):
         hook_context = None
         poster = poster if poster is not None else context_tracker.poster_url
         callback = context_tracker.is_cancelled_callback
+        if context_tracker.outcome is not None:
+            context_tracker.outcome.started.add(download_id)
         with self._lock:
             self._ensure_persisted_history_loaded()
             cancelled = download_id in self.cancelled_downloads or bool(callback and callback(download_id))
@@ -404,6 +406,9 @@ class DownloadTracker(metaclass=SingletonMeta):
                 "download_error": error or "",
             }
 
+            if context_tracker.outcome is not None:
+                context_tracker.outcome.finished.append(dl)
+
             # Limit history size
             if len(self.history) > 50:
                 self.history.pop(0)
@@ -419,6 +424,37 @@ class DownloadTracker(metaclass=SingletonMeta):
                 execute_hooks("post_download", context=hook_context)
             except Exception:
                 pass
+
+    def discard(self, download_id: str) -> None:
+        """Forget an open entry that will never be closed (nothing was downloaded): no history, no hooks."""
+        with self._lock:
+            self.downloads.pop(download_id, None)
+            self.stop_events.pop(download_id, None)
+            self.active_processes.pop(download_id, None)
+
+    def record_skipped(self, download_id: str, title: str, site: str, media_type: str, reason: str, path: str | None = None) -> None:
+        """Leave a history entry for a job that found nothing left to download, so it does not just vanish from the page."""
+        now = time.time()
+        entry = {
+            "id": download_id,
+            "title": title,
+            "season": context_tracker.season,
+            "episode": context_tracker.episode,
+            "site": site,
+            "type": media_type,
+            "status": "skipped",
+            "path": path,
+            "poster": context_tracker.poster_url,
+            "progress": 0,
+            "start_time": now,
+            "last_update": now,
+            "end_time": now,
+            "error": reason,
+        }
+        with self._lock:
+            self._ensure_persisted_history_loaded()
+            self.history = [*self.history, entry][-50:]
+            self._persist_history_entry(entry)
 
     def get_active_downloads(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -480,6 +516,15 @@ class ContextTracker:
     @download_id.setter
     def download_id(self, value):
         self.local.download_id = value
+
+    @property
+    def outcome(self):
+        """The ``DownloadOutcome`` this thread is collecting (see ``core.ui.outcome``), or ``None``."""
+        return getattr(self.local, "outcome", None)
+
+    @outcome.setter
+    def outcome(self, value):
+        self.local.outcome = value
 
     @property
     def manual_tracks(self) -> bool:
@@ -795,6 +840,19 @@ class ContextTracker:
     @export_file.setter
     def export_file(self, value):
         self.local.export_file = value
+
+    @property
+    def export_keys(self):
+        return getattr(self.local, "export_keys", None)
+
+    @export_keys.setter
+    def export_keys(self, value):
+        self.local.export_keys = value
+
+    @property
+    def exporting(self) -> bool:
+        """True when this run writes an export file (``--export``, ``--export-keys``) instead of downloading."""
+        return self.export_file is not None or self.export_keys is not None
 
     @property
     def export_minimal(self):

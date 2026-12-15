@@ -5,11 +5,14 @@ import logging
 import re
 from pathlib import Path
 
+from rich.console import Console
+
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.remote.models import ResolvedMedia
 from VibraVid.utils import config_manager
 from VibraVid.utils.upload.version import __version__
 
+console = Console()
 logger = logging.getLogger(__name__)
 
 _written: list[str] = []
@@ -21,7 +24,7 @@ _NOT_EXPORTED = (
 
 
 def get_written_exports() -> list[str]:
-    """Paths of every ``--export`` file written so far this run, in order."""
+    """Paths of every ``--export`` / ``--export-keys`` file written so far this run, in order."""
     return list(dict.fromkeys(_written))
 
 
@@ -64,12 +67,41 @@ def primary_link(tracks: list[dict] | None) -> str | None:
     return next((t["url"] for t in tracks or [] if t.get("url")), None)
 
 
-def _default_path(media: ResolvedMedia) -> Path:
+def _default_path(media: ResolvedMedia, suffix: str = "") -> Path:
     export_dir = Path(config_manager.base_path or ".") / ".cache" / "export"
     parts = [media.site or "unknown", media.media_type or "Film", media.title or "output"]
     safe_name = re.sub(r'[\\/:*?"<>|]+', "_", "_".join(p for p in parts if p))
     safe_name = re.sub(r"\s+", "_", safe_name).strip("_") or "output"
-    return export_dir / f"{safe_name}.json"
+    return export_dir / f"{safe_name}{suffix}.json"
+
+
+def _target(media: ResolvedMedia, file: str | None, suffix: str = "") -> tuple[Path, bool]:
+    """Where to write (*file*, or the default path of *media*) and whether the user chose it; the folder is created."""
+    explicit = bool(file and file.strip())
+    path = Path(file.strip()) if explicit else _default_path(media, suffix)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path, explicit
+
+
+def _previous(path: Path, explicit: bool, kind: type) -> list | dict:
+    """What the file already holds, as a *kind* (list or dict): a chosen file starts afresh at every run, the default one keeps growing."""
+    if (explicit and str(path) not in _written) or not path.exists():
+        return kind()
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return kind()
+    return loaded if isinstance(loaded, kind) else kind()
+
+
+def _key_pairs(key: str | list | None) -> dict[str, str]:
+    """``{kid: key}`` from ``kid:key`` strings (anything without a KID is left out)."""
+    pairs = {}
+    for item in [key] if isinstance(key, str) else (key or []):
+        kid, separator, value = str(item).partition(":")
+        if separator and kid.strip() and value.strip():
+            pairs[kid.strip().lower()] = value.strip().lower()
+    return pairs
 
 
 def _download_command(media: ResolvedMedia) -> str:
@@ -89,22 +121,12 @@ def _download_command(media: ResolvedMedia) -> str:
 def write_export(media: ResolvedMedia, file: str | None = None) -> str | None:
     """Add *media* to the ``--export`` JSON array (*file*, or ``.cache/export/<site>_<type>_<title>.json`` when empty)."""
     try:
-        explicit = bool(file and file.strip())
-        path = Path(file.strip()) if explicit else _default_path(media)
-        path.parent.mkdir(parents=True, exist_ok=True)
-
+        path, explicit = _target(media, file)
+        entries = _previous(path, explicit, list)
         media.vibravid_version = __version__
 
-        entries: list = []
-        if (str(path) in _written or not explicit) and path.exists():
-            try:
-                loaded = json.loads(path.read_text(encoding="utf-8"))
-                entries = loaded if isinstance(loaded, list) else []
-            except Exception:
-                entries = []
-            
-            if not explicit:
-                entries = [e for e in entries if (e.get("season"), e.get("episode")) != (media.season, media.episode)]
+        if not explicit:
+            entries = [e for e in entries if (e.get("season"), e.get("episode")) != (media.season, media.episode)]
 
         wire = media.to_wire()
         entry = {k: v for k, v in wire.items() if k not in _NOT_EXPORTED and not (k == "tracks" and v is None)}
@@ -124,6 +146,32 @@ def write_export(media: ResolvedMedia, file: str | None = None) -> str | None:
     except Exception as exc:
         logger.error(f"Could not write the export file: {exc}")
         return None
+
+
+def write_keys(media: ResolvedMedia, file: str | None = None) -> str | None:
+    """Add the keys of *media* to the ``--export-keys`` file, a plain ``{"kid": "key"}`` object (*file*, or ``.cache/export/<site>_<type>_<title>_keys.json`` when empty)."""
+    pairs = _key_pairs(media.key)
+    if not pairs:
+        console.print(f"[yellow]No keys to export for {media.title or 'this title'}")
+        return None
+
+    try:
+        path, explicit = _target(media, file, "_keys")
+        keys = {**_previous(path, explicit, dict), **pairs}
+        path.write_text(json.dumps(keys, indent=4), encoding="utf-8")
+        _written.append(str(path))
+        return str(path)
+    except Exception as exc:
+        logger.error(f"Could not write the keys file: {exc}")
+        return None
+
+
+def export_media(media: ResolvedMedia) -> None:
+    """Write the files this run asked for: ``--export``, ``--export-keys`` or both."""
+    if context_tracker.export_file is not None:
+        write_export(media, context_tracker.export_file)
+    if context_tracker.export_keys is not None:
+        write_keys(media, context_tracker.export_keys)
 
 
 def read_export(path: str) -> list[ResolvedMedia]:

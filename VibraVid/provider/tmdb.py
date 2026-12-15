@@ -536,12 +536,7 @@ class TMDBClient:
             return int(ids.pop())
 
         if len(ids) > 1:
-            logger.warning(
-                "External id %s (%s) maps to multiple TMDB %s entries; refusing an ambiguous match",
-                external_id,
-                external_source,
-                media_type,
-            )
+            logger.warning(f"External id {external_id} ({external_source}) maps to multiple TMDB {media_type} entries; refusing an ambiguous match")
         return None
 
     def get_external_id(self, tmdb_id: int, media_type: str, external_id_type: str) -> str | int | None:

@@ -267,3 +267,33 @@ def test_http_json_sends_the_shared_secret(gui, monkeypatch):
 def test_http_json_returns_the_json_body_of_error_responses(gui):
     assert common._http_json("POST", "/bad", {}) == {"echo": {}}
     assert common._http_json("GET", "/missing") == {"ok": False, "path": "/missing"}
+
+
+def test_a_file_already_there_is_not_told_as_a_failed_download(monkeypatch):
+    """The job ends with a "skipped" entry and no completed one: the bot must close it and say why."""
+    import asyncio
+
+    from docker.telegram_bot import loops
+
+    edits = []
+
+    class _Message:
+        async def edit(self, text, **kwargs):  # noqa: ARG002
+            edits.append(text)
+
+    async def fake_get(path):  # noqa: ARG001
+        return {"history": [{"id": "d1", "title": "Film", "status": "skipped", "end_time": 20, "error": "File already exists"}]}
+
+    async def two_rounds(seconds):  # noqa: ARG001
+        if edits:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(loops, "gui_get", fake_get)
+    monkeypatch.setattr(loops.asyncio, "sleep", two_rounds)
+    monkeypatch.setattr(state, "_pending", {"d1": {"title": "Film", "ts": 10, "expected": 1, "msg": _Message(), "last_text": ""}})
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(loops.download_monitor_loop())
+
+    assert edits == ["ℹ️ <b>Film</b>: not downloaded, file already exists."]
+    assert state._pending == {}

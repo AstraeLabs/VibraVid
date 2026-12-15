@@ -80,6 +80,17 @@ def test_new_downloads_are_counted_on_every_device(client, history):
     assert [item["seen"] for item in data["items"]] == [False, False, False, True]
 
 
+def test_a_file_already_there_rings_but_is_not_a_failure(client, history):
+    client.get(LIST_URL)
+    history.append({"id": "s", "title": "Again", "site": "test", "status": "skipped", "end_time": 400.0, "error": "File already exists", "path": "C:/media/Again.mkv"})
+
+    data = client.get(LIST_URL).json()
+
+    assert data["unseen"] == 1
+    assert (data["items"][0]["status"], data["items"][0]["error"]) == ("skipped", "File already exists")
+    assert "path" not in data["items"][0]
+
+
 def test_titles_added_to_jellyfin_say_so(client, history):
     history.append({"id": "j", "title": "Streamed", "site": "test", "status": "completed", "end_time": 200.0, "path": "C:/library/Streamed.strm"})
     history.append({"id": "k", "title": "Protected", "site": "test", "status": "failed", "end_time": 210.0, "jellyfin": True, "error": "no"})

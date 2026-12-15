@@ -54,7 +54,7 @@ def _gql_query(client, hash_, variables=None, base=URL_GQL):
     errors = payload.get("errors")
     data = payload.get("data")
     if errors:
-        logger.warning("La7 GQL errors: %s", errors[:2])
+        logger.warning(f"La7 GQL errors: {errors[:2]}")
         if not data:
             raise RuntimeError("La7 GraphQL query returned errors without data")
     return data or {}
@@ -130,7 +130,7 @@ def get_programs(query: str) -> list[tuple[str, str]]:
                 if _catalog_matches(query, title, path):
                     results.append((title, urlparse(path).path))
     except HTTPError as exc:
-        logger.warning("La7 get_programs failed: %s", exc)
+        logger.warning(f"La7 get_programs failed: {exc}")
     return results
 
 
@@ -154,7 +154,7 @@ def get_films(query: str) -> list[tuple[str, str]]:
                 if _catalog_matches(query, title, url):
                     results.append((title, urljoin(LA7PLAY_URL, url)))
     except HTTPError as exc:
-        logger.warning("La7 get_films failed: %s", exc)
+        logger.warning(f"La7 get_films failed: {exc}")
     return results
 
 
@@ -182,7 +182,7 @@ def get_videos(query: str) -> list[tuple[str, str]]:
                 seen.add(path)
                 results.append((title, urljoin(LA7PLAY_URL, path)))
     except HTTPError as exc:
-        logger.warning("La7 get_videos failed: %s", exc)
+        logger.warning(f"La7 get_videos failed: {exc}")
     return results
 
 
@@ -237,7 +237,7 @@ def get_documentaries(query: str) -> list[tuple[str, str]]:
                         seen_series.add(slug)
                         results.append((series_title, urljoin(LA7PLAY_URL, "/" + slug)))
     except HTTPError as exc:
-        logger.warning("La7 get_documentaries failed: %s", exc)
+        logger.warning(f"La7 get_documentaries failed: {exc}")
     return results
 
 
@@ -326,11 +326,7 @@ class GetSerieInfo:
                     delay = min(max(float(retry_after), 0.0), 30.0)
                 except ValueError:
                     delay = 1.0
-                logger.warning(
-                    "La7 page %s rate-limited; retrying after %.1f seconds",
-                    page_number,
-                    delay,
-                )
+                logger.warning(f"La7 page {page_number} rate-limited; retrying after {delay:.1f} seconds")
                 time.sleep(delay)
 
     def _extract_sections(self, html: str) -> list[tuple[str, str]]:
@@ -504,7 +500,7 @@ class GetSerieInfo:
                     )
                 )
         except HTTPError as exc:
-            logger.warning("La7 categories could not load for %s: %s", self.program_path, exc)
+            logger.warning(f"La7 categories could not load for {self.program_path}: {exc}")
             console.print(f"[red]Could not load La7 categories: {exc}")
 
         # la7.it intermittently serves a page without the H1 heading: fall
@@ -519,7 +515,7 @@ class GetSerieInfo:
                 ) as client:
                     self.series_name = self._resolve_series_name(client)
             except Exception as exc:
-                logger.warning("La7 series name resolution failed: %s", exc)
+                logger.warning(f"La7 series name resolution failed: {exc}")
 
     def getEpisodeSeasons(self, season_number: int) -> list:
         """Fetch the selected category's episode pages on demand."""
@@ -554,12 +550,7 @@ class GetSerieInfo:
                         page_number += 1
                 self._loaded_sections.add(season_number)
             except HTTPError as exc:
-                logger.warning(
-                    "La7 category %s failed at page %s: %s",
-                    season.name,
-                    page_number,
-                    exc,
-                )
+                logger.warning(f"La7 category {season.name} failed at page {page_number}: {exc}")
                 console.print(
                     f"[red]Could not load La7 category '{season.name}' "
                     f"at page {page_number}: {exc}"

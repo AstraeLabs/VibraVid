@@ -95,7 +95,7 @@ def seerr_webhook(request: HttpRequest) -> JsonResponse:
         logger.info("[SEERR WEBHOOK] Received request")
         logger.info(f"[SEERR WEBHOOK] Method: {request.method}")
         logger.info(f"[SEERR WEBHOOK] Content-Type: {request.content_type}")
-        logger.info("[SEERR WEBHOOK] Request body size: %d bytes", len(request.body))
+        logger.info(f"[SEERR WEBHOOK] Request body size: {len(request.body)} bytes")
         logger.info("=" * 60)
 
         cfg = _load_arr_config()
@@ -235,7 +235,7 @@ def sonarr_webhook(request: HttpRequest) -> JsonResponse:
         # ── Log incoming request ──
         logger.info("=" * 60)
         logger.info("[SONARR WEBHOOK] Received request")
-        logger.info("[SONARR WEBHOOK] Request body size: %d bytes", len(request.body))
+        logger.info(f"[SONARR WEBHOOK] Request body size: {len(request.body)} bytes")
         logger.info("=" * 60)
 
         cfg = _load_arr_config()
@@ -370,7 +370,7 @@ def radarr_webhook(request: HttpRequest) -> JsonResponse:
         # ── Log incoming request ──
         logger.info("=" * 60)
         logger.info("[RADARR WEBHOOK] Received request")
-        logger.info("[RADARR WEBHOOK] Request body size: %d bytes", len(request.body))
+        logger.info(f"[RADARR WEBHOOK] Request body size: {len(request.body)} bytes")
         logger.info("=" * 60)
 
         cfg = _load_arr_config()
@@ -538,9 +538,9 @@ def arr_trigger_sync(request: HttpRequest) -> JsonResponse:
                 from django.db import close_old_connections
                 close_old_connections()
                 count = trigger_polling_sync(full_resync=True, manual=True)
-                logger.info("Manual sync complete: %d items enqueued", count)
+                logger.info(f"Manual sync complete: {count} items enqueued")
             except Exception as exc:
-                logger.exception("Manual sync error: %s", exc)
+                logger.exception(f"Manual sync error: {exc}")
 
         threading.Thread(target=_async_sync, daemon=True).start()
         return JsonResponse({"status": "ok", "message": "Sync triggered in background"})
@@ -578,15 +578,12 @@ def arr_delete_request(request: HttpRequest, queue_id: int) -> JsonResponse:
             # The queue row goes with it through on_delete=CASCADE.
             media_request.delete()
 
-        logger.info(
-            "Deleted ARR queue entry %s (media request %s): %s",
-            queue_id, media_request_id, media_request.title,
-        )
+        logger.info(f"Deleted ARR queue entry {queue_id} (media request {media_request_id}): {media_request.title}")
         return JsonResponse({"status": "ok", "message": "ARR request deleted"})
 
     except ArrProcessingQueue.DoesNotExist:
         return JsonResponse({"status": "error", "message": "ARR queue entry not found"}, status=404)
 
     except Exception as exc:
-        logger.exception("Failed to delete ARR queue entry %s: %s", queue_id, exc)
+        logger.exception(f"Failed to delete ARR queue entry {queue_id}: {exc}")
         return JsonResponse({"status": "error", "message": "Could not delete ARR request"}, status=500)

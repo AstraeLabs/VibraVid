@@ -121,7 +121,7 @@ def cover_url(item, site: str | None = None, *, season: int | None = None, episo
         try:
             url = source()
         except Exception as exc:
-            logger.debug("cover lookup failed for %s: %s", getattr(item, "name", "?"), exc)
+            logger.debug(f"cover lookup failed for {getattr(item, 'name', '?')}: {exc}")
             continue
         if url:
             break
@@ -165,7 +165,7 @@ def fetch_cover(url: str | None) -> bytes | None:
                 tmp.write_bytes(body)
                 tmp.replace(path)
     except Exception as exc:
-        logger.debug("cover download failed (%s): %s", url, exc)
+        logger.debug(f"cover download failed ({url}): {exc}")
         data = None
 
     with _lock:

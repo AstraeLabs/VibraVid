@@ -160,7 +160,7 @@ class SettingsScreen(Screen):
             with capture_stdio():
                 supported = site_can_pair(service)
         except Exception:
-            logger.debug("interactive_login lookup failed for %s", service, exc_info=True)
+            logger.debug(f"interactive_login lookup failed for {service}", exc_info=True)
             supported = False
         self.app.call_from_thread(self._pair_checked, service, supported)
 

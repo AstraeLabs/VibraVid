@@ -113,7 +113,7 @@ def _apply_year_filter(media_search_manager: EntriesManager, year_filter: str) -
 
 def _handle_download_result(result: Any) -> None:
     """Print a download error message when a downloader returns one."""
-    if result is None:
+    if result is None or result is False:
         return
     
     err = DownloadResult.from_raw(result).error
@@ -335,9 +335,8 @@ def base_process_search_result(
 
         # A (path, stopped, error) result is always truthy, so a plain
         # `not film_result` check never catches a real failure — inspect the
-        # normalised error element instead.
-        film_failed = film_result is None or bool(DownloadResult.from_raw(film_result).error)
-        if film_failed:
+        # normalised result instead.
+        if DownloadResult.from_raw(film_result).failed:
             console.print(f"[red]Download failed for: {getattr(select_title, 'name', select_title)}")
             logger.error(f"download_film_func failed for: {select_title} (result={film_result!r})")
             return False
@@ -358,9 +357,10 @@ def base_process_search_result(
         if table_show_manager:
             table_show_manager.clear()
 
-        if not song_result:
+        _handle_download_result(song_result)
+        if DownloadResult.from_raw(song_result).failed:
             console.print(f"[red]Download failed for: {getattr(select_title, 'name', select_title)}")
-            logger.error(f"download_film_func returned no result for song: {select_title}")
+            logger.error(f"download_film_func failed for song: {select_title} (result={song_result!r})")
             return False
 
         return True
@@ -399,11 +399,17 @@ def base_process_search_result(
             logger.error("download_live_func not provided for live events")
             return False
 
-        download_live_func(select_title)
         logger.info(f"Initiating download for live event: {select_title}")
+        live_result = download_live_func(select_title)
 
         if table_show_manager:
             table_show_manager.clear()
+
+        _handle_download_result(live_result)
+        if live_result is not None and DownloadResult.from_raw(live_result).failed:
+            console.print(f"[red]Download failed for: {getattr(select_title, 'name', select_title)}")
+            logger.error(f"download_live_func failed for: {select_title} (result={live_result!r})")
+            return False
 
         return True
 

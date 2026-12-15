@@ -23,6 +23,7 @@ from textual.widgets import (
 from textual.widgets._selection_list import Selection
 
 from VibraVid.tui import artwork, bridge
+from VibraVid.tui.download_runner import run_download
 from VibraVid.tui.i18n import t
 from VibraVid.tui.screens.range_modal import RangeSelectModal
 from VibraVid.tui.widgets.cover import CoverImage
@@ -361,7 +362,7 @@ class TitleDetailScreen(Screen):
             self.query_one("#seasons-loading", LoadingIndicator).display = False
             self.query_one("#dsl-preview", Static).update(f"[red]{t('could_not_load_seasons', message=message)}[/red]")
         except NoMatches:
-            logger.debug("Season loading failed after the detail screen was closed: %s", message)
+            logger.debug(f"Season loading failed after the detail screen was closed: {message}")
 
     def _apply_seasons(self, seasons: list) -> None:
         # The worker can finish after the user left this screen, while its widgets are being removed.
@@ -471,19 +472,7 @@ class TitleDetailScreen(Screen):
 
     @work(thread=True, exclusive=True, group="download")
     def _start_download_worker(self, season: str | None, episodes: str | None) -> None:
-        from VibraVid.core.ui.tracker import context_tracker
-        context_tracker.is_gui = True
-        try:
-            success = bridge.start_download(self._site, self._item, season=season, episodes=episodes)
-            if success:
-                self.app.call_from_thread(self.app.notify, t("download_started_bg"), severity="information")
-            else:
-                self.app.call_from_thread(self.app.notify, t("download_failed_to_start"), severity="error")
-        except Exception as e:
-            logger.exception("download failed")
-            self.app.call_from_thread(self.app.notify, t("download_error", error=str(e)), severity="error")
-        finally:
-            context_tracker.is_gui = False
+        run_download(self.app, self._site, self._item, season, episodes)
 
     # ── Queue action ──────────────────────────────────────────────────────
 

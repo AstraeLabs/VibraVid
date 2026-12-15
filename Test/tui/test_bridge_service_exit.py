@@ -59,3 +59,28 @@ def test_a_failed_download_start_raises_the_services_own_reason(monkeypatch):
             bridge.start_download("rakutentv", object())
     finally:
         sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+
+
+@pytest.mark.anyio
+async def test_the_reason_is_not_lost_while_the_app_is_running(monkeypatch):
+    """Textual replaces sys.stdout when it starts: without putting the proxy back every failure read "the download did not start"."""
+    from rich.console import Console
+
+    from VibraVid.tui.app import VibraVidApp
+
+    class FailingApi:
+        def start_download(self, item, season=None, episodes=None):  # noqa: ARG002
+            Console(force_terminal=True, color_system="standard").print("[red]Error: no playable stream found")
+            return False
+
+    monkeypatch.setattr(bridge, "_get_api", lambda site: FailingApi())
+    before = sys.stdout
+
+    async with VibraVidApp().run_test() as pilot:
+        await pilot.pause()
+        with pytest.raises(RuntimeError) as info:
+            bridge.start_download("test", object())
+        await pilot.pause()
+
+    assert str(info.value) == "Error: no playable stream found"  # and no colour codes
+    assert sys.stdout is before

@@ -232,7 +232,7 @@ def resolve_persisted_site_options(site: str) -> dict:
     try:
         return parse_site_extra_args(site, raw)
     except ValueError:
-        logger.warning("Invalid 'args' in login.toml for site '%s': %r", site, raw)
+        logger.warning(f"Invalid 'args' in login.toml for site '{site}': {raw!r}")
         return {}
 
 
@@ -242,7 +242,7 @@ def _as_switch(site: str, name: str, value) -> bool | None:
         return value
     if isinstance(value, (int, str)) and str(value).strip().lower() in ("true", "1", "false", "0"):
         return str(value).strip().lower() in ("true", "1")
-    logger.warning("Invalid 'process.%s' in login.toml for site '%s': %r (expected true or false)", name, site, value)
+    logger.warning(f"Invalid 'process.{name}' in login.toml for site '{site}': {value!r} (expected true or false)")
     return None
 
 
@@ -258,19 +258,19 @@ def resolve_site_process(site: str) -> dict[str, bool | None]:
         if isinstance(raw, str):
             raw = json.loads(raw) if raw.strip() else None
     except Exception:
-        logger.warning("Invalid 'process' in login.toml for site '%s'", site, exc_info=True)
+        logger.warning(f"Invalid 'process' in login.toml for site '{site}'", exc_info=True)
         return result
 
     if raw is None:
         return result
     
     if not isinstance(raw, dict):
-        logger.warning("Invalid 'process' in login.toml for site '%s': %r (expected a table)", site, raw)
+        logger.warning(f"Invalid 'process' in login.toml for site '{site}': {raw!r} (expected a table)")
         return result
 
     for name, value in raw.items():
         if name not in _PROCESS_SWITCHES:
-            logger.warning("Unknown 'process.%s' in login.toml for site '%s' (known: %s)", name, site, ", ".join(_PROCESS_SWITCHES))
+            logger.warning(f"Unknown 'process.{name}' in login.toml for site '{site}' (known: {', '.join(_PROCESS_SWITCHES)})")
             continue
         result[name] = _as_switch(site, name, value)
     return result

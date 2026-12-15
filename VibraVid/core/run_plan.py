@@ -207,6 +207,7 @@ OPTIONS: tuple[Option, ...] = (
     Option("vpn", "--vpn", config=("VPN", "node"), normalize=lambda v: str(v).strip(), validate=_vpn_problem),
     Option("use_curl_cffi", "--use-curl-cffi", config=("DOWNLOAD", "use_curl_cffi_segments"), switch=True),
     Option("max_speed_mbps", "--max-speed", config=("DOWNLOAD", "max_speed_mbps"), normalize=float, validate=_non_negative),
+    Option("delay", "--delay", config=("DOWNLOAD", "delay_after_download"), normalize=int, validate=_non_negative),
     Option("http_version", "--http-version", context="http_version", validate=_one_of("1.1", "2", "3")),
     Option("close_console", "--close-console", config=("DEFAULT", "close_console"), normalize=_bool_text),
     # DRM
@@ -231,6 +232,7 @@ OPTIONS: tuple[Option, ...] = (
     Option("skip_download", "--skip-download", context="skip_download", switch=True, context_default=False),
     Option("export_file", "--export", context="export_file"),
     Option("export_minimal", "--export-minimal", context="export_minimal", switch=True, context_default=False),
+    Option("export_keys", "--export-keys", context="export_keys"),
     # GUI / TUI choices (no CLI flag: the CLI expresses them through -sa / -sv / DOWNLOAD.auto_select)
     Option("audio_filter", context="audio_filter"),
     Option("video_quality", context="video_quality"),
@@ -329,10 +331,14 @@ class RunPlan:
     def _config_values(self) -> dict[tuple[str, str], Any]:
         return {OPTIONS_BY_DEST[d].config: v for d, v in self.values.items() if OPTIONS_BY_DEST[d].config}
 
-    def apply_for_process(self) -> None:
-        """Apply the plan for the rest of this process (the CLI: one run per process). Nothing is saved."""
+    def apply_config_for_process(self) -> None:
+        """Only the config.toml part of :meth:`apply_for_process`."""
         for (section, key), value in self._config_values().items():
             config_manager.config.set_run_override(section, key, value)
+
+    def apply_for_process(self) -> None:
+        """Apply the plan for the rest of this process (the CLI: one run per process). Nothing is saved."""
+        self.apply_config_for_process()
         for attr, value in self._context_values().items():
             setattr(context_tracker, attr, value)
         if "progress_mode" in self.values or "progress_interval" in self.values:

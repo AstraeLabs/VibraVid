@@ -154,6 +154,12 @@ python manual.py --down "https://example.com/master.m3u8" --key "<KID>:<KEY>" --
 python manual.py --import ./movie.json              # add -o to pick the output name (single entry)
 ```
 
+`--export-keys [FILE]` also stops before the download, but writes only the keys, as one `"kid": "key"` object (default `.cache/export/<site>_<type>_<title>_keys.json`). The default file collects the keys of every episode of the title; a `FILE` of yours starts afresh at each run. A title without keys writes nothing. It can be combined with `--export`, which writes its own file; `--import` does not read it.
+
+```bash
+python manual.py -i SITE -s QUERY --export-keys     # {"<KID>": "<KEY>", ...}
+```
+
 ### Metadata for a direct download (`--meta-*`)
 
 A plain `--down` has no title context, so title-dependent hooks and Vault upload/lookup are skipped. `--meta-*` attaches it (`--resolve-only` sets these automatically):
@@ -197,6 +203,7 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 | Flag | Effect |
 |---|---|
 | `--use-curl-cffi` | Download segments via curl_cffi (browser TLS impersonation) instead of Velora, for Cloudflare-protected segments |
+| `--delay <SECONDS>` | Seconds to wait after each movie/episode, for this run only (same as `DOWNLOAD.delay_after_download`); `0` = no wait |
 | `--http-version {1.1,2,3}` | Force the HTTP version |
 | `--vpn <NODE>` | Route this run through a node of the `[VPN]` provider (e.g. v2rayN): a country (`IT`, `Japan`), part of a node name, several with commas, `active` or `off` (see [VPN](vpn.md)) |
 | `--vpn-list` | List the nodes of the `[VPN]` provider grouped by country, then exit |
@@ -226,6 +233,7 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 | `--resolve-only` | Resolve and cache manifest/keys/license/playlist without downloading (pairs with the queue) |
 | `--skip-download` | Skip the download for this run only (same as `DOWNLOAD.skip_download = true`, without editing `config.toml`) |
 | `--export [FILE]` | Resolve tracks and keys, write them to a JSON file instead of downloading (see [Export and import](#export-and-import-export-import)) |
+| `--export-keys [FILE]` | Resolve the keys and write only `"kid": "key"` to a JSON file instead of downloading (see [Export and import](#export-and-import-export-import)) |
 | `--import <FILE>` | Download every entry of a file written by `--export`, no search and no CDM when the keys were exported |
 | `--tui` | Launch the Textual terminal UI |
 | `-UP`, `--update` | Auto-update to the latest release (binary builds only) |

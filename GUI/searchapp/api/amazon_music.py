@@ -74,7 +74,7 @@ class AmazonMusicAPI(BaseStreamingAPI):
         try:
             scraper = self._get_album_scraper(media_item)
             if scraper is None:
-                logger.warning("Amazon Music album metadata skipped: album_id not found for media item '%s'", media_item.name)
+                logger.warning(f"Amazon Music album metadata skipped: album_id not found for media item '{media_item.name}'")
                 return None
 
             # Cache the scraper so start_download can reuse it
@@ -103,7 +103,7 @@ class AmazonMusicAPI(BaseStreamingAPI):
             return seasons
 
         except Exception:
-            logger.exception("Amazon Music get_series_metadata failed for '%s'", media_item.name)
+            logger.exception(f"Amazon Music get_series_metadata failed for '{media_item.name}'")
             return None
 
     def start_download(self, media_item: Entries, season: str | None = None, episodes: str | None = None) -> bool:

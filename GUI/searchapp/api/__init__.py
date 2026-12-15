@@ -106,12 +106,12 @@ def _initialize_registry():
             new_registry[module_name] = api_cls
         except Exception as e:
             if isinstance(e, ModuleNotFoundError) and module_name not in service_names():
-                logger.info("'%s' not available in this checkout (its service is in no imp_service source)", module_name)
+                logger.info(f"'{module_name}' not available in this checkout (its service is in no imp_service source)")
                 continue
 
             err = f"{module_name}: {type(e).__name__}: {e}"
             load_errors.append(err)
-            logger.warning("Could not load API '%s': %s", module_name, e)
+            logger.warning(f"Could not load API '{module_name}': {e}")
 
     if len(new_registry) >= previous_count:
         _API_REGISTRY.clear()
@@ -121,16 +121,17 @@ def _initialize_registry():
             _API_REGISTRY[k] = v
         for name in disabled:
             _API_REGISTRY.pop(name, None)
-        logger.warning("Reload produced fewer APIs (%d) than before (%d); kept old entries to avoid losing services.", len(new_registry), previous_count,)
+        logger.warning(f"Reload produced fewer APIs ({len(new_registry)}) than before ({previous_count}); kept old entries to avoid losing services.")
 
     _LOAD_ERRORS.extend(load_errors)
+    error_lines = "\n".join(f"  - {err}" for err in load_errors)
 
     if not _API_REGISTRY:
         logger.critical("No streaming APIs could be loaded! Check that all dependencies are installed (pip install -r requirements.txt).")
         if load_errors:
-            logger.critical("Load errors:\n%s", "\n".join(f"  - {err}" for err in load_errors))
+            logger.critical(f"Load errors:\n{error_lines}")
     elif load_errors:
-        logger.warning("%d API(s) failed to load:\n%s", len(load_errors), "\n".join(f"  - {err}" for err in load_errors))
+        logger.warning(f"{len(load_errors)} API(s) failed to load:\n{error_lines}")
 
     _INITIALIZED = True
 

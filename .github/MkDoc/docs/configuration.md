@@ -136,7 +136,7 @@ gui_language = "auto"
 | `imp_service` | `["default"]` | Where to load site modules from: `"default"` (built-ins), local directories (each module needs `__init__.py` defining `indice` and `_useFor`), or a GitHub/Gitea repo URL. Custom modules override built-ins of the same name |
 | `hidden_services` | `[]` | Services to switch off completely, by folder name (e.g. `["aurora", "tubitv"]`): they are not loaded, so they disappear from the CLI menu and `-i`, the TUI and the GUI, and ARR / the watchlist skip them. The remaining services are renumbered without gaps, but the `indice` in the service files is never touched. The `VIBRAVID_HIDDEN_SITES` env var (comma-separated, see `docker-compose.yml`) adds to this list. Saved from the GUI Settings page it applies without a restart |
 | `auto_check_update` | `true` | Check for a new VibraVid release at start (24 h cache): the CLI notice, the TUI System screen and the GUI banner. `false` makes no automatic request; `--check-update` and the Check for Updates buttons still check |
-| `auto_update_binaries` | `true` | CLI only: every 2 days the managed binaries (the ones in the `installation` level) are checked against AstraeLabs/Binary and updated at start. `--binary-update` and the TUI/GUI buttons always check |
+| `auto_update_binaries` | `true` | CLI only: every 2 days the managed binaries (the ones in the `installation` level) are checked against AstraeLabs/Binary and updated at start. `--binary-update` and the TUI/GUI buttons always check. A Velora too old for this version of VibraVid is replaced at start even with `false`, and one found in the system PATH is ignored |
 | `installation` | `""` | Binaries downloaded at setup. `""`: FFmpeg, Velora, flux. `"yt"`: + yt-dlp, deno. `"full"`: + dovi_tool, mkvtoolnix, yt-dlp, deno |
 | `wvd_dir` | `""` | Folder searched first for Widevine `.wvd` devices (sub-folders included). Empty: `wvd` inside the binary directory (e.g. `C:\binary\VibraVid\wvd`, see [Local CDM devices](#local-cdm-devices)) |
 | `prd_dir` | `""` | Same for PlayReady `.prd` devices. Empty: `prd` inside the binary directory (e.g. `C:\binary\VibraVid\prd`) |
@@ -253,7 +253,7 @@ temp_root = ""
 | Key | Default | Description |
 |-----|---------|-------------|
 | `auto_select` | `true` | Select streams from the filters; `false` = interactive track selection |
-| `delay_after_download` | `0` | Seconds to wait after each movie/episode |
+| `delay_after_download` | `0` | Seconds to wait after each movie/episode. CLI: `--delay` |
 | `skip_download` | `false` | Skip downloading and process existing files |
 | `thread_count` | `5` | Concurrent segment requests per stream |
 | `max_speed_mbps` | `0` | Rate cap in MB/s per stream (video/audio separately); `0` = unlimited. CLI: `--max-speed` |

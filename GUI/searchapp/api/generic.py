@@ -59,7 +59,7 @@ class GenericStreamingAPI(BaseStreamingAPI):
         try:
             item_dict = resolver(query.strip())
         except Exception:
-            logger.exception("URL resolution failed for '%s' on site '%s'", query, self.site_name)
+            logger.exception(f"URL resolution failed for '{query}' on site '{self.site_name}'")
             return None
 
         return [self._build_entry(item_dict)] if item_dict else None

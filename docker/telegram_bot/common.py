@@ -78,7 +78,7 @@ def _load_prefs() -> dict[str, str]:
     except FileNotFoundError:
         return {}
     except (OSError, ValueError):
-        state.log.exception("prefs.json unreadable (%s), starting fresh", state.PREFS_FILE)
+        state.log.exception(f"prefs.json unreadable ({state.PREFS_FILE}), starting fresh")
         return {}
 
 
@@ -167,7 +167,7 @@ def is_allowed(event) -> bool:
 
 
 async def deny(event) -> None:
-    state.log.warning("Access denied: %s", event.sender_id)
+    state.log.warning(f"Access denied: {event.sender_id}")
     try:
         await event.respond("You are not authorized to use this bot.")
     except (RPCError, OSError):
@@ -198,7 +198,7 @@ async def _edit_or_upgrade_to_photo(event, item: dict, caption: str, buttons=Non
                 event.chat_id, poster, caption=caption, buttons=buttons, parse_mode="html"
             )
         except (RPCError, OSError, ValueError):
-            state.log.warning("Poster upload failed for %r, falling back to text", item.get("title"))
+            state.log.warning(f"Poster upload failed for {item.get('title')!r}, falling back to text")
         else:
             try:
                 await event.delete()
@@ -325,7 +325,7 @@ async def _start_remote_download(event, item: dict, season: str | None, episodes
         "expected": max(1, expected),
         "was_active": False,
     }
-    state.log.info("Download requested: %s (id=%s, expected=%d)", title, download_id, max(1, expected))
+    state.log.info(f"Download requested: {title} (id={download_id}, expected={max(1, expected)})")
 
 
 def _episode_view(title: str, token: str, idx: str, season: str, count: int, page: int) -> tuple[str, list[list[Button]]]:

@@ -84,7 +84,7 @@ def _tag_flac(
             pic.data = cover_data
             audio.clear_pictures()
             audio.add_picture(pic)
-            logger.info("Cover art embedded (FLAC): %s", cover_url)
+            logger.info(f"Cover art embedded (FLAC): {cover_url}")
         else:
             logger.warning("Cover download returned empty bytes (FLAC)")
 
@@ -128,7 +128,7 @@ def _tag_mp4(
         cover_data = _fetch_cover(cover_url)
         if cover_data:
             tags["covr"] = [MP4Cover(cover_data, imageformat=MP4Cover.FORMAT_JPEG)]
-            logger.info("Cover art embedded (MP4): %s", cover_url)
+            logger.info(f"Cover art embedded (MP4): {cover_url}")
         else:
             logger.warning("Cover download returned empty bytes (MP4)")
 
@@ -175,7 +175,7 @@ def _tag_opus(
             pic.desc = "Cover"
             pic.data = cover_data
             audio["metadata_block_picture"] = [base64.b64encode(pic.write()).decode("ascii")]
-            logger.info("Cover art embedded (Opus): %s", cover_url)
+            logger.info(f"Cover art embedded (Opus): {cover_url}")
         else:
             logger.warning("Cover download returned empty bytes (Opus)")
 
@@ -234,7 +234,7 @@ def _tag_mp3(
                 desc="Cover",
                 data=cover_data,
             )
-            logger.info("Cover art embedded (MP3): %s", cover_url)
+            logger.info(f"Cover art embedded (MP3): {cover_url}")
         else:
             logger.warning("Cover download returned empty bytes (MP3)")
 
@@ -274,7 +274,7 @@ def tag_track(
     """
     path = Path(file_path)
     if not path.exists():
-        logger.error("File not found for tagging: %s", file_path)
+        logger.error(f"File not found for tagging: {file_path}")
         return False
 
     suffix = path.suffix.lower()
@@ -293,9 +293,9 @@ def tag_track(
             # .m4a, .mp4, .aac, …
             _tag_mp4(path, title, artist, album, year, track_number, genre, cover_url, album_artist, lyrics)
 
-        logger.info("Tags written to: %s", path.name)
+        logger.info(f"Tags written to: {path.name}")
         return True
 
     except Exception as exc:
-        logger.error("Tagging failed for %s: %s", path.name, exc, exc_info=True)
+        logger.error(f"Tagging failed for {path.name}: {exc}", exc_info=True)
         return False

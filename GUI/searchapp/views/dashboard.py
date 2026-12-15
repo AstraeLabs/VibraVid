@@ -28,7 +28,7 @@ from ..models import NotificationMark
 from ._shared import _tag_anime_entries
 
 logger = logging.getLogger(__name__)
-NOTICE_STATUSES = frozenset({"completed", "failed", "timed_out"})  # cancelled ones were stopped by the user: nothing to tell
+NOTICE_STATUSES = frozenset({"completed", "failed", "timed_out", "skipped"})  # cancelled ones were stopped by the user: nothing to tell
 NOTICE_LIMIT = 15
 NOTICE_ERROR_CHARS = 160
 NOTICE_MARK_ID = 1
@@ -143,7 +143,7 @@ def _notice(item: dict, seen_until: float) -> dict:
         "season": item.get("season"),
         "episode": item.get("episode"),
         "site": item.get("site") or "",
-        "status": "completed" if item.get("status") == "completed" else "failed",
+        "status": item["status"] if item["status"] in ("completed", "skipped") else "failed",
         "jellyfin": bool(item.get("jellyfin")) or str(item.get("path") or "").lower().endswith(STRM_EXTENSION),
         "end_time": float(item["end_time"]),
         "error": error if len(error) <= NOTICE_ERROR_CHARS else error[:NOTICE_ERROR_CHARS - 1] + "…",

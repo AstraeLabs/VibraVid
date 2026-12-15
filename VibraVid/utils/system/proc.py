@@ -17,7 +17,7 @@ def log_command(cmd, description: str = "", *, level: int = logging.INFO, log: l
     """Emit a single, uniformly formatted line for an external command."""
     line = format_argv(cmd)
     prefix = f"{description}: " if description else "Running: "
-    (log or logger).log(level, "%s%s", prefix, line)
+    (log or logger).log(level, f"{prefix}{line}")
 
 
 def run_logged(cmd, description: str = "", *, level: int = logging.INFO, log: logging.Logger | None = None, **run_kwargs):

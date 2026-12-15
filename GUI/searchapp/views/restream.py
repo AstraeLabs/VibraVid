@@ -57,7 +57,7 @@ def _player_route(view):
         try:
             response = view(request, get_session(item_id, _resolve), **kwargs)
         except RestreamError as exc:
-            logger.warning("[restream] %s: %s", request.path, exc.message)
+            logger.warning(f"[restream] {request.path}: {exc.message}")
             response = HttpResponse(exc.message, status=exc.status, content_type="text/plain; charset=utf-8")
         response["Access-Control-Allow-Origin"] = "*"  # browser players run on the address of Jellyfin
         response["Cache-Control"] = "no-store"

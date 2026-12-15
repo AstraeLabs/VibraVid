@@ -379,7 +379,7 @@ def run_download_plan(
             try:
                 event: dict[str, Any] = json.loads(line)
             except json.JSONDecodeError:
-                logger.info("Failed to decode Velora output as JSON (%s)", _describe_non_json_line(line))
+                logger.info(f"Failed to decode Velora output as JSON ({_describe_non_json_line(line)})")
                 continue
 
             # Enrich event with url/headers from the plan when missing.

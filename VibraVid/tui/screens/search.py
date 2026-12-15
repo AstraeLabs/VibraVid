@@ -24,8 +24,9 @@ from VibraVid.cli.command.queue import (
     enqueue_argv,
     enqueue_many,
 )
-from VibraVid.core.ui.tracker import context_tracker, download_tracker
+from VibraVid.core.ui.tracker import download_tracker
 from VibraVid.tui import artwork, bridge
+from VibraVid.tui.download_runner import run_download
 from VibraVid.tui.i18n import t
 from VibraVid.tui.widgets.cover import CoverImage
 from VibraVid.tui.widgets.custom_footer import CustomFooter
@@ -853,22 +854,7 @@ class SearchScreen(Screen):
 
     @work(thread=True, exclusive=True, group="download")
     def _start_direct_download(self, site: str, item: object) -> None:
-        context_tracker.is_gui = True
-        try:
-            success = bridge.start_download(site, item, season=None, episodes=None)
-            if success:
-                self.app.call_from_thread(
-                    self.app.notify,
-                    t("started_download_for", item=getattr(item, "name", "item")),
-                    severity="information",
-                )
-            else:
-                self.app.call_from_thread(self.app.notify, t("download_failed_to_start"), severity="error")
-        except Exception as e:
-            logger.exception("download error")
-            self.app.call_from_thread(self.app.notify, t("download_error", error=str(e)), severity="error")
-        finally:
-            context_tracker.is_gui = False
+        run_download(self.app, site, item)
 
     @on(Button.Pressed, "#preview-queue-btn")
     def _on_preview_queue(self) -> None:

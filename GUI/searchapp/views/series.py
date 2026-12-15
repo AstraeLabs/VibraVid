@@ -127,7 +127,7 @@ def series_detail(request: HttpRequest) -> HttpResponse:
             library_name, to_display = api.library_lookup(media_item)
             owned = to_display(owned_episodes(library_name))
         except Exception:
-            logger.warning("Library lookup failed for %s", media_item.name, exc_info=True)
+            logger.warning(f"Library lookup failed for {media_item.name}", exc_info=True)
             owned = owned_episodes(media_item.name)
         seasons_data = []
         for season in seasons:

@@ -27,7 +27,7 @@ class YoutubeMusicAPI(GenericStreamingAPI):
         if scraper is None:
             scraper = self._build_scraper(media_item)
             if scraper is None:
-                logger.warning("YouTube Music album metadata skipped: no tracklist for '%s'", media_item.name)
+                logger.warning(f"YouTube Music album metadata skipped: no tracklist for '{media_item.name}'")
                 return None
             self.set_cached_scraper(media_item, scraper)
 

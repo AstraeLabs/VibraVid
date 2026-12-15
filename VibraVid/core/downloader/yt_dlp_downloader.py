@@ -15,6 +15,7 @@ from rich.markup import escape
 from VibraVid.core.downloader._media_tokens import MEDIA_PLACEHOLDERS, resolve_media_tokens, strip_media_tokens
 from VibraVid.core.muxing.helper.video import get_media_metadata
 from VibraVid.core.ui.bar_manager import DownloadBarManager
+from VibraVid.core.ui.outcome import FILE_EXISTS, report_skipped
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.setup import get_yt_dlp_path
 from VibraVid.utils.http_client import get_proxy_url
@@ -175,7 +176,7 @@ class YTDLPDownloader:
                 if file_path.stem == self.filename
             ]
             if existing_files:
-                console.print("[yellow]File already exist")
+                report_skipped(FILE_EXISTS, existing_files[0])
                 return existing_files[0], False, None
 
         cmd = [yt_dlp]
@@ -310,8 +311,8 @@ class YTDLPDownloader:
             downloaded = self._find_downloaded_file()
             if downloaded:
                 if downloaded in files_before:
-                    console.print(f"[yellow]File already exists: {downloaded}[/yellow]")
-                    self._complete_tracking(success=True, path=str(downloaded))
+                    report_skipped(FILE_EXISTS, downloaded)
+                    download_tracker.discard(self.download_id)
                     return downloaded, False, None
                 downloaded = self._resolve_media_tokens(downloaded)
                 self._complete_tracking(success=True, path=str(downloaded))

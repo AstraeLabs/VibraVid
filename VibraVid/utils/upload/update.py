@@ -206,7 +206,7 @@ def _latest_release(*, force: bool = False, timeout: float = _CHECK_TIMEOUT) -> 
             json.dump(release, f)
         os.replace(temporary, cache_path)
     except OSError as exc:
-        logger.debug("Release cache could not be saved: %s", exc)
+        logger.debug(f"Release cache could not be saved: {exc}")
     return release
 
 
@@ -228,7 +228,7 @@ def check_for_updates(*, force: bool = False, timeout: float = _CHECK_TIMEOUT) -
         if result["available"] and mode == "installer":
             result["asset"] = pick_release_asset(release["assets"], *_local_platform())
     except Exception as exc:
-        logger.debug("Update check unavailable: %s", exc)
+        logger.debug(f"Update check unavailable: {exc}")
         result["error"] = str(exc)
     return result
 
@@ -256,7 +256,7 @@ def download_release_asset(asset: dict, *, destination: str | Path | None = None
     if digest and not re.fullmatch(r"sha256:[a-fA-F0-9]{64}", digest):
         raise ValueError("Unsupported release digest")
     if not digest:
-        logger.warning("Release asset %s has no published SHA-256 digest; integrity not verified", name)
+        logger.warning(f"Release asset {name} has no published SHA-256 digest; integrity not verified")
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -372,12 +372,12 @@ def check_binary_update(tool: str, exec_names: list[str]) -> dict:
             }
         return {"success": False, "message": f"Could not fetch the latest {tool} version."}
 
-    local = binary_paths.get_local_tool_version(tool)
-
     managed_dir = os.path.abspath(binary_paths.get_tools_directory())
     ext = ".exe" if binary_paths.system == "windows" else ""
+    local = binary_paths.get_installed_tool_version(tool, f"{exec_names[0]}{ext}")
+    newer_by_hand = local != binary_paths.get_local_tool_version(tool) and _newer_version(local, remote)  # not our download: keep it
 
-    if local is not None and local == remote:
+    if local is not None and (local == remote or newer_by_hand):
         missing = [f"{name}{ext}" for name in exec_names if not binary_paths.get_binary_path(tool, f"{name}{ext}")]
         if not missing:
             logger.debug(f"{tool} is up to date (local: {local}, latest: {remote})")
@@ -523,7 +523,7 @@ def maybe_auto_update_binaries() -> dict | None:
     try:
         results = check_all_binaries_update(only_installed=True)
     except Exception as exc:
-        logger.debug("Automatic binary update failed: %s", exc)
+        logger.debug(f"Automatic binary update failed: {exc}")
         return None
 
     for tool, result in results.items():
@@ -531,13 +531,18 @@ def maybe_auto_update_binaries() -> dict | None:
             console.print(f"[#06A77D]{tool}: {result.get('message')}")
 
     reached = [result for result in results.values() if result.get("latest")]
-    failed_update = any(not result.get("updated") and result.get("local") != result.get("latest") for result in reached)
+    failed_update = any(
+        not result.get("updated")
+        and result.get("local") != result.get("latest")
+        and not _newer_version(result.get("local"), result.get("latest"))
+        for result in reached
+    )
     if reached and not failed_update:
         try:
             stamp_path.parent.mkdir(parents=True, exist_ok=True)
             stamp_path.write_text(json.dumps({"checked_at": time.time()}), encoding="utf-8")
         except OSError as exc:
-            logger.debug("Binary check stamp could not be saved: %s", exc)
+            logger.debug(f"Binary check stamp could not be saved: {exc}")
     return results
 
 

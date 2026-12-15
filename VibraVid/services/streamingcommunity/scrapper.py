@@ -128,10 +128,10 @@ class GetSerieInfo:
                 loaded = True
             except Exception as e:
                 last_error = e
-                logger.warning("Could not load title %s from %s catalog: %s", self.media_id, lang, e)
+                logger.warning(f"Could not load title {self.media_id} from {lang} catalog: {e}")
 
         if not loaded:
-            logger.error("Error collecting series info: %s", last_error)
+            logger.error(f"Error collecting series info: {last_error}")
             raise last_error or RuntimeError("No catalog returned title information")
 
     def get_quality(self) -> str:
@@ -226,17 +226,11 @@ class GetSerieInfo:
                     loaded = response.json().get("props", {}).get("loadedSeason") or {}
                     # Missing seasons can return HTTP 200 with season 1's episodes.
                     if str(loaded.get("number")) != str(number_season):
-                        logger.warning(
-                            "Ignoring %s catalog season %s returned for requested season %s",
-                            lang, loaded.get("number"), number_season,
-                        )
+                        logger.warning(f"Ignoring {lang} catalog season {loaded.get('number')} returned for requested season {number_season}")
                         return []
                     expected_id = catalog_ids.get(lang)
                     if expected_id is not None and str(loaded.get("id")) != str(expected_id):
-                        logger.warning(
-                            "Ignoring %s catalog season with unexpected id %s (expected %s)",
-                            lang, loaded.get("id"), expected_id,
-                        )
+                        logger.warning(f"Ignoring {lang} catalog season with unexpected id {loaded.get('id')} (expected {expected_id})")
                         return []
                     return loaded.get("episodes") or []
                 except Exception as e:

@@ -21,7 +21,7 @@ LOGS_HINT = "details in the Logs page"
 
 def _failed(what: str, detail) -> dict:
     """A step that failed: *detail* (an exception or the output of a tool) goes to the log, the GUI gets *what* only."""
-    logger.warning("%s: %s", what, detail)
+    logger.warning(f"{what}: {detail}")
     return {"success": False, "message": f"{what}: {LOGS_HINT}"}
 
 
@@ -45,7 +45,7 @@ def _write_update_stash(workdir: str, config_files: str) -> None:
         with open(_UPDATE_STASH, "w", encoding="utf-8") as fh:
             json.dump({"workdir": workdir, "config_files": config_files}, fh)
     except Exception as exc:
-        logger.debug("Could not persist update stash: %s", exc)
+        logger.debug(f"Could not persist update stash: {exc}")
 
 
 def _is_docker() -> bool:
@@ -238,7 +238,7 @@ def _update_docker() -> dict:
     except Exception as exc:
         return _failed("Failed to start updater", exc)
 
-    logger.info("Docker self-update helper launched (image=%s)", image_ref)
+    logger.info(f"Docker self-update helper launched (image={image_ref})")
     return {"success": True, "message": "Update started: pulling the image and recreating the container."}
 
 
@@ -305,14 +305,14 @@ def _update_source() -> dict:
     except Exception as exc:
         return _failed("git pull failed", exc)
 
-    logger.info("Source update: %s", (out.stdout or "").strip())
+    logger.info(f"Source update: {(out.stdout or '').strip()}")
     threading.Thread(target=_delayed_reexec, daemon=True).start()
     return {"success": True, "message": "Code updated; restarting the process."}
 
 
 def perform_update() -> dict:
     mode = detect_mode()
-    logger.info("Self-update requested (mode=%s)", mode)
+    logger.info(f"Self-update requested (mode={mode})")
     if mode == "installer":
         return _update_installer()
     if mode == "docker":

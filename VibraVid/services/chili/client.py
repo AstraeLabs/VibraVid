@@ -259,7 +259,7 @@ class ChiliClient:
                 if isinstance(token_data, dict) and token_data.get("access_token"):
                     return token_data
                 raise RuntimeError("gatekeeper refresh returned no access_token")
-            logger.warning("Chili refresh_token grant failed (%s), trying password grant", resp.status_code)
+            logger.warning(f"Chili refresh_token grant failed ({resp.status_code}), trying password grant")
 
         # Fallback to password grant
         email = login_section.get("email")
@@ -631,7 +631,7 @@ class ChiliClient:
         language_matches = [item for item in available if str(item.get("language") or "").strip().lower() == language]
         candidates = language_matches or available
         if language and not language_matches:
-            logger.warning("Chili did not return a %s audio stream; using the first available language", audio)
+            logger.warning(f"Chili did not return a {audio} audio stream; using the first available language")
 
         quality_order = {
             "UHD": ("UHD", "HDP", "HD", "SD"),

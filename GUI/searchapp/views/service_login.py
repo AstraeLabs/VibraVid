@@ -77,7 +77,7 @@ def service_login_start(request: HttpRequest) -> JsonResponse:
         hook = get_site_interactive_login(site)
         available = hook is not None and interactive_login_available(site)
     except Exception:
-        logger.exception("Could not load the login of %s", site)
+        logger.exception(f"Could not load the login of {site}")
         return _error(f"Could not load the login of {site}: details in the Logs page", 500)
     if not available:
         return _error(f"{site} has no device pairing or interactive login (with its current options)", 404)
@@ -98,7 +98,7 @@ def service_login_start(request: HttpRequest) -> JsonResponse:
             return _error(exc.message, exc.status or 500)
         _site_jobs[site] = job.id
 
-    logger.info("Started the interactive login of %s (job %s...)", site, job.id[:6])
+    logger.info(f"Started the interactive login of {site} (job {job.id[:6]}...)")
     return JsonResponse({"job_id": job.id})
 
 

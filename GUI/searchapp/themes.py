@@ -132,7 +132,7 @@ def read_manifest(folder: Path) -> dict:
     except FileNotFoundError as exc:
         raise ThemeError(f"{MANIFEST_NAME} is missing.") from exc
     except (OSError, ValueError) as exc:
-        logger.warning("Theme manifest %s unreadable: %s", folder / MANIFEST_NAME, exc)
+        logger.warning(f"Theme manifest {folder / MANIFEST_NAME} unreadable: {exc}")
         raise ThemeError(f"{MANIFEST_NAME} can't be read.") from exc
     if not isinstance(data, dict):
         raise ThemeError(f"{MANIFEST_NAME} must be a JSON object.")
@@ -193,10 +193,10 @@ def installed() -> list[dict]:
         try:
             manifest = read_manifest(folder)
         except ThemeError as exc:
-            logger.warning("Theme folder %s skipped: %s", folder.name, exc.message)
+            logger.warning(f"Theme folder {folder.name} skipped: {exc.message}")
             continue
         if manifest["id"] != theme_id:
-            logger.warning("Theme folder %s skipped: theme.json says id '%s'", folder.name, manifest["id"])
+            logger.warning(f"Theme folder {folder.name} skipped: theme.json says id '{manifest['id']}'")
             continue
         found.append(manifest)
     return found
@@ -214,7 +214,7 @@ def active() -> dict:
     try:
         manifest = read_manifest(folder)
     except ThemeError as exc:
-        logger.debug("Active theme %s unusable, showing Classic: %s", folder.name, exc.message)
+        logger.debug(f"Active theme {folder.name} unusable, showing Classic: {exc.message}")
         return classic()
     return manifest if manifest["id"] == folder.name else classic()
 
@@ -302,7 +302,7 @@ def _install_from_tree(root: Path) -> dict:
     elif dest.exists():
         shutil.rmtree(dest)
     staging.rename(dest)
-    logger.info("Theme '%s' installed in %s", manifest["id"], dest)
+    logger.info(f"Theme '{manifest['id']}' installed in {dest}")
     return read_manifest(dest)
 
 
@@ -350,7 +350,7 @@ def _download(url: str) -> bytes:
     except ThemeError:
         raise
     except Exception as exc:  # network, DNS, TLS
-        logger.warning("Theme download from %s failed: %s", url, exc)
+        logger.warning(f"Theme download from {url} failed: {exc}")
         raise ThemeError("Download from GitHub failed (see the log).") from exc
     return bytes(body)
 
@@ -374,7 +374,7 @@ def install_github(url: object) -> dict:
                 else:  # Python without extraction filters: the members are already plain files with safe names
                     archive.extractall(tmp, members=wanted)
         except (tarfile.TarError, OSError, EOFError) as exc:
-            logger.warning("Theme archive from %s unusable: %s", url, exc)
+            logger.warning(f"Theme archive from {url} unusable: {exc}")
             raise ThemeError("Not a valid GitHub archive.") from exc
         return _install_from_tree(Path(tmp))
 
@@ -388,7 +388,7 @@ def delete(theme_id: object) -> str:
     if folder.resolve().parent != themes_dir().resolve():
         raise ThemeError("This theme is not in the themes folder.", status=403)
     shutil.rmtree(folder)
-    logger.info("Theme '%s' deleted", folder.name)
+    logger.info(f"Theme '{folder.name}' deleted")
     return folder.name
 
 

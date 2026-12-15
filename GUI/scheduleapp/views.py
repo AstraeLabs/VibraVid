@@ -103,7 +103,7 @@ def schedule_add(request: HttpRequest) -> JsonResponse:
         run_at=run_at,
     )
     runner.wake()
-    logger.info("[Schedule] '%s' scheduled for %s", job.title, job.run_at)
+    logger.info(f"[Schedule] '{job.title}' scheduled for {job.run_at}")
     return JsonResponse({"status": "success", "item": _row(job)})
 
 

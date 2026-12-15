@@ -22,6 +22,7 @@ from VibraVid.cli.command.queue import add_queue_arguments, handle_queue_dispatc
 from VibraVid.cli.site_menu import SiteMenu
 from VibraVid.core.downloader.util._export import get_written_exports
 from VibraVid.core.run_plan import (  # noqa: F401 (normalize_lang_list: kept importable from here)
+    OPTIONS,
     RunPlan,
     RunPlanError,
     normalize_lang_list,
@@ -202,6 +203,7 @@ def setup_argument_parser(search_functions, site_module=None, extra_site_modules
     dl_opts.add_argument("--no-vault-cache", dest="bypass_vault_cache", action="store_const", const=True, default=None, help="Bypass DRM key vault cache; force a fresh CDM license request every run (for dynamic/time-sensitive tokens)")
     dl_opts.add_argument("--cdm", dest="cdm", action="append", metavar="CDM", default=None, help="CDM for this run, overriding login.toml and config.toml: a .wvd/.prd file name, 'search', or a remote CDM id. Repeatable (one per DRM system); JSON accepted for quality rules")
     dl_opts.add_argument("--user-profile", dest="user_profile", metavar="N|NAME", default=None, help="Account profile for this run, overriding 'profile' in login.toml: its number in the service's profile list (1, 2, ...) or its name. Only for services that support profile selection")
+    dl_opts.add_argument("--delay", dest="delay", type=int, metavar="SECONDS", default=None, help="Seconds to wait after each movie/episode (same as DOWNLOAD.delay_after_download in config.toml, for this run only; 0 = no wait)")
     dl_opts.add_argument("--http-version", dest="http_version", choices=["1.1", "2", "3"], default=None, help="HTTP version Velora uses for segment downloads (default: 1.1 — safest for ~99%% of CDNs). Use 2 for CDNs with aggressive anti-bot fingerprinting that block HTTP/1.1-only ALPN (e.g. phncdn/Pornhub)")
     dl_opts.add_argument("--max-speed", dest="max_speed_mbps", type=float, metavar="MB/s", default=None, help="Cap the segment download rate in MB/s (0 = unlimited). Applies to each stream (video/audio) separately. Useful for CDNs that throttle clients exceeding a speed threshold")
     dl_opts.add_argument("--no-decrypt", dest="skip_decrypt", action="store_true", help="Debug switch: don't decrypt at all (neither in-flight per-segment nor the post-download pass)")
@@ -221,6 +223,7 @@ def setup_argument_parser(search_functions, site_module=None, extra_site_modules
     dl_opts.add_argument("--skip-download", dest="skip_download", action="store_true", help="Skip the download for this run (same as DOWNLOAD.skip_download = true in config.toml, without editing it)")
     dl_opts.add_argument("--export", dest="export_file", nargs="?", const="", default=None, metavar="FILE", help="Resolve tracks and keys but don't download: write them to a JSON file (default: .cache/export/<site>_<type>_<title>.json) to download later with --import. Works with MP4/HLS/DASH/ISM. The file holds the keys")
     dl_opts.add_argument("--export-minimal", dest="export_minimal", action="store_true", help="With --export: leave every link (manifest, mp4 and per-track) and the track list out of the file. The file can then no longer be used with --import")
+    dl_opts.add_argument("--export-keys", dest="export_keys", nargs="?", const="", default=None, metavar="FILE", help="Resolve the keys but don't download: write only {\"kid\": \"key\"} to a JSON file (default: .cache/export/<site>_<type>_<title>_keys.json). Can be used together with --export")
 
     # ── Remote server
     remote_group = parser.add_argument_group("Remote server")
@@ -324,6 +327,29 @@ def apply_config_updates(args) -> RunPlan:
     plan = RunPlan.from_args(args).check()
     plan.apply_for_process()
     return plan
+
+
+def _apply_config_options_early(argv) -> None:
+    """Apply the options that stand for a config.toml value (--extension, -sa, ...) before the `-i` service is loaded.
+
+    A service has to be loaded to know its own options, so before the real parser exists; and it reads settings such as the extension once, at import.
+    Whatever this pass cannot read is left to the real parser, which applies (and reports) everything again.
+    """
+    early = [option.dest for option in OPTIONS if option.config and option.dest != "vpn"]  # checking a VPN node reads the whole node list, and no service needs it to load
+    parser, _ = setup_argument_parser({})
+    parser.allow_abbrev = False  # an option of the service may be the beginning of a generic one
+
+    def refuse(message):
+        raise ValueError(message)
+
+    parser.error = refuse
+    try:
+        args, _ = parser.parse_known_args(argv)
+        plan = RunPlan.from_args(argparse.Namespace(**{dest: getattr(args, dest, None) for dest in early}))
+        if not plan.problems():
+            plan.apply_config_for_process()
+    except ValueError as exc:
+        logger.debug(f"Options not applied before loading the service: {exc}")
 
 
 def _apply_interactive_site_options(selected_module_name, site_module_name):
@@ -650,6 +676,8 @@ def main():
         search_functions = load_search_functions()
         prescanned_site = _prescan_site_arg(argv)
         help_requested = _has_help_flag(argv)
+        if prescanned_site and not help_requested:
+            _apply_config_options_early(argv)
         site_module = _resolve_site_module(prescanned_site, search_functions) if prescanned_site else None
 
         # `-i X --help`: show ONLY that site's own options, skip the generic dump entirely.

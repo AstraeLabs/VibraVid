@@ -77,7 +77,7 @@ def site_cli_options_schema(request: HttpRequest) -> JsonResponse:
         login = get_site_login_status(site)
         can_pair = site_can_pair(site)
     except Exception:
-        logger.exception("Failed to load CLI options schema for site '%s'", site)
+        logger.exception(f"Failed to load CLI options schema for site '{site}'")
         return JsonResponse({"error": f"Could not load the options of {site}: {LOGS_HINT}"}, status=500)
 
     return JsonResponse({"args": args, "login": login, "can_pair": can_pair})
@@ -185,7 +185,7 @@ def refresh_external_import(request: HttpRequest) -> JsonResponse:
         results = refresh_external_sources()
         if any(r["updated"] for r in results):
             for err in _reload_service_registries([]):
-                logger.warning("imp_service reload: %s", err)
+                logger.warning(f"imp_service reload: {err}")
     except Exception:
         logger.exception("External import refresh failed")
         return JsonResponse({"success": False, "message": f"External import refresh failed: {LOGS_HINT}"}, status=500)

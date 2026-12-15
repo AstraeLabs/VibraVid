@@ -9,7 +9,7 @@ from rich.console import Console
 
 from VibraVid.utils import config_manager
 
-from .binary_paths import binary_paths, is_broken_binary, is_genuine_binary
+from .binary_paths import binary_paths, is_broken_binary, is_genuine_binary, is_outdated_binary, reported_version
 
 console = Console()
 logger = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ def _executable_name(name: str) -> str:
 
 
 def _which(group: str, name: str) -> str | None:
-    """`shutil.which` that ignores a broken file (Git LFS pointer, truncated download) shadowing the real binary."""
+    """`shutil.which` that ignores a broken (Git LFS pointer, truncated download), foreign or too old file shadowing the real binary."""
     found = shutil.which(name)
     if found and is_broken_binary(group, found):
         logger.warning(f"Ignoring {found} found in PATH: too small to be a working {group} binary")
@@ -52,6 +52,10 @@ def _which(group: str, name: str) -> str | None:
     
     if found and not is_genuine_binary(group, found):
         logger.warning(f"Ignoring {found} found in PATH: not the {group} this app needs (another program with the same name)")
+        return None
+
+    if found and is_outdated_binary(group, found):
+        logger.warning(f"Ignoring {found} found in PATH: {group} {reported_version(group, found)} is too old for this app")
         return None
     
     return found
