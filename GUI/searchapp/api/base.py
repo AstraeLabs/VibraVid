@@ -40,7 +40,7 @@ class Entries:
 
     @property
     def is_song(self) -> bool:
-        return str(self.type or "").lower() in ["song", "track", "music"]
+        return str(self.type or "").lower() in ["song", "track", "music", "podcast_episode"]
 
     @property
     def is_series(self) -> bool:
@@ -49,6 +49,18 @@ class Entries:
     @property
     def is_album(self) -> bool:
         return str(self.type or "").lower() == "album"
+
+    @property
+    def is_playlist(self) -> bool:
+        return str(self.type or "").lower() == "playlist"
+
+    @property
+    def is_podcast(self) -> bool:
+        return str(self.type or "").lower() == "podcast"
+
+    @property
+    def is_audio_collection(self) -> bool:
+        return self.is_album or self.is_playlist or self.is_podcast
 
 
 @dataclass

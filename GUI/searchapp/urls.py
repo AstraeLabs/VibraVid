@@ -30,6 +30,8 @@ urlpatterns = [
     path("api/kill-and-clear-queue/", views.kill_and_clear_queue, name="kill_and_clear_queue"),
     path("api/stop-all-downloads/", views.stop_all_downloads, name="stop_all_downloads"),
     path("api/clear-history/", views.clear_download_history, name="clear_download_history"),
+    path("api/notifications/", views.download_notifications, name="download_notifications"),
+    path("api/notifications/seen/", views.download_notifications_seen, name="download_notifications_seen"),
 
     # Watchlist
     path("watchlist/", views.cinema_watchlist, name="watchlist"),
@@ -54,6 +56,7 @@ urlpatterns = [
     path("api/service-login/", views.service_login_start, name="service_login_start"),
     path("api/service-login/<str:job_id>/", views.service_login_poll, name="service_login_poll"),
     path("api/service-login/<str:job_id>/answer/", views.service_login_answer, name="service_login_answer"),
+    path("api/service-logout/", views.service_logout, name="service_logout"),
 
     # Titles played by Jellyfin through their .strm file ([RESTREAM])
     path("stream/<slug:item_id>/play.m3u8", views.stream_master, name="stream_master"),

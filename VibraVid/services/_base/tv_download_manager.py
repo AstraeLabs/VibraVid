@@ -231,7 +231,7 @@ def process_episode_download(
             try:
                 result = download_video_callback(ep_obj, index_season_selected, ep_number)
             except Exception as e:
-                logger.exception("Error downloading episode %s of season %s", i_episode, index_season_selected)
+                logger.exception(f"Error downloading episode {i_episode} of season {index_season_selected}")
                 console.print(f"[red]Error downloading episode {i_episode} of season {index_season_selected}: {e}")
                 result = DownloadResult(None, True, str(e) or e.__class__.__name__)
 
@@ -336,7 +336,7 @@ def process_episode_download(
             try:
                 result = download_video_callback(ep_obj, index_season_selected, ep_number)
             except Exception as e:
-                logger.exception("Error downloading episode %s of season %s", i_episode, index_season_selected)
+                logger.exception(f"Error downloading episode {i_episode} of season {index_season_selected}")
                 console.print(f"[red]Error downloading episode {i_episode} of season {index_season_selected}: {e}")
                 result = DownloadResult(None, True, str(e) or e.__class__.__name__)
 
@@ -374,3 +374,5 @@ def process_episode_download(
         
         console.print(f"[yellow]{summary}")
         logger.warning(summary)
+        if context_tracker.outcome is not None:
+            context_tracker.outcome.failures.append(summary)

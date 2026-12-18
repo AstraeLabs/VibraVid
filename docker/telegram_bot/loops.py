@@ -40,7 +40,8 @@ async def download_monitor_loop() -> None:
                     h["path"] for h in matches
                     if h.get("status") == "completed" and h.get("path")
                 }
-                failed = [h for h in matches if h.get("status") != "completed"]
+                skipped = [h for h in matches if h.get("status") == "skipped"]
+                failed = [h for h in matches if h.get("status") not in ("completed", "skipped")]
 
                 sig = (len(matches), still_running)
                 if sig != info.get("_sig"):
@@ -107,6 +108,19 @@ async def download_monitor_loop() -> None:
                         pass
                     continue
 
+                # Nothing to download: the file was already there
+                if not completed_paths and skipped:
+                    state._pending.pop(did, None)
+                    reason = skipped[-1].get("error") or "nothing to download"
+                    try:
+                        await info["msg"].edit(
+                            f"ℹ️ <b>{_esc(info['title'])}</b>: not downloaded, {_esc(reason[:1].lower() + reason[1:])}.",
+                            parse_mode="html",
+                        )
+                    except (RPCError, OSError):
+                        pass
+                    continue
+
                 # The tracker reports completion before decrypt/remux actually
                 # finish: if we still have no ready path, grant a grace window
                 # before closing the job anyway.
@@ -159,4 +173,4 @@ async def download_monitor_loop() -> None:
                 except (RPCError, OSError):
                     pass
             except Exception:  # noqa: BLE001 - a broken job must not stop the monitor for the others
-                state.log.exception("Download monitor error %s", did)
+                state.log.exception(f"Download monitor error {did}")

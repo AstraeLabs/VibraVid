@@ -152,46 +152,93 @@ def run_site_login(site: str, kind: str | None = None) -> bool:
     return hook(kind) is not False
 
 
+def get_site_session_info(site: str) -> dict:
+    """Return cached/interactive session state for *site*: active login kind and whether logout is available."""
+    lazy = load_search_functions().get(f"{site}_search")
+    module = lazy.get_module() if lazy else None
+    active = disk_cache.get_active_login(site)
+    has_kind_hook = False
+    if not active and module is not None:
+        hook = getattr(module, "active_login_kind", None)
+        if callable(hook):
+            has_kind_hook = True
+            try:
+                val = hook()
+                active = str(val).strip().lower() or None if val else None
+            except Exception:
+                logger.debug(f"active_login_kind failed for {site}", exc_info=True)
+    if active:
+        has_session = True
+    elif has_kind_hook:
+        has_session = False
+    else:
+        supports_interactive = module is not None and (
+            callable(getattr(module, "interactive_login", None)) or callable(getattr(module, "logout", None))
+        )
+        has_session = supports_interactive and disk_cache.has_service_files(site)
+    return {
+        "active_login": active,
+        "has_session": has_session,
+        "can_logout": has_session,
+    }
+
+
 def run_site_logout(site: str) -> bool:
-    """``--logout``: the site's ``logout()`` hook, else its saved sessions (cached files) and ``tv_login = false``; credentials typed in login.toml stay."""
+    """``--logout``: the site's ``logout()`` hook, else its saved sessions (cached files); credentials typed in login.toml stay."""
     lazy = load_search_functions().get(f"{site}_search")
     module = lazy.get_module() if lazy else None
     hook = getattr(module, "logout", None) if module else None
     if callable(hook):
-        return hook() is not False
+        ok = hook() is not False
+        if ok:
+            disk_cache.set_active_login(site, None)
+        return ok
 
     removed = disk_cache.clear_service(site)
     console.print(f"[cyan][+][/cyan] [white]{_site_label(site)}: removed {removed} saved session file(s)[/white]")
-    if config_manager.login.get_bool(site, "tv_login", default=False):
-        config_manager.login.set_key(site, "tv_login", False)
-        config_manager.save_login()
-        console.print(f"[cyan][+][/cyan] [white]tv_login = false saved in[/white] [green]{config_manager.login_file_path}[/green]")
     return True
 
 
 def get_site_login_status(site: str) -> dict | None:
-    """Determine whether this site has a login section, and if so whether all its required keys are present. """
+    """Determine whether this site has a login section or active cached session, and if so whether its required keys are present."""
     lazy = load_search_functions().get(f"{site}_search")
     module = lazy.get_module() if lazy else None
     spec = getattr(module, "LOGIN", None) if module else None
+    session = get_site_session_info(site)
+    active_login = session.get("active_login")
+
     if isinstance(spec, dict):
-        return _login_status_from_spec(site, spec)
+        status = _login_status_from_spec(site, spec)
+        if active_login:
+            status["present"] = True
+            status["missing"] = []
+            status["active_login"] = active_login
+        return status
 
     if not config_manager.login.has_section(site):
+        if active_login:
+            need = "optional" if service_meta(site).get("login") == "optional" else "required"
+            return {"need": need, "present": True, "missing": [], "keys": [], "active_login": active_login}
         return None
     values = config_manager.login.get_section(site)
 
     credentials = {k: v for k, v in values.items() if str(k).strip().lower() not in _LOGIN_NON_CREDENTIAL_KEYS}
     if values and not credentials:
+        if active_login:
+            need = "optional" if service_meta(site).get("login") == "optional" else "required"
+            return {"need": need, "present": True, "missing": [], "keys": [], "active_login": active_login}
         return None  # only options (args, cdm, ...): the service has no login
     keys = [{"key": str(k).strip(), "present": _filled(v), "optional": False} for k, v in credentials.items()]
-    present = any(k["present"] for k in keys)
-    return {
-        "need": "required",
+    present = bool(active_login) or any(k["present"] for k in keys)
+    result = {
+        "need": "optional" if service_meta(site).get("login") == "optional" else "required",
         "present": present,
         "missing": [] if present else [k["key"] for k in keys],
         "keys": keys,
     }
+    if active_login:
+        result["active_login"] = active_login
+    return result
 
 
 def _login_status_from_spec(site: str, spec: dict) -> dict:
@@ -232,7 +279,7 @@ def resolve_persisted_site_options(site: str) -> dict:
     try:
         return parse_site_extra_args(site, raw)
     except ValueError:
-        logger.warning("Invalid 'args' in login.toml for site '%s': %r", site, raw)
+        logger.warning(f"Invalid 'args' in login.toml for site '{site}': {raw!r}")
         return {}
 
 
@@ -242,7 +289,7 @@ def _as_switch(site: str, name: str, value) -> bool | None:
         return value
     if isinstance(value, (int, str)) and str(value).strip().lower() in ("true", "1", "false", "0"):
         return str(value).strip().lower() in ("true", "1")
-    logger.warning("Invalid 'process.%s' in login.toml for site '%s': %r (expected true or false)", name, site, value)
+    logger.warning(f"Invalid 'process.{name}' in login.toml for site '{site}': {value!r} (expected true or false)")
     return None
 
 
@@ -258,19 +305,19 @@ def resolve_site_process(site: str) -> dict[str, bool | None]:
         if isinstance(raw, str):
             raw = json.loads(raw) if raw.strip() else None
     except Exception:
-        logger.warning("Invalid 'process' in login.toml for site '%s'", site, exc_info=True)
+        logger.warning(f"Invalid 'process' in login.toml for site '{site}'", exc_info=True)
         return result
 
     if raw is None:
         return result
     
     if not isinstance(raw, dict):
-        logger.warning("Invalid 'process' in login.toml for site '%s': %r (expected a table)", site, raw)
+        logger.warning(f"Invalid 'process' in login.toml for site '{site}': {raw!r} (expected a table)")
         return result
 
     for name, value in raw.items():
         if name not in _PROCESS_SWITCHES:
-            logger.warning("Unknown 'process.%s' in login.toml for site '%s' (known: %s)", name, site, ", ".join(_PROCESS_SWITCHES))
+            logger.warning(f"Unknown 'process.{name}' in login.toml for site '{site}' (known: {', '.join(_PROCESS_SWITCHES)})")
             continue
         result[name] = _as_switch(site, name, value)
     return result

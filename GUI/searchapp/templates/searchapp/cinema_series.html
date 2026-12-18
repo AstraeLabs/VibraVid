@@ -14,7 +14,7 @@
 
 	<div class="cn-hero-in">
 		<div class="cn-kicker">
-			<span class="cn-st is-type">{% if series.is_album %}Album{% else %}Series{% endif %}</span>
+			<span class="cn-st is-type">{{ series.collection_label|default:"Series" }}</span>
 			<span class="cn-tag" style="color:var(--cn-mute)">
 				{{ series.source_alias }}
 				{% if series.year %} · {{ series.year }}{% endif %}

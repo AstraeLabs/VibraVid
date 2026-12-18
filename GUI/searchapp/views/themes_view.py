@@ -26,7 +26,7 @@ def _refused(exc: ThemeError) -> JsonResponse:
 
 
 def _failed(what: str) -> JsonResponse:
-    logger.exception("Theme %s failed", what)
+    logger.exception(f"Theme {what} failed")
     return JsonResponse({"success": False, "error": "The operation failed, see the log."}, status=500)
 
 

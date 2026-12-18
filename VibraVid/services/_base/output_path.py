@@ -28,5 +28,13 @@ def music_folder(*path_components: str) -> str:
     return _resolve_folder(site_constants.MUSIC_FOLDER, *path_components)
 
 
+def playlist_folder(*path_components: str) -> str:
+    return _resolve_folder(site_constants.PLAYLIST_FOLDER, *path_components)
+
+
+def podcast_folder(*path_components: str) -> str:
+    return _resolve_folder(site_constants.PODCAST_FOLDER, *path_components)
+
+
 def live_folder(*path_components: str) -> str:
     return _resolve_folder(site_constants.LIVE_FOLDER, *path_components)

@@ -35,15 +35,15 @@ def _extract_mono_wav(
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
         if result.returncode != 0:
-            logger.error("_extract_mono_wav ffmpeg failed: %s", result.stderr[-400:])
+            logger.error(f"_extract_mono_wav ffmpeg failed: {result.stderr[-400:]}")
             return False
         return os.path.exists(output_wav) and os.path.getsize(output_wav) > 0
     except subprocess.TimeoutExpired:
-        logger.error("_extract_mono_wav: FFmpeg timeout for %s", input_path)
+        logger.error(f"_extract_mono_wav: FFmpeg timeout for {input_path}")
         return False
 
     except Exception as exc:
-        logger.error("_extract_mono_wav exception: %s", exc)
+        logger.error(f"_extract_mono_wav exception: {exc}")
         return False
 
 
@@ -89,7 +89,7 @@ def detect_audio_offset(
         sr_tgt, tgt_data = wavfile.read(tgt_wav)
 
         if sr_ref != sr_tgt:
-            logger.error("detect_audio_offset: sample rate mismatch (%d vs %d)", sr_ref, sr_tgt)
+            logger.error(f"detect_audio_offset: sample rate mismatch ({sr_ref} vs {sr_tgt})")
             return None
 
         sr = sr_ref
@@ -118,7 +118,7 @@ def detect_audio_offset(
         return offset_sec
 
     except Exception as exc:
-        logger.error("detect_audio_offset exception: %s", exc, exc_info=True)
+        logger.error(f"detect_audio_offset exception: {exc}", exc_info=True)
         return None
 
     finally:

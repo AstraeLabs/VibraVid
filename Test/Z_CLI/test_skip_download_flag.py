@@ -40,4 +40,5 @@ def test_mp4_preflight_skips_when_flag_is_set(monkeypatch):
     monkeypatch.setattr(mp4, "SKIP_DOWNLOAD", False)
     context_tracker.skip_download = True
     downloader = object.__new__(mp4.MP4FileDownloader)
+    downloader.path = "film.mp4"
     assert downloader._preflight() is False

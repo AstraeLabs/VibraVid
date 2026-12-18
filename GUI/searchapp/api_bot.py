@@ -49,7 +49,7 @@ def require_bot_secret(view):
 
         given = request.headers.get(BOT_TOKEN_HEADER, "")
         if not (given and hmac.compare_digest(given, expected)):
-            log.warning("[bot] chiamata rifiutata su %s: token assente o errato", request.path)
+            log.warning(f"[bot] chiamata rifiutata su {request.path}: token assente o errato")
             return JsonResponse({"error": "token non valido"}, status=403)
         return view(request, *args, **kwargs)
 
@@ -78,22 +78,22 @@ def bot_search(request: HttpRequest) -> JsonResponse:
     try:
         sites = _resolve_global_sites(site)
         if sites is not None:
-            log.info("[bot] ricerca %r su %d siti (%s): %s", query, len(sites), site, ", ".join(sites))
+            log.info(f"[bot] ricerca {query!r} su {len(sites)} siti ({site}): {', '.join(sites)}")
             results, failed = _run_global_search(query, sites)
         else:
-            log.info("[bot] ricerca %r sul singolo sito '%s'", query, site)
+            log.info(f"[bot] ricerca {query!r} sul singolo sito '{site}'")
             api = get_api(site)
             results = [_media_item_to_display_dict(i, site) for i in api.search(query)]
             failed = []
     except Exception as e:
-        log.exception("[bot] ricerca fallita per %r su '%s'", query, site)
+        log.exception(f"[bot] ricerca fallita per {query!r} su '{site}'")
         return JsonResponse({"error": str(e)}, status=500)
 
     # Diagnostics for /log: how many results each site returned and who didn't respond.
     per_site = Counter(str(r.get("source_alias") or "?") for r in results)
     breakdown = ", ".join(f"{s}={n}" for s, n in sorted(per_site.items())) or "nessuno"
-    log.info("[bot] risultati %r: %d totali (%s)%s", query, len(results), breakdown,
-              f" — non hanno risposto: {', '.join(failed)}" if failed else "")
+    silent = f" — non hanno risposto: {', '.join(failed)}" if failed else ""
+    log.info(f"[bot] risultati {query!r}: {len(results)} totali ({breakdown}){silent}")
 
     out = []
     for r in results:

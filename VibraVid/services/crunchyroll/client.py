@@ -297,7 +297,10 @@ class CrunchyrollClient:
 
     def prefers_tv(self) -> bool:
         """Android TV API (pair code / email+password) unless the account is set up for the web API only."""
-        if self.has_tv_credentials() or config_manager.login.get("crunchyroll", "tv_login", data_type=bool, default=False):
+        if self.has_tv_credentials() or disk_cache.get_active_login("crunchyroll") == "tv":
+            return True
+        cached_tv = disk_cache.load("crunchyroll", "token_tv")
+        if isinstance(cached_tv, dict) and (cached_tv.get("access_token") or cached_tv.get("refresh_token")):
             return True
         return not (self.etp_rt or config_manager.login.get("crunchyroll", "device_id", default=""))
 

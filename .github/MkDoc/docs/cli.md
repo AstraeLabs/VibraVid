@@ -154,6 +154,12 @@ python manual.py --down "https://example.com/master.m3u8" --key "<KID>:<KEY>" --
 python manual.py --import ./movie.json              # add -o to pick the output name (single entry)
 ```
 
+`--export-keys [FILE]` also stops before the download, but writes only the keys, as one `"kid": "key"` object (default `.cache/export/<site>_<type>_<title>_keys.json`). The default file collects the keys of every episode of the title; a `FILE` of yours starts afresh at each run. A title without keys writes nothing. It can be combined with `--export`, which writes its own file; `--import` does not read it.
+
+```bash
+python manual.py -i SITE -s QUERY --export-keys     # {"<KID>": "<KEY>", ...}
+```
+
 ### Metadata for a direct download (`--meta-*`)
 
 A plain `--down` has no title context, so title-dependent hooks and Vault upload/lookup are skipped. `--meta-*` attaches it (`--resolve-only` sets these automatically):
@@ -197,13 +203,14 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 | Flag | Effect |
 |---|---|
 | `--use-curl-cffi` | Download segments via curl_cffi (browser TLS impersonation) instead of Velora, for Cloudflare-protected segments |
+| `--delay <SECONDS>` | Seconds to wait after each movie/episode, for this run only (same as `DOWNLOAD.delay_after_download`); `0` = no wait |
 | `--http-version {1.1,2,3}` | Force the HTTP version |
 | `--vpn <NODE>` | Route this run through a node of the `[VPN]` provider (e.g. v2rayN): a country (`IT`, `Japan`), part of a node name, several with commas, `active` or `off` (see [VPN](vpn.md)) |
 | `--vpn-list` | List the nodes of the `[VPN]` provider grouped by country, then exit |
 | `-o`, `--output <PATH>` | Output path for `--down` / `--yt-dlp` |
 | `--clear` | Delete the cached login/session tokens of the service given with `-i` (requires `-i`; never touches other services or `login.toml`) |
 | `--login [TYPE]` | Log in to the service given with `-i` now (TV code pairing, or what the service asks), like **Log in / pair device** in the GUI/TUI, then exit. `TYPE` only for a service with several logins. See [Log in / pair device](login.md#log-in-pair-device-login-logout) |
-| `--logout` | Forget the saved login of the service given with `-i` (its cached sessions, `tv_login = false`), then exit; credentials typed in `login.toml` stay. `--logout --login` logs in again from scratch |
+| `--logout` | Forget the saved login of the service given with `-i` (its cached sessions), then exit; credentials typed in `login.toml` stay. `--logout --login` logs in again from scratch |
 | `--key <KID:KEY>` | Hex decryption key, repeatable. With `--down` or a service run (`-i 0 --key <KID>:<KEY>`): used instead of the vault/CDM for the KIDs it covers, other KIDs resolve normally |
 | `--no-vault-cache` | Bypass the vault cache; fresh CDM license request every run |
 | `--vault-import <PATH>` | Send the keys of a [local vault](configuration.md#local-vault) `.db` (or every `vault.db` in a folder, e.g. `.cache/services`) to the server of `[DRM.vault.default]`, then exit. The server skips keys it already has. The service is the folder name under `.cache/services/`, else `--meta-site`, else `generic`. Add `--vault-import-all` to send the already imported keys again, `--vault-import-dry-run` to only count |
@@ -226,6 +233,7 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 | `--resolve-only` | Resolve and cache manifest/keys/license/playlist without downloading (pairs with the queue) |
 | `--skip-download` | Skip the download for this run only (same as `DOWNLOAD.skip_download = true`, without editing `config.toml`) |
 | `--export [FILE]` | Resolve tracks and keys, write them to a JSON file instead of downloading (see [Export and import](#export-and-import-export-import)) |
+| `--export-keys [FILE]` | Resolve the keys and write only `"kid": "key"` to a JSON file instead of downloading (see [Export and import](#export-and-import-export-import)) |
 | `--import <FILE>` | Download every entry of a file written by `--export`, no search and no CDM when the keys were exported |
 | `--tui` | Launch the Textual terminal UI |
 | `-UP`, `--update` | Auto-update to the latest release (binary builds only) |

@@ -150,7 +150,7 @@ def _conf_text(filename: str) -> str:
         with open(_os.path.join(_conf_dir(), filename), encoding="utf-8") as fh:
             return fh.read()
     except OSError as exc:
-        logger.warning("Conf/%s non leggibile: %s", filename, exc)
+        logger.warning(f"Conf/{filename} non leggibile: {exc}")
         return f"# Non riesco a leggere {filename}: {exc}"
 
 
@@ -172,7 +172,7 @@ def cinema_system(request: HttpRequest) -> HttpResponse:
             if get_site_extra_args_schema(p["name"]):
                 cli_option_providers.append(p)
         except Exception:
-            logger.exception("Impossibile leggere le opzioni CLI per '%s'", p["name"])
+            logger.exception(f"Impossibile leggere le opzioni CLI per '{p['name']}'")
 
     disabled = sorted(hidden_services())
 

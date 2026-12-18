@@ -12,11 +12,24 @@ from VibraVid.core.muxing.helper.audio import process_song
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.provider.musiclyric import get_lyrics
 from VibraVid.services._base import Entries, site_constants
-from VibraVid.services._base.tv_display_manager import map_song_path
+from VibraVid.services._base.tv_display_manager import map_playlist_path, map_song_path
 from VibraVid.setup import get_deno_path
 
 console = Console()
 logger = logging.getLogger(__name__)
+_AUDIO_EXTENSIONS = ("opus", "flac", "m4a", "mp3", "ogg", "aac", "wav")
+
+
+def _existing_audio_file(dest_base: str) -> str | None:
+    directory = os.path.dirname(dest_base)
+    if not os.path.isdir(directory):
+        return None
+    base = os.path.basename(dest_base)
+    for ext in _AUDIO_EXTENSIONS:
+        candidate = os.path.join(directory, f"{base}.{ext}")
+        if os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
+            return candidate
+    return None
 
 
 def _download_via_ytdlp(select_title) -> str | None:
@@ -27,8 +40,12 @@ def _download_via_ytdlp(select_title) -> str | None:
     year = getattr(select_title, "year", "")
     cover = getattr(select_title, "image", "")
     track_number = getattr(select_title, "track", None) or None
+    total_tracks = getattr(select_title, "total_tracks", None) or None
+    disc_number = getattr(select_title, "disc_number", None) or None
+    total_discs = getattr(select_title, "total_discs", None) or None
     duration = getattr(select_title, "duration_seconds", None)
     album_artist = getattr(select_title, "album_artist", "")
+    playlist_name = getattr(select_title, "playlist_name", "")
 
     video_id = getattr(select_title, "id", "")
     url = getattr(select_title, "url", "") or f"https://music.youtube.com/watch?v={video_id}"
@@ -36,6 +53,34 @@ def _download_via_ytdlp(select_title) -> str | None:
     if not video_id and "youtube.com" not in url and "youtu.be" not in url:
         logger.warning(f"[youtube_music] Invalid YouTube Music URL: {url}")
         return None
+
+    if playlist_name:
+        path_components, filename = map_playlist_path(
+            playlist=playlist_name,
+            title=title,
+            artist=artist,
+            track_number=track_number,
+            year=year,
+        )
+        dest_base = os.path.join(site_constants.PLAYLIST_FOLDER, *path_components, filename)
+    else:
+        path_components, filename = map_song_path(
+            artist=artist,
+            album=album,
+            title=title,
+            year=year,
+            track_number=track_number,
+            disc_number=disc_number,
+            album_artist=album_artist,
+            total_discs=total_discs,
+        )
+        dest_base = os.path.join(site_constants.MUSIC_FOLDER, *path_components, filename)
+
+    existing = _existing_audio_file(dest_base)
+    if existing:
+        logger.info(f"[youtube_music] Track already downloaded, skipping: {existing}")
+        console.print(f"[dim]Already downloaded, skipping: {os.path.basename(existing)}")
+        return existing
 
     console.print(f"[cyan]Downloading via yt-dlp: [yellow]{artist} - {title}[/yellow]")
 
@@ -58,11 +103,6 @@ def _download_via_ytdlp(select_title) -> str | None:
 
             downloaded_file = str(downloaded)
             logger.info(f"[youtube_music] Downloaded to temp: {downloaded_file}")
-
-            path_components, filename = map_song_path(
-                artist=artist, album=album, title=title, year=year, track_number=track_number
-            )
-            dest_base = os.path.join(site_constants.MUSIC_FOLDER, *path_components, filename)
 
             os.makedirs(os.path.dirname(dest_base), exist_ok=True)
 
@@ -94,6 +134,9 @@ def _download_via_ytdlp(select_title) -> str | None:
                 album=album,
                 year=year,
                 track_number=track_number,
+                total_tracks=total_tracks,
+                disc_number=disc_number,
+                total_discs=total_discs,
                 cover_url=cover,
                 album_artist=album_artist,
                 lyrics=(lyrics_result or {}).get("lyrics"),
@@ -123,10 +166,16 @@ def download_song(select_title) -> str | None:
     return None
 
 
-def download_album_tracks(episode_dict, season_number: int, episode_index: int, scrape_serie) -> tuple:
-    """Download one track of a YouTube Music album."""
+def download_album_tracks(
+    episode_dict,
+    season_number: int,
+    episode_index: int,
+    scrape_serie,
+) -> tuple:
+    """Download one track of a YouTube Music album or playlist."""
     is_dict = isinstance(episode_dict, dict)
     name = (episode_dict.get("name") if is_dict else getattr(episode_dict, "name", None)) or "Unknown Track"
+    is_playlist = bool(getattr(scrape_serie, "is_playlist", False))
 
     entry = Entries(
         id=episode_dict.get("id") if is_dict else getattr(episode_dict, "id", None),
@@ -139,16 +188,24 @@ def download_album_tracks(episode_dict, season_number: int, episode_index: int, 
         scrape_serie, "artist", ""
     )
     entry.album_artist = getattr(scrape_serie, "artist", "")
-    entry.album = getattr(scrape_serie, "title", "")
+    entry.album = (episode_dict.get("album") if is_dict else getattr(episode_dict, "album", "")) or getattr(
+        scrape_serie, "title", ""
+    )
     entry.year = (episode_dict.get("year") if is_dict else getattr(episode_dict, "year", "")) or getattr(
         scrape_serie, "year", ""
     )
     entry.image = (episode_dict.get("cover") if is_dict else getattr(episode_dict, "cover", "")) or getattr(
         scrape_serie, "cover_url", ""
     )
+    entry.track = (episode_dict.get("number") if is_dict else getattr(episode_dict, "number", None)) or episode_index
+    entry.total_tracks = episode_dict.get("total_tracks") if is_dict else getattr(scrape_serie, "total_tracks", None)
+    entry.disc_number = season_number
+    entry.total_discs = len(getattr(scrape_serie, "seasons_manager", []) or [1])
     entry.duration_seconds = (
-        episode_dict.get("duration") if is_dict else getattr(episode_dict, "duration", None)
-    )
+        episode_dict.get("duration_seconds") if is_dict else getattr(episode_dict, "duration_seconds", None)
+    ) or (episode_dict.get("duration") if is_dict else getattr(episode_dict, "duration", None))
+    if is_playlist:
+        entry.playlist_name = getattr(scrape_serie, "title", "")
 
     path = download_song(entry)
     if path:

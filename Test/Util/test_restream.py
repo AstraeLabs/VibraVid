@@ -1,7 +1,10 @@
 # 11.12.26
 """VibraVid.restream without the web GUI: what may be streamed, the playlists, the ``.strm`` files (a fake site on 127.0.0.1, no service)."""
 
+import os
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,25 +13,19 @@ sys.path.insert(0, str(workspace_root))
 
 import pytest
 
-from Test.restream_media import KID, SECONDS, Site, build_site
+from Test.restream_media import SECONDS, Site, build_site
 from VibraVid.core.manifest.stream import Segment, Stream
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.core.velora.downloader import MediaDownloader
 from VibraVid.core.velora.util._hls import parse_hls_variant_playlist
 from VibraVid.remote.capture import reject_if_capturing
-from VibraVid.restream import RestreamError, StreamItem, library, playlist, protection
+from VibraVid.restream import RestreamError, StreamItem, library, playlist, protection, session, tracks
 from VibraVid.restream.tracks import Piece, Source, Track, collect_tracks
 from VibraVid.services._base.tv_download_manager import process_episode_download
 from VibraVid.utils import config_manager
 
-PROTECTED_MPD = """<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static" mediaPresentationDuration="PT12S">
- <Period><AdaptationSet mimeType="video/mp4" contentType="video">
-  <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc" cenc:default_KID="01234567-89ab-cdef-0123-456789abcdef"/>
-  <Representation id="v" bandwidth="900000" width="320" height="180"><BaseURL>video.mp4</BaseURL></Representation>
- </AdaptationSet></Period>
-</MPD>
-"""
+INIT = {"seg_type": "init", "enc": {"method": "NONE"}}
+WIDEVINE_KEY = {"method": "SAMPLE-AES-CTR", "key_url": "data:text/plain;base64,AA"}
 
 
 @pytest.fixture(scope="module")
@@ -41,6 +38,12 @@ def site(media):
     running = Site(media)
     yield running
     running.close()
+
+
+@pytest.fixture
+def flux(monkeypatch):
+    """flux is there (CI has none): the tests that really decrypt are in Test/GUI/test_restream_gui.py."""
+    monkeypatch.setattr(tracks, "Decryptor", lambda: SimpleNamespace(flux_path="flux"))
 
 
 @pytest.fixture
@@ -59,33 +62,62 @@ def parsed(tmp_path, url: str, content: str | None = None, protocol: str | None 
 
 
 # --- what may be streamed -------------------------------------------------------------------------------------------------------
-def test_protected_manifest(site, tmp_path, gui_context):
-    downloader = parsed(tmp_path, f"{site.url}/dashfile/index.mpd", PROTECTED_MPD, "dash")
+@pytest.mark.usefixtures("flux", "gui_context")
+@pytest.mark.parametrize("path", ["/cenc/index.mpd", "/cenc/widevine.mpd", "/cenc/index.m3u8"])
+def test_protected_tracks_are_marked_to_be_decrypted(site, tmp_path, path):
+    source = collect_tracks(parsed(tmp_path, site.url + path))
 
-    with pytest.raises(protection.ProtectedError, match="protected by"):
-        collect_tracks(downloader)
-    assert site.requests == []  # not even the first bytes of the video
-
-
-def test_key_given_by_the_service(site, tmp_path, gui_context):
-    with pytest.raises(protection.ProtectedError):
-        collect_tracks(parsed(tmp_path, f"{site.url}/ts/master.m3u8"), key=f"{KID}:{KID}")
+    assert source.tracks and all(track.decrypt and track.init is not None for track in source.tracks.values())
+    assert source.drm_keys == []  # asked at playback, never while adding
 
 
-@pytest.mark.parametrize("enc, allowed", [
-    ({"method": "NONE"}, True),
-    ({"method": "AES-128", "key_url": "https://cdn/key"}, True),
-    ({"method": "AES-128", "key_url": "skd://key"}, False),
-    ({"method": "SAMPLE-AES", "key_url": "https://cdn/key"}, False),
-    ({"method": "SAMPLE-AES-CTR", "key_url": "data:text/plain;base64,AA"}, False),
+@pytest.mark.usefixtures("flux", "gui_context")
+def test_encrypted_init_the_manifest_says_nothing_about(site, tmp_path):
+    downloader = parsed(tmp_path, f"{site.url}/cenc/index.mpd")
+    for stream in downloader.streams:
+        stream.drm = None
+
+    assert all(track.decrypt for track in collect_tracks(downloader).tracks.values())
+
+
+@pytest.mark.usefixtures("gui_context")
+def test_protected_without_flux(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(tracks, "Decryptor", lambda: SimpleNamespace(flux_path=None))
+
+    with pytest.raises(RestreamError, match="flux"):
+        collect_tracks(parsed(tmp_path, f"{site.url}/cenc/index.mpd"))
+    collect_tracks(parsed(tmp_path, f"{site.url}/ts/master.m3u8"))  # clear titles do not need it
+
+
+@pytest.mark.parametrize("segments, decrypt", [
+    ([{"enc": {"method": "NONE"}}], False),
+    ([{"enc": {"method": "AES-128", "key_url": "https://cdn/key"}}], False),  # the player decrypts it
+    ([INIT, {"enc": WIDEVINE_KEY}], True),
+    ([INIT, {"enc": {"method": "SAMPLE-AES", "key_url": "data:text/plain;base64,AA"}}], True),
 ])
-def test_segment_encryption(enc, allowed):
+def test_segment_encryption(segments, decrypt):
+    assert protection.check_segments(Stream(type="video", format="hls"), segments) is decrypt
+
+
+@pytest.mark.parametrize("segments, reason", [
+    ([{"enc": {"method": "AES-128", "key_url": "skd://key"}}], "AES-128"),
+    ([{"enc": WIDEVINE_KEY}], "MPEG-TS"),  # sample encryption without an init: TS segments
+    ([INIT, {"enc": {"method": "SAMPLE-AES", "key_url": "skd://key"}}], "FairPlay"),
+])
+def test_segment_encryption_that_cannot_be_streamed(segments, reason):
+    with pytest.raises(protection.ProtectedError, match=reason):
+        protection.check_segments(Stream(type="video", format="hls"), [{"enc": {"method": "NONE"}}, *segments])
+
+
+def test_fairplay_beside_widevine_is_not_a_reason_to_refuse():
     stream = Stream(type="video", format="hls")
-    if allowed:
-        protection.check_segments(stream, [{"enc": enc}])
-    else:
-        with pytest.raises(protection.ProtectedError):
-            protection.check_segments(stream, [{"enc": {"method": "NONE"}}, {"enc": enc}])
+    stream.drm = SimpleNamespace(_drm_types=["FP", "WV"], drm_type="FP", is_encrypted=lambda: True)
+
+    assert protection.check_stream(stream) is True
+    assert protection.check_segments(stream, [INIT, {"enc": {"method": "SAMPLE-AES", "key_url": "skd://key"}}]) is True
+    stream.drm = SimpleNamespace(_drm_types=["FP"], drm_type="FP", is_encrypted=lambda: True)
+    with pytest.raises(protection.ProtectedError, match="FairPlay"):
+        protection.check_stream(stream)
 
 
 @pytest.mark.parametrize("probe_works", [True, False])
@@ -93,10 +125,11 @@ def test_encrypted_file_the_manifest_says_nothing_about(media, monkeypatch, prob
     if not probe_works:
         monkeypatch.setattr(protection.DRMProbe, "inspect", lambda self, data: (False, None, False, None, None))
 
-    protection.check_bytes((media / "mp4" / "film.mp4").read_bytes())
-    protection.check_bytes((media / "fmp4" / "video" / "init.mp4").read_bytes())
-    with pytest.raises(protection.ProtectedError):
-        protection.check_bytes((media / "drm" / "film.mp4").read_bytes())
+    protection.check_file((media / "mp4" / "film.mp4").read_bytes())
+    assert protection.encrypted_bytes((media / "fmp4" / "video" / "init.mp4").read_bytes()) is None
+    assert protection.encrypted_bytes((media / "cenc" / "video.mp4").read_bytes()[:4096])
+    with pytest.raises(protection.ProtectedError, match="single file"):
+        protection.check_file((media / "drm" / "film.mp4").read_bytes())
 
 
 def test_live_channels(site, tmp_path, gui_context):
@@ -273,3 +306,87 @@ def test_subtitle_names(tmp_path):
 
     assert names[0] == "Film.it.forced.srt" and names[1] == "Film.en.srt" and names[4] == "Film.es.sdh.srt"
     assert len(set(names)) == len(names) and all(name.startswith("Film.en-") for name in names[2:4])
+
+
+def test_folders_left_by_a_killed_run_are_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(session.tempfile, "tempdir", str(tmp_path))
+    old, recent, other = (tmp_path / f"{session.WORK_PREFIX}old", tmp_path / f"{session.WORK_PREFIX}recent", tmp_path / "other")
+    for folder in (old, recent, other):
+        folder.mkdir()
+        (folder / "video.1.init.mp4").write_bytes(b"x")
+    hours_ago = time.time() - session.STALE_SECONDS - 60
+    for folder in (old, other):
+        os.utime(folder, (hours_ago, hours_ago))
+
+    session.remove_stale_folders()
+
+    assert not old.exists() and recent.exists() and other.exists()
+
+
+def _protected_session(tmp_path, monkeypatch) -> session.StreamSession:
+    """A session on a protected track whose pieces came with the manifest: no site, no flux."""
+    monkeypatch.setattr(session.tempfile, "tempdir", str(tmp_path))
+    track = Track(id="video", kind="video", pieces=[Piece(url="", data=b"fragment")], init=Piece(url="", data=b"init"), decrypt=True)
+    playing = session.StreamSession(StreamItem(id="x", site="fake", payload={}), resolver=None)
+    playing._source = Source(headers={}, tracks={"video": track})
+    return playing
+
+
+def test_an_init_that_arrives_with_new_links_is_written(tmp_path, monkeypatch):
+    playing = _protected_session(tmp_path, monkeypatch)
+
+    def renewed(track_id, index):  # the site refused the old links: asking again forgets the inits of the old ones
+        with playing._crypt_lock:
+            playing._inits.clear()
+        return b"init"
+
+    monkeypatch.setattr(playing, "_raw_segment", renewed)
+
+    assert playing._init_file("video").read_bytes() == b"init"
+    playing.close()
+
+
+def test_audio_and_video_together_start_one_flux(tmp_path, monkeypatch):
+    class Decryptor:
+        def __init__(self):
+            self.daemons = 0
+
+        def _get_flux_daemon(self):
+            time.sleep(0.05)
+            self.daemons += 1
+
+        def close_flux_daemon(self):
+            pass
+
+    monkeypatch.setattr(session, "Decryptor", Decryptor)
+    playing = _protected_session(tmp_path, monkeypatch)
+    requests = [threading.Thread(target=playing._flux) for _ in range(4)]
+    for request in requests:
+        request.start()
+    for request in requests:
+        request.join()
+
+    assert playing._decryptor.daemons == 1
+
+
+def test_a_fragment_asked_after_the_title_closed(tmp_path, monkeypatch):
+    playing = _protected_session(tmp_path, monkeypatch)
+    playing.close()
+
+    with pytest.raises(RestreamError) as refused:
+        playing.segment("video", 0)
+    assert refused.value.status == 410 and refused.value.message == session.CHANGED
+    assert not list(tmp_path.glob(f"{session.WORK_PREFIX}*"))  # no folder that nobody would remove
+
+
+def test_a_work_folder_that_went_away(tmp_path, monkeypatch):
+    playing = _protected_session(tmp_path, monkeypatch)
+    init = playing._init_file("video")
+    for file in init.parent.iterdir():
+        file.unlink()
+    init.parent.rmdir()  # a cleaner emptied the temporary folder
+
+    with pytest.raises(RestreamError) as refused:
+        playing.segment("video", 0)
+    assert refused.value.status == 500 and refused.value.message == session.NO_WORK_FOLDER
+    playing.close()

@@ -4,6 +4,7 @@
 import contextlib
 import io
 import logging
+import re
 import sys
 import threading
 import uuid
@@ -16,7 +17,8 @@ from VibraVid.services._base import load_search_functions
 from VibraVid.services._base.site_loader import service_meta
 
 logger = logging.getLogger(__name__)
-SCOPE_USE_FOR = {"anime": {"anime"}, "film": {"film_serie"}, "serie": {"film_serie", "serie", "anime"}, "music": {"song"}}
+ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+SCOPE_USE_FOR = {"anime": {"anime"}, "film": {"film_serie"}, "serie": {"film_serie", "serie", "anime"}, "music": {"song", "podcast"}}
 
 
 class SiteInfo(NamedTuple):
@@ -51,7 +53,7 @@ def list_sites(refresh: bool = False) -> list[SiteInfo]:
         for func in search_functions.values()
     ]
     sites.sort(key=lambda s: (s.indice, s.name))
-    logger.debug("TUI bridge loaded %d sites", len(sites))
+    logger.debug(f"TUI bridge loaded {len(sites)} sites")
     _sites_cache = sites
     return sites
 
@@ -77,8 +79,9 @@ def sites_by_category() -> dict[str, list[SiteInfo]]:
 class _ThreadStdProxy:
     """sys.stdout/sys.stderr replacement with per-thread capture buffers."""
 
-    def __init__(self, stream_name: str) -> None:
+    def __init__(self, stream_name: str, underlying=None) -> None:
         self._stream_name = stream_name
+        self._underlying = underlying  # where the text nobody captures goes; None = the defaults of write()
         self._local = threading.local()
 
     def write(self, data) -> int:
@@ -86,11 +89,13 @@ class _ThreadStdProxy:
         capture = getattr(self._local, "capture", None)
         if capture is not None:
             return capture.write(data)
-        if self._stream_name == "stderr":
+        if self._underlying is not None:
+            self._underlying.write(data)
+        elif self._stream_name == "stderr":
             sys.__stderr__.write(data)
             sys.__stderr__.flush()
         elif data.strip():
-            logger.getChild("stdio").debug("[%s] %s", self._stream_name, data.rstrip())
+            logger.getChild("stdio").debug(f"[{self._stream_name}] {data.rstrip()}")
         return len(data)
 
     def writelines(self, lines) -> None:
@@ -112,13 +117,21 @@ def install_stdio_proxy() -> None:
         sys.stderr = _ThreadStdProxy("stderr")
 
 
+def reinstall_stdio_proxy() -> None:
+    """Put the proxies back once the app runs: Textual replaces sys.stdout/stderr with its own streams, and what the services print (the only reason of a failure) would be lost."""
+    if not isinstance(sys.stdout, _ThreadStdProxy):
+        sys.stdout = _ThreadStdProxy("stdout", sys.stdout)
+    if not isinstance(sys.stderr, _ThreadStdProxy):
+        sys.stderr = _ThreadStdProxy("stderr", sys.stderr)
+
+
 class ServiceExit(RuntimeError):
     """A service called ``sys.exit()`` (failed login, missing config...): in the TUI that must be an error message, never the end of the app."""
 
 
 def _printed_reason(*buffers: io.StringIO) -> str:
     """The last lines a service printed (its own explanation of a failure), or ``""``."""
-    lines = [line.strip() for buf in buffers for line in buf.getvalue().splitlines() if line.strip()]
+    lines = [line.strip() for buf in buffers for line in ANSI_STYLE.sub("", buf.getvalue()).splitlines() if line.strip()]
     return " / ".join(lines[-3:])
 
 
@@ -152,7 +165,7 @@ def capture_stdio() -> Iterator[tuple[io.StringIO, io.StringIO]]:
         for name, buf in (("stdout", out_buf), ("stderr", err_buf)):
             text = buf.getvalue()
             if text.strip():
-                logger.getChild("stdio").debug("[captured %s]\n%s", name, text.rstrip())
+                logger.getChild("stdio").debug(f"[captured {name}]\n{text.rstrip()}")
 
 
 # ── GUI adapter layer (Django-free registry) ──────────────────────────────
@@ -236,7 +249,7 @@ def search_global(
                 if items:
                     results[site] = items
             except Exception as e:
-                logger.warning("global search failed on %s: %s", site, e)
+                logger.warning(f"global search failed on {site}: {e}")
                 errors[site] = str(e)
             if on_site_done:
                 try:
@@ -270,8 +283,11 @@ def start_download(site: str, item, season: str | None = None, episodes: str | N
         try:
             with capture_stdio() as (out_buf, err_buf), bind_pair_sink(BrokerSink(label=str(getattr(item, "name", "") or site))):
                 started = _get_api(site).start_download(item, season=season, episodes=episodes)
+            printed = _printed_reason(out_buf, err_buf)
+            if context_tracker.outcome is not None:
+                context_tracker.outcome.printed = printed
             if not started:
-                raise RuntimeError(_printed_reason(out_buf, err_buf) or "the download did not start")
+                raise RuntimeError(printed or "the download did not start")
             return True
         finally:
             if manual:

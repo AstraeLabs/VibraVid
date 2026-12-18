@@ -8,6 +8,7 @@ from VibraVid.core.ui.tracker import context_tracker
 from .site_costant import site_constants
 
 console = Console()
+_AUDIO_TYPES = ("song", "album", "playlist", "podcast", "podcast_episode")
 
 
 def site_tag() -> str:
@@ -76,12 +77,24 @@ def known_series_tmdb_id() -> str | None:
     return _label_id(_resolve_match(context_tracker.metadata_title, "tv"))
 
 
-def print_download_header(select_title, tmdb_id: str | None = None, year=None, suffix: str = "") -> None:
-    """The ``[site] title (year) [tmdb_id]`` line shown right before a download."""
+def print_download_header(
+    select_title,
+    tmdb_id: str | None = None,
+    year=None,
+    suffix: str = "",
+    artist: str | None = None,
+) -> None:
+    """The ``[site] (Artist) title (year) [tmdb_id]`` line shown right before a download."""
     tmdb_id = str(tmdb_id) if tmdb_id else known_tmdb_id(select_title)
     year = str(year) if year and str(year) != "9999" else None
+    media_type = str(getattr(select_title, "type", "") or "").lower()
+    if artist is None and media_type in _AUDIO_TYPES:
+        artist = str(getattr(select_title, "artist", "") or "").strip() or None
 
-    label = f"[cyan]{escape(str(select_title.name))}"
+    label = ""
+    if artist:
+        label += f"[yellow]({escape(artist)})[/yellow] "
+    label += f"[cyan]{escape(str(select_title.name))}"
     if year:
         label += f" [white]({escape(year)})"
     if tmdb_id:

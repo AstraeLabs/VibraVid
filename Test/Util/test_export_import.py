@@ -11,7 +11,7 @@ import pytest
 from VibraVid.cli.command import download as download_cmd
 from VibraVid.cli.run import setup_argument_parser
 from VibraVid.core.downloader.util import _export
-from VibraVid.core.downloader.util._export import read_export, write_export
+from VibraVid.core.downloader.util._export import export_media, read_export, write_export, write_keys
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.remote.capture import _wire_enc_override
 from VibraVid.remote.factory import _enc_override
@@ -27,6 +27,7 @@ def _fresh_run(monkeypatch):
     yield
     context_tracker.export_file = None
     context_tracker.export_minimal = False
+    context_tracker.export_keys = None
 
 
 def _media(kind="dash", **kw):
@@ -217,3 +218,80 @@ def test_export_minimal_flag_is_parsed():
     assert parser.parse_args(["--export", "--export-minimal"]).export_minimal is True
     with pytest.raises(SystemExit):
         parser.parse_args(["--export-no-url"])
+
+
+def _keys_of(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def test_the_keys_file_holds_only_kid_and_key(tmp_path):
+    file = tmp_path / "keys.json"
+    media = _media("dash", key=[KEY, "CC" * 16 + ":" + "DD" * 16])
+
+    assert write_keys(media, str(file)) == str(file)
+    assert _keys_of(file) == {"aa" * 16: "bb" * 16, "cc" * 16: "dd" * 16}
+    assert _export.get_written_exports() == [str(file)]
+
+
+def test_a_single_key_given_as_text_is_exported_too(tmp_path):
+    file = tmp_path / "keys.json"
+    write_keys(_media("mp4", key=KEY), str(file))
+    assert _keys_of(file) == {"aa" * 16: "bb" * 16}
+
+
+@pytest.mark.parametrize("key", [None, [], "", ["bb" * 16]])
+def test_a_title_without_keys_writes_no_file(tmp_path, capsys, key):
+    file = tmp_path / "keys.json"
+    assert write_keys(_media("hls", key=key), str(file)) is None
+    assert not file.exists()
+    assert "No keys to export for Bunny" in capsys.readouterr().out
+
+
+def test_the_default_keys_file_collects_the_episodes_and_stands_next_to_the_export(tmp_path, monkeypatch):
+    monkeypatch.setattr(_export.config_manager, "base_path", str(tmp_path), raising=False)
+    first = write_keys(_media("dash", key=[KEY]), "")
+    monkeypatch.setattr(_export, "_written", [])
+    second = write_keys(_media("dash", key=["cc" * 16 + ":" + "dd" * 16]), "")
+
+    assert first == second == str(tmp_path / ".cache" / "export" / "appletv_Film_Bunny_keys.json")
+    assert _keys_of(first) == {"aa" * 16: "bb" * 16, "cc" * 16: "dd" * 16}
+
+
+def test_a_chosen_keys_file_starts_afresh_at_each_run(tmp_path, monkeypatch):
+    file = str(tmp_path / "keys.json")
+    write_keys(_media("dash", key=[KEY]), file)
+    monkeypatch.setattr(_export, "_written", [])
+    write_keys(_media("dash", key=["cc" * 16 + ":" + "dd" * 16]), file)
+    assert _keys_of(file) == {"cc" * 16: "dd" * 16}
+
+
+@pytest.mark.parametrize("export, keys", [(True, False), (False, True), (True, True), (False, False)])
+def test_each_flag_writes_its_own_file(tmp_path, export, keys):
+    export_file, keys_file = tmp_path / "out.json", tmp_path / "keys.json"
+    context_tracker.export_file = str(export_file) if export else None
+    context_tracker.export_keys = str(keys_file) if keys else None
+
+    assert context_tracker.exporting is (export or keys)
+    export_media(_media("hls", key=[KEY]))
+    assert (export_file.exists(), keys_file.exists()) == (export, keys)
+
+
+def test_export_keys_alone_stops_a_direct_mp4_before_the_download(tmp_path, monkeypatch):
+    from VibraVid.core.downloader import mp4
+
+    file = tmp_path / "keys.json"
+    monkeypatch.setattr(mp4, "download_delay", lambda: 0)
+    monkeypatch.setattr(mp4, "MP4FileDownloader", lambda *a, **k: pytest.fail("it must not download"))
+    monkeypatch.setattr(context_tracker, "capture", None)
+    context_tracker.export_keys = str(file)
+
+    assert mp4.MP4_Downloader("https://cdn.example/a.mp4", str(tmp_path / "a.mp4"), key=KEY)[1] is False
+    assert _keys_of(file) == {"aa" * 16: "bb" * 16}
+
+
+def test_export_keys_flag_is_parsed():
+    parser, _ = setup_argument_parser({})
+    assert parser.parse_args([]).export_keys is None
+    assert parser.parse_args(["--export-keys"]).export_keys == ""
+    args = parser.parse_args(["--export-keys", "k.json"])
+    assert (args.export_keys, args.export_file) == ("k.json", None)

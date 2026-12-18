@@ -25,7 +25,7 @@ Every screen has the same frame: a top bar the content, and at the bottom the sh
 
 ## Cover art
 
-Search and detail show the cover of the highlighted title: the film or series poster, the season poster or the episode still from TMDB (then IMDb/TVDB, see [`metadata_provider`](configuration.md#default)), the service's own image as a last resort, and for songs and albums the cover the service returned (Amazon Music, YouTube Music...). Images are cached in `.cache/covers`.
+Search and detail show the cover of the highlighted title: the film or series poster, the season poster or the episode still from TMDB (then IMDb/TVDB, see [`metadata_provider`](configuration.md#default)), the service's own image as a last resort, and for songs, albums, playlists and podcasts the cover the service returned (Amazon Music, Deezer, YouTube Music...). Images are cached in `.cache/covers`.
 
 How it is drawn follows `tui_images` ([DEFAULT](configuration.md#default)):
 
@@ -47,7 +47,7 @@ Real images work in Windows Terminal 1.22+, WezTerm, kitty and iTerm2, and in VS
 | `F3` / `d` | **Downloads** | Live progress table, track inspector, completed downloads |
 | `F4` / `q` | **Batch Queue** | Enqueue jobs, retry failed items, manage CLI batch commands |
 | `F5` / `h` | **Download History** | Completed downloads, output path, re-queue |
-| `F6` / `,` | **Settings & Services** | `config.toml` sections and, below them, every service of `login.toml` with `✓` (a credential is set) or `·` (not set up yet), each field with a note on what it does; `Ctrl+S` saves the open page |
+| `F6` / `,` | **Settings & Services** | `config.toml` sections and, below them, every service of `login.toml` with `✓` (credential or active cached session) or `·` (not set up yet), **Log in / pair device**, **Active session** status and **Log out**; `Ctrl+S` saves the open page |
 | `F7` / `s` | **System & DRM** | Binary checker, CDM device status, logs (`r` refreshes) |
 | `F8` / `F9` / `?` | **Help** | Shortcut reference |
 

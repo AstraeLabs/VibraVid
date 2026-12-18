@@ -48,7 +48,7 @@ def _series_dir(series_name: str) -> Path | None:
                 continue
             entries = [p for p in base.iterdir() if p.is_dir()]
         except OSError:
-            logger.debug("Categoria %s non leggibile", category, exc_info=True)
+            logger.debug(f"Categoria {category} non leggibile", exc_info=True)
             continue
 
         for path in entries:
@@ -102,7 +102,7 @@ def _probed_quality(path: Path, before: os.stat_result) -> str:
             _probe_cache[signature] = actual
             return actual
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        logger.debug("Cannot confirm completed video %s", path, exc_info=True)
+        logger.debug(f"Cannot confirm completed video {path}", exc_info=True)
     return ""
 
 
@@ -169,7 +169,7 @@ def owned_episodes(series_name: str) -> frozenset:
         directory = _series_dir(series_name)
         result = _scan(directory) if directory else frozenset()
     except Exception:
-        logger.exception("Scansione libreria fallita per %s", series_name)
+        logger.exception(f"Scansione libreria fallita per {series_name}")
         result = frozenset()
 
     with _cache_lock:

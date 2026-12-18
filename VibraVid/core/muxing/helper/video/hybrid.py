@@ -231,7 +231,7 @@ def download_other_tracks(
         if track.get("single_audio"):
             from VibraVid.core.muxing.helper.video import get_media_metadata
             if len(get_media_metadata(str(out_path)).get("audio_tracks") or []) != 1:
-                logger.error("The requested catalog audio is missing or ambiguous: %s", label)
+                logger.error(f"The requested catalog audio is missing or ambiguous: {label}")
                 continue
 
         size = out_path.stat().st_size

@@ -119,7 +119,11 @@ def series_detail(request: HttpRequest) -> HttpResponse:
             "tmdb_id": series_tmdb_id or media_item.tmdb_id,
             "slug": media_item.slug,
             "p1": p1, "p2": p2,
-            "is_album": media_item.is_album,
+            "is_album": media_item.is_audio_collection,
+            "collection_label": (
+                "Playlist" if media_item.is_playlist
+                else ("Podcast" if media_item.is_podcast else ("Album" if media_item.is_album else "Series"))
+            ),
         }
 
 
@@ -127,7 +131,7 @@ def series_detail(request: HttpRequest) -> HttpResponse:
             library_name, to_display = api.library_lookup(media_item)
             owned = to_display(owned_episodes(library_name))
         except Exception:
-            logger.warning("Library lookup failed for %s", media_item.name, exc_info=True)
+            logger.warning(f"Library lookup failed for {media_item.name}", exc_info=True)
             owned = owned_episodes(media_item.name)
         seasons_data = []
         for season in seasons:

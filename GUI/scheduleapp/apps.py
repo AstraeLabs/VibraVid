@@ -25,4 +25,4 @@ class ScheduleappConfig(AppConfig):
 
             start_schedule_loop()
         except Exception as exc:
-            logger.exception("[Schedule] Failed to start: %s", exc)
+            logger.exception(f"[Schedule] Failed to start: {exc}")

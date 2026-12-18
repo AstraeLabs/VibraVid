@@ -19,7 +19,7 @@ def _fetch_domains():
     response = requests.get(DOMAINS_URL, headers=_HEADERS, timeout=4)
     response.raise_for_status()
     data = response.json()
-    logger.info("Domains fetched in %d ms.", (time.perf_counter() - started) * 1000)
+    logger.info(f"Domains fetched in {(time.perf_counter() - started) * 1000:.0f} ms.")
     return data
 
 

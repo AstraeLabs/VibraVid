@@ -23,6 +23,7 @@ from textual.screen import Screen
 from textual.timer import Timer
 
 from VibraVid.core.ui.tracker import download_tracker
+from VibraVid.tui import bridge
 from VibraVid.tui.screens.downloads import DownloadsScreen
 from VibraVid.tui.screens.help import HelpScreen
 from VibraVid.tui.screens.history import HistoryScreen
@@ -88,6 +89,7 @@ class VibraVidApp(App):
         self.search_snapshot: object | None = None
 
     def on_mount(self) -> None:
+        bridge.reinstall_stdio_proxy()
         self.push_screen(HomeScreen())
         self._header_timer = self.set_interval(1.0, self._update_header_status)
         self._asked_tokens: set[str] = set()
@@ -244,8 +246,6 @@ class VibraVidApp(App):
 
 
 def main() -> None:
-    from VibraVid.tui import bridge
-
     bridge.install_stdio_proxy()
     try:
         bridge.list_sites()

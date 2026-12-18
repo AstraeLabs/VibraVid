@@ -1,0 +1,23 @@
+{% load static %}{% comment %}
+	Bell of the finished downloads, next to the language: whoever starts a download from a NAS and closes the page sees
+	at a glance what finished meanwhile. "Seen" is kept on the server, so it is the same on every device. notify.js fills it.
+{% endcomment %}
+<div class="cn-bell" id="cn-bell"
+     data-list-url="{% url 'download_notifications' %}"
+     data-seen-url="{% url 'download_notifications_seen' %}"
+     data-csrf="{{ csrf_token }}">
+	<button class="cn-bell-btn" type="button" id="cn-bell-btn"
+	        aria-controls="cn-bell-panel" aria-expanded="false" aria-label="Notifications" title="Notifications">
+		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+			<path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-1.7 1.7A1 1 0 0 0 4 19.4h16a1 1 0 0 0 .7-1.7L19 16Z"/>
+		</svg>
+		<span class="cn-bell-badge" id="cn-bell-badge" hidden data-no-tr></span>
+	</button>
+	<div class="cn-bell-panel" id="cn-bell-panel" role="region" aria-label="Finished downloads" hidden>
+		<div class="cn-bell-head">Finished downloads</div>
+		<ul class="cn-bell-list" id="cn-bell-list"></ul>
+		<p class="cn-bell-empty" id="cn-bell-empty" hidden>No finished downloads yet</p>
+		<a class="cn-bell-all" href="{% url 'download_dashboard' %}">All downloads</a>
+	</div>
+</div>
+<script src="{% static 'searchapp/notify.js' %}?v={{ app_version }}" defer></script>

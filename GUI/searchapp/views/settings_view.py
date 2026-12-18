@@ -343,7 +343,7 @@ def save_settings(request: HttpRequest) -> JsonResponse:
                 tomllib.loads(content)
             except tomllib.TOMLDecodeError as e:
                 # The parser message (line/column) goes to the log, not back to the browser.
-                logger.warning("Rejected invalid %s.toml: %s", file_type, e)
+                logger.warning(f"Rejected invalid {file_type}.toml: {e}")
                 return JsonResponse({
                     "success": False,
                     "error": "TOML non valido: controlla la sintassi (il dettaglio è nel log)."
@@ -364,7 +364,7 @@ def save_settings(request: HttpRequest) -> JsonResponse:
             try:
                 shutil.copy2(file_path, backup_path)
             except OSError as e:
-                logger.exception("Backup failed: %s", e)
+                logger.exception(f"Backup failed: {e}")
 
         if patch is None:
             content_saved = content + "\n"
@@ -380,24 +380,24 @@ def save_settings(request: HttpRequest) -> JsonResponse:
                 slots = int(new_cfg.get("ARR", {}).get("max_concurrent_downloads", 1) or 1)
                 set_max_download_slots(slots)
             except Exception as exc:
-                logger.exception("Failed to apply max concurrent slots: %s", exc)
+                logger.exception(f"Failed to apply max concurrent slots: {exc}")
 
             try:
                 if patch is None:
                     config_manager.reload_config_only()
                 refresh_output_formats()
             except Exception as exc:
-                logger.exception("Failed to reload config cache after save: %s", exc)
+                logger.exception(f"Failed to reload config cache after save: {exc}")
 
             if hidden_services() != hidden_before:  # services hidden/shown from the settings page apply without a restart
                 for err in _reload_service_registries([]):
-                    logger.warning("hidden_services reload: %s", err)
+                    logger.warning(f"hidden_services reload: {err}")
 
         elif file_type == 'login' and patch is None:
             try:
                 config_manager.reload_login_only()
             except Exception as exc:
-                logger.exception("Failed to reload login cache after save: %s", exc)
+                logger.exception(f"Failed to reload login cache after save: {exc}")
 
         return JsonResponse({
             "success": True,

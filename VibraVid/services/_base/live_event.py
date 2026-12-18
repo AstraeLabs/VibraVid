@@ -41,11 +41,11 @@ class LiveEndWatcher:
             try:
                 live = bool(self._is_live())
             except Exception as error:
-                logger.warning("Live status not checked: %s", error)
+                logger.warning(f"Live status not checked: {error}")
                 continue
             missing = 0 if live else missing + 1
             if missing >= self._misses:
-                logger.info("The event is no longer live (%d checks in a row): the live is over, stopping the recording", missing)
+                logger.info(f"The event is no longer live ({missing} checks in a row): the live is over, stopping the recording")
                 self._ended.set()
                 return
 

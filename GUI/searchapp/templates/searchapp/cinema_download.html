@@ -138,6 +138,9 @@
 		if (status === "cancelled" || String(d.error || "").toLowerCase() === "cancelled") {
 			return { label: "Cancelled", badge: "is-wait", rule: "var(--cn-cool)", note: "stopped" };
 		}
+		if (status === "skipped") {
+			return { label: "Not downloaded", badge: "is-wait", rule: "var(--cn-cool)", note: d.error || "" };
+		}
 		if (status === "timed_out") {
 			return { label: "Timed out", badge: "is-warn", rule: "var(--cn-gold)", note: "no signal" };
 		}

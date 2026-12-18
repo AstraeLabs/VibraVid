@@ -55,7 +55,10 @@
 		<p class="cn-seek-hint" id="cn-scope-hint"></p>
 		<p class="cn-seek-hint cn-extra-line" id="cn-extra-line" hidden></p>
 		<p class="cn-seek-hint cn-extra-line" id="cn-login-line" hidden></p>
-		<button class="cn-cta is-ghost cn-pair-btn" type="button" id="cn-pair-btn" hidden>Log in / pair device</button>
+		<div class="cn-pair-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+			<button class="cn-cta is-ghost cn-pair-btn" type="button" id="cn-pair-btn" hidden>Log in / pair device</button>
+			<button class="cn-cta is-ghost cn-pair-btn" type="button" id="cn-logout-btn" hidden>Log out</button>
+		</div>
 
 		<div class="cn-opts cn-sitelist" id="cn-site-filter" hidden>
 			{% for s in sites %}
@@ -108,11 +111,13 @@
 	var URL_CLI_OPTIONS = "{% url 'site_cli_options_schema' %}";
 	var URL_PAIR_START = "{% url 'service_login_start' %}";
 	var URL_PAIR_JOB = "{% url 'service_login_poll' job_id='JOB' %}";
+	var URL_SERVICE_LOGOUT = "{% url 'service_logout' %}";
 	var CSRF = "{{ csrf_token }}";
 	var PAIR_WAIT_SECONDS = 20;
 	var extraLine = document.getElementById("cn-extra-line");
 	var loginLine = document.getElementById("cn-login-line");
 	var pairBtn = document.getElementById("cn-pair-btn");
+	var logoutBtn = document.getElementById("cn-logout-btn");
 	var savedArgs = {};
 	try { savedArgs = JSON.parse(document.getElementById("cn-site-extra-args").textContent) || {}; }
 	catch (err) { savedArgs = {}; }
@@ -142,49 +147,73 @@
 		extraLine.hidden = false;
 	}
 
-	function paintLogin(login) {
+	function formatSessionKind(kind) {
+		var k = String(kind || "").trim().toLowerCase();
+		if (k === "tv") return "TV";
+		if (!k) return "";
+		return k.charAt(0).toUpperCase() + k.slice(1);
+	}
+
+	function paintLogin(login, session) {
 		loginLine.textContent = "";
 		loginLine.classList.remove("is-ok", "is-missing");
 
-		if (!login) { loginLine.hidden = true; return; }
-		var needed = login.need === "required";
-		var label = needed ? "Need key for login: " : "Login (optional, works anonymous): ";
-		loginLine.appendChild(document.createTextNode(label));
-		var strong = document.createElement("b");
-		strong.textContent = needed ? "yes" : "no";
-		loginLine.appendChild(strong);
-		loginLine.appendChild(document.createTextNode(" · Present: "));
-		var state = document.createElement("b");
-		state.textContent = login.present ? "yes" : "no";
-		loginLine.appendChild(state);
+		var activeSession = (session && session.active_login) || (login && login.active_login) || "";
+		if (!login && !activeSession) { loginLine.hidden = true; return; }
 
-		if (!login.present && login.missing && login.missing.length)
-			loginLine.appendChild(document.createTextNode("  (missing: " + login.missing.join(", ") + ")"));
+		if (login) {
+			var needed = login.need === "required";
+			var label = needed ? "Need key for login: " : "Login (optional, works anonymous): ";
+			loginLine.appendChild(document.createTextNode(label));
+			var strong = document.createElement("b");
+			strong.textContent = needed ? "yes" : "no";
+			loginLine.appendChild(strong);
+			loginLine.appendChild(document.createTextNode(" · Present: "));
+			var state = document.createElement("b");
+			state.textContent = login.present ? "yes" : "no";
+			loginLine.appendChild(state);
 
-		loginLine.title = (login.keys || []).map(function (k) {
-			return (k.present ? "✓ " : "✗ ") + k.key + (k.optional ? " (optional)" : "");
-		}).join("\n");
+			if (!login.present && login.missing && login.missing.length)
+				loginLine.appendChild(document.createTextNode("  (missing: " + login.missing.join(", ") + ")"));
 
-		loginLine.classList.add(login.present ? "is-ok" : "is-missing");
+			loginLine.title = (login.keys || []).map(function (k) {
+				return (k.present ? "✓ " : "✗ ") + k.key + (k.optional ? " (optional)" : "");
+			}).join("\n");
+		}
+
+		if (activeSession) {
+			if (login) loginLine.appendChild(document.createTextNode(" · "));
+			loginLine.appendChild(document.createTextNode("Active session: "));
+			var sessEl = document.createElement("b");
+			sessEl.textContent = formatSessionKind(activeSession);
+			loginLine.appendChild(sessEl);
+		}
+
+		var isOk = Boolean(activeSession || (login && login.present));
+		loginLine.classList.add(isOk ? "is-ok" : "is-missing");
 		loginLine.hidden = false;
 	}
 
-	function paintPairButton(site, canPair) {
+	function paintPairButton(site, canPair, session) {
 		pairBtn.hidden = !(site && canPair);
 		pairBtn.dataset.site = site || "";
+		var canLogout = Boolean(site && session && session.can_logout);
+		logoutBtn.hidden = !canLogout;
+		logoutBtn.dataset.site = site || "";
+		logoutBtn.disabled = false;
 	}
 
 	function showLogin(site) {
 		var seq = ++loginSeq;
-		if (!site) { paintLogin(null); paintPairButton(null, false); return; }
+		if (!site) { paintLogin(null, null); paintPairButton(null, false, null); return; }
 		fetch(URL_CLI_OPTIONS + "?site=" + encodeURIComponent(site))
 			.then(function (r) { return r.json(); })
 			.then(function (data) {
 				if (seq !== loginSeq || shownSite !== site) return;
-				paintLogin(data && data.login);
-				paintPairButton(site, data && data.can_pair);
+				paintLogin(data && data.login, data && data.session);
+				paintPairButton(site, data && data.can_pair, data && data.session);
 			})
-			.catch(function () { if (seq === loginSeq) { paintLogin(null); paintPairButton(null, false); } });
+			.catch(function () { if (seq === loginSeq) { paintLogin(null, null); paintPairButton(null, false, null); } });
 	}
 
 	// ── Log in / pair device ────────────────────────────────────────────────
@@ -345,6 +374,20 @@
 			.then(jsonOrError)
 			.then(function (data) { pair.job = data.job_id; pollPair(); })
 			.catch(function (e) { finishPair(false, e.message); });
+	});
+
+	logoutBtn.addEventListener("click", function () {
+		var site = logoutBtn.dataset.site;
+		if (!site) return;
+		logoutBtn.disabled = true;
+		fetch(URL_SERVICE_LOGOUT, {
+			method: "POST",
+			headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+			body: JSON.stringify({ site: site })
+		})
+			.then(jsonOrError)
+			.then(function () { if (shownSite === site) showLogin(site); })
+			.catch(function () { logoutBtn.disabled = false; });
 	});
 
 	pairAsk.addEventListener("submit", function (e) {  // Enter in the answer field
