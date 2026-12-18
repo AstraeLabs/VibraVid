@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 _last_logged_site: str | None = None
 _init_dirs: set[str] = set()
+PLAYLIST_FOLDER_NAME = "Playlist"
+PODCAST_FOLDER_NAME = "Podcast"
 
 
 def _has_init(dir_name: str) -> bool:
@@ -118,6 +120,14 @@ class SiteConstant:
             music_folder = music_folder.replace("%{site_name}", self.SITE_NAME)
 
         return os.path.join(base_path, music_folder)
+
+    @property
+    def PLAYLIST_FOLDER(self):
+        return os.path.join(self.ROOT_PATH, PLAYLIST_FOLDER_NAME)
+
+    @property
+    def PODCAST_FOLDER(self):
+        return os.path.join(self.ROOT_PATH, PODCAST_FOLDER_NAME)
 
     @property
     def LIVE_FOLDER(self):

@@ -16,12 +16,16 @@ from VibraVid.remote.models import RemoteError
 from VibraVid.remote.server import JobStore, job_runner
 from VibraVid.services._base.site_extra_args import (
     get_site_interactive_login,
+    get_site_login_status,
+    get_site_session_info,
     interactive_login_available,
     resolve_persisted_site_options,
+    run_site_logout,
 )
+from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
-__all__ = ["service_login_start", "service_login_poll", "service_login_answer"]
+__all__ = ["service_login_start", "service_login_poll", "service_login_answer", "service_logout"]
 
 GUI_USER = "gui"
 DEFAULT_WAIT_SECONDS = 15.0
@@ -136,3 +140,20 @@ def service_login_answer(request: HttpRequest, job_id: str) -> JsonResponse:
     except RemoteError as exc:
         return _error(exc.message, exc.status or 500)
     return JsonResponse({"accepted": True})
+
+
+@require_http_methods(["POST"])
+def service_logout(request: HttpRequest) -> JsonResponse:
+    """{"site"}: clear saved session(s) for the service and return refreshed login/session state."""
+    site = str(_json_body(request).get("site") or "").strip()
+    if not site:
+        return _error("Missing 'site'", 400)
+    try:
+        ok = run_site_logout(site)
+        config_manager.reload_login_only()
+        login = get_site_login_status(site)
+        session = get_site_session_info(site)
+    except Exception:
+        logger.exception(f"Could not log out of {site}")
+        return _error(f"Could not log out of {site}: details in the Logs page", 500)
+    return JsonResponse({"ok": bool(ok), "site": site, "login": login, "session": session})

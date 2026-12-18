@@ -230,10 +230,17 @@ class MediasetAPI:
             return None
 
         disk_cache.save("mediasetinfinity", f"{login_key}_session", {"caToken": login["caToken"], "persona": {"id": persona["id"]}})
+        disk_cache.set_active_login("mediasetinfinity", "tv")
         return self._exchange_persona(login["caToken"], persona["id"])
 
     def is_tv_login_enabled(self) -> bool:
-        return bool(self.conf.get("tv_login_url") and config_manager.login.get(self.conf["login_key"], "tv_login", data_type=bool, default=False))
+        if not self.conf.get("tv_login_url"):
+            return False
+        
+        login_key = self.conf["login_key"]
+        return disk_cache.get_active_login("mediasetinfinity") == "tv" or bool(
+            disk_cache.load("mediasetinfinity", f"{login_key}_session")
+        )
 
     def refresh_betoken(self):
         login_key = self.conf["login_key"]

@@ -210,7 +210,7 @@ python manual.py --yt-dlp "<URL>" --extract-audio --audio-format mp3 --audio-qua
 | `-o`, `--output <PATH>` | Output path for `--down` / `--yt-dlp` |
 | `--clear` | Delete the cached login/session tokens of the service given with `-i` (requires `-i`; never touches other services or `login.toml`) |
 | `--login [TYPE]` | Log in to the service given with `-i` now (TV code pairing, or what the service asks), like **Log in / pair device** in the GUI/TUI, then exit. `TYPE` only for a service with several logins. See [Log in / pair device](login.md#log-in-pair-device-login-logout) |
-| `--logout` | Forget the saved login of the service given with `-i` (its cached sessions, `tv_login = false`), then exit; credentials typed in `login.toml` stay. `--logout --login` logs in again from scratch |
+| `--logout` | Forget the saved login of the service given with `-i` (its cached sessions), then exit; credentials typed in `login.toml` stay. `--logout --login` logs in again from scratch |
 | `--key <KID:KEY>` | Hex decryption key, repeatable. With `--down` or a service run (`-i 0 --key <KID>:<KEY>`): used instead of the vault/CDM for the KIDs it covers, other KIDs resolve normally |
 | `--no-vault-cache` | Bypass the vault cache; fresh CDM license request every run |
 | `--vault-import <PATH>` | Send the keys of a [local vault](configuration.md#local-vault) `.db` (or every `vault.db` in a folder, e.g. `.cache/services`) to the server of `[DRM.vault.default]`, then exit. The server skips keys it already has. The service is the folder name under `.cache/services/`, else `--meta-site`, else `generic`. Add `--vault-import-all` to send the already imported keys again, `--vault-import-dry-run` to only count |

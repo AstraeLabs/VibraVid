@@ -64,7 +64,7 @@ def registry_status(request: HttpRequest) -> JsonResponse:
 @require_http_methods(["GET"])
 def site_cli_options_schema(request: HttpRequest) -> JsonResponse:
     """Describe the custom CLI options a given site's register_cli_args() exposes."""
-    from VibraVid.services._base.site_extra_args import site_can_pair
+    from VibraVid.services._base.site_extra_args import get_site_session_info, site_can_pair
 
     from ._shared import get_site_extra_args_schema, get_site_login_status
 
@@ -76,11 +76,12 @@ def site_cli_options_schema(request: HttpRequest) -> JsonResponse:
         args = get_site_extra_args_schema(site)
         login = get_site_login_status(site)
         can_pair = site_can_pair(site)
+        session = get_site_session_info(site)
     except Exception:
         logger.exception(f"Failed to load CLI options schema for site '{site}'")
         return JsonResponse({"error": f"Could not load the options of {site}: {LOGS_HINT}"}, status=500)
 
-    return JsonResponse({"args": args, "login": login, "can_pair": can_pair})
+    return JsonResponse({"args": args, "login": login, "can_pair": can_pair, "session": session})
 
 
 @require_http_methods(["POST"])

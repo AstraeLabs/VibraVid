@@ -17,7 +17,7 @@ Every service section also has `args = ""`: options added to each download of th
 
 Some services log in with a code shown on screen (open the link, type the code, the TV way) or ask what they need, instead of reading cookies: for example Crunchyroll and Mediaset Infinity (Italy only).
 
-- **Web GUI / TUI**: **Log in / pair device** on the service.
+- **Web GUI / TUI**: **Log in / pair device** and **Log out** on the service.
 - **CLI**:
 
 ```bash
@@ -27,7 +27,7 @@ python manual.py -i crunchyroll --logout           # forget the saved login
 python manual.py -i crunchyroll --logout --login   # log in again from scratch (e.g. another account)
 ```
 
-A successful login keeps the session in `.cache` and, for services that have the key, writes `tv_login = true` in the service's `login.toml` section: from then on the service uses that account by itself. There is no need to edit `tv_login` by hand: `--logout` removes the saved sessions and sets `tv_login = false`. Credentials you typed in `login.toml` (cookies, email/password) stay: remove them there.
+A successful login keeps the active session in `.cache`: from then on the service uses that session automatically. `--logout` (or **Log out** in the Web GUI / TUI) removes the saved session from `.cache` and falls back to any credentials typed in `login.toml` (or guest). Credentials you typed in `login.toml` (cookies, email/password) stay: remove them there.
 
 A service without such a login answers with the `login.toml` section its credentials go in. With `--server` the login runs on the server and the tokens come back to you ([Remote](remote.md#logging-in-through-the-server-login-logout)).
 
@@ -56,6 +56,7 @@ Open the site, log in, click the extension, **GET COOKIES** -> **COPY JSON**, an
 | HBO Max | [play.hbomax.com](https://play.hbomax.com/) | `[hbomax]` |
 | Amazon Prime Video [EU] | [primevideo.com](https://www.primevideo.com/) | `[primevideo]` |
 | Apple TV+ | [tv.apple.com](https://tv.apple.com/) | `[appletv]` |
+| Deezer | [deezer.com](https://www.deezer.com/) | `[deezer]` |
 
 ```toml
 [crunchyroll]
@@ -83,7 +84,6 @@ hard_sub_locale = "it-IT"
 
 ```toml
 [mediasetinfinity]
-tv_login = false
 rtilogin_acd = '''<paste_copied_value_here>'''
 ```
 
@@ -106,6 +106,18 @@ refresh_token = "<refresh_token>"
 ```
 
 `access_token` or `token` both work for the session token; `refresh_token` renews it, and renewed values are saved back to the `disney` section after the first run.
+
+---
+
+## Deezer
+
+1. Open [Deezer](https://www.deezer.com/) in the browser and log in.
+2. Extension -> **GET COOKIES**, or <kbd>F12</kbd> -> **Application** -> **Cookies** -> `deezer.com` -> copy the `arl` value.
+3. Add it to `Conf/login.toml`:
+
+```toml
+[deezer]
+arl = "<arl cookie value>"
 
 ---
 

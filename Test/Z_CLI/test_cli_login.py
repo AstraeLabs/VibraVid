@@ -2,7 +2,7 @@
 # ruff: noqa: E402
 
 """``-i <service> --login [TYPE]`` / ``--logout``: the service's ``interactive_login()`` / ``logout()`` hooks (as 'Log in / pair
-device' in the GUI/TUI), with a generic logout for services without one: saved sessions removed and ``tv_login = false``."""
+device' and 'Log out' in the GUI/TUI), with a generic logout for services without one: saved sessions removed from ``.cache``."""
 
 import sys
 from pathlib import Path
@@ -31,24 +31,24 @@ class _Lazy:
 def service(monkeypatch):
     """One fake service 'svc'; its module attributes are what each test sets."""
     module = SimpleNamespace()
-    saved: dict = {"login": {"svc": {"tv_login": True}}, "saves": 0, "cleared": []}
+    saved: dict = {"active": "tv", "cleared": [], "has_files": True}
 
-    def get_bool(section, key, default=False):
-        return bool(saved["login"].get(section, {}).get(key, default))
+    def clear_service(site):
+        saved["cleared"].append(site)
+        saved["active"] = None
+        saved["has_files"] = False
+        return 2
 
-    def set_key(section, key, value):
-        saved["login"].setdefault(section, {})[key] = value
-
-    def save_login():
-        saved["saves"] += 1
+    def set_active_login(site, kind):
+        saved["active"] = kind
 
     monkeypatch.setattr(site_extra_args, "load_search_functions", lambda: {"svc_search": _Lazy(module)})
     monkeypatch.setattr(site_extra_args, "resolve_persisted_site_options", lambda site: {"country": "it"})
     monkeypatch.setattr(site_extra_args, "service_meta", lambda site: {"label": "Svc TV"})
-    monkeypatch.setattr(site_extra_args.disk_cache, "clear_service", lambda site: saved["cleared"].append(site) or 2)
-    monkeypatch.setattr(site_extra_args.config_manager.login, "get_bool", get_bool)
-    monkeypatch.setattr(site_extra_args.config_manager.login, "set_key", set_key)
-    monkeypatch.setattr(site_extra_args.config_manager, "save_login", save_login)
+    monkeypatch.setattr(site_extra_args.disk_cache, "clear_service", clear_service)
+    monkeypatch.setattr(site_extra_args.disk_cache, "get_active_login", lambda site: saved["active"])
+    monkeypatch.setattr(site_extra_args.disk_cache, "set_active_login", set_active_login)
+    monkeypatch.setattr(site_extra_args.disk_cache, "has_service_files", lambda site: saved["has_files"])
     monkeypatch.setattr(site_extra_args.context_tracker, "site_options", None)
     return module, saved
 
@@ -108,23 +108,37 @@ def test_logout_uses_the_service_hook(service):
     module.logout = lambda: True
 
     assert run_site_logout("svc") is True
-    assert saved["cleared"] == [] and saved["login"]["svc"]["tv_login"] is True
+    assert saved["cleared"] == [] and saved["active"] is None
 
 
-def test_generic_logout_clears_sessions_and_turns_tv_login_off(service):
+def test_generic_logout_clears_cached_sessions(service):
     _, saved = service
 
     assert run_site_logout("svc") is True
     assert saved["cleared"] == ["svc"]
-    assert saved["login"]["svc"]["tv_login"] is False and saved["saves"] == 1
+    assert saved["active"] is None
+    assert site_extra_args.get_site_session_info("svc") == {
+        "active_login": None,
+        "has_session": False,
+        "can_logout": False,
+    }
 
 
-def test_generic_logout_leaves_login_toml_alone_without_tv_login(service):
+def test_session_info_reports_active_login(service):
+    info = site_extra_args.get_site_session_info("svc")
+    assert info == {"active_login": "tv", "has_session": True, "can_logout": True}
+
+
+def test_session_info_ignores_non_login_cache_on_cookie_only_service(service):
     _, saved = service
-    saved["login"]["svc"]["tv_login"] = False
+    saved["active"] = None
+    saved["has_files"] = True  # e.g. chrome_stable_version.json on a cookie-only service
 
-    assert run_site_logout("svc") is True
-    assert saved["cleared"] == ["svc"] and saved["saves"] == 0
+    assert site_extra_args.get_site_session_info("svc") == {
+        "active_login": None,
+        "has_session": False,
+        "can_logout": False,
+    }
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────

@@ -71,13 +71,15 @@ _MEDIA_KINDS = {
     'film': 'movie', 'movie': 'movie', 'ova': 'movie',
     'tv': 'series', 'serie': 'series', 'series': 'series', 'show': 'series',
     'ona': 'series', 'tv short': 'series', 'special': 'series',
-    'song': 'song', 'track': 'song', 'music': 'song',
+    'song': 'song', 'track': 'song', 'music': 'song', 'podcast_episode': 'song',
     'album': 'album',
+    'playlist': 'playlist',
+    'podcast': 'podcast',
     'book': 'book', 'ebook': 'book', 'audiobook': 'book',
     'live': 'live',
 }
 _DIRECT_KINDS = {'movie', 'song', 'book'}
-_FILTER_GROUPS = {'album': 'song'}
+_FILTER_GROUPS = {'album': 'song', 'playlist': 'song', 'podcast': 'song'}
 _update_check_cache: dict = {}
 _UPDATE_CHECK_TTL = 3600
 __all__ = ['_recent_webhooks', '_recent_webhooks_lock', '_WEBHOOK_DEDUP_WINDOW', '_GLOBAL_SEARCH_TIMEOUT', '_is_recent_webhook', '_mark_native_webhook_seen', '_MEDIA_KINDS', '_DIRECT_KINDS', '_FILTER_GROUPS', '_is_anime_source', '_media_item_to_display_dict', '_accepts_audio_format', '_to_bool', '_resolve_global_sites', '_run_global_search', '_log_gui_equivalent_command', '_run_download_in_thread', '_strm_problem', '_handle_series_download', '_tag_anime_entries', '_update_single_item', '_conf_dir', '_update_check_cache', '_UPDATE_CHECK_TTL']

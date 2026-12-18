@@ -10,6 +10,7 @@ from VibraVid.utils import config_manager
 
 from .codec import _detect_output_ext, fix_container_mismatch
 from .probe import get_video_duration
+from .sidecars import write_folder_cover, write_lyrics_lrc
 from .tagging import tag_track
 
 logger = logging.getLogger(__name__)
@@ -65,26 +66,56 @@ def process_song(
     cover_url: str | None = None,
     album_artist: str = "",
     lyrics: str | None = None,
+    *,
+    disc_number: int | None = None,
+    total_discs: int | None = None,
+    total_tracks: int | None = None,
+    isrc: str = "",
+    label: str = "",
+    copyright_text: str = "",
+    bpm: int | float | None = None,
+    explicit: bool | None = None,
+    replaygain_track_gain: float | str | None = None,
+    comment: str = "",
+    release_date: str = "",
+    is_podcast: bool = False,
 ) -> str:
     """
-    Full post-download pipeline for a music file.
+    Full post-download pipeline for a music or podcast audio file.
 
     Steps:
-        1. Tag     → write metadata + cover art + lyrics via mutagen
-        2. Fix     → remux to the codec's real container if the extension doesn't match
-                     what's actually inside (e.g. FLAC packaged in .m4a)
-        3. Convert → re-encode with FFmpeg if ffmpeg_params is set
-        4. Cleanup → remove original file if conversion produced a new path
+        1. Tag      → write metadata + cover art + lyrics via mutagen
+        2. Fix      → remux to the codec's real container if the extension doesn't match
+                      what's actually inside (e.g. FLAC packaged in .m4a)
+        3. Convert  → re-encode with FFmpeg if ffmpeg_params is set
+        4. Cleanup  → remove original file if conversion produced a new path
+        5. Sidecars → write optional `.lrc` lyrics and folder `cover.jpg`
 
     Returns:
         - str: Final file path (converted path, or original if no conversion).
     """
     from VibraVid.remote.capture import record_post_process
 
-    if record_post_process("song", {
+    extra_tags = {
+        "disc_number": disc_number,
+        "total_discs": total_discs,
+        "total_tracks": total_tracks,
+        "isrc": isrc,
+        "label": label,
+        "copyright_text": copyright_text,
+        "bpm": bpm,
+        "explicit": explicit,
+        "replaygain_track_gain": replaygain_track_gain,
+        "comment": comment,
+        "release_date": release_date,
+        "is_podcast": is_podcast,
+    }
+    record_args = {
         "title": title, "artist": artist, "album": album, "year": year, "track_number": track_number,
         "genre": genre, "cover_url": cover_url, "album_artist": album_artist, "lyrics": lyrics,
-    }):
+        **{k: v for k, v in extra_tags.items() if v not in (None, "", False)},
+    }
+    if record_post_process("song", record_args):
         return file_path
 
     path = file_path
@@ -101,9 +132,10 @@ def process_song(
         cover_url=cover_url,
         album_artist=album_artist,
         lyrics=lyrics,
+        **extra_tags,
     )
 
-    # Step 2
+    # Step 2 — fix container mismatch if needed
     fixed_path = fix_container_mismatch(path)
     if fixed_path != path:
         path = fixed_path
@@ -118,41 +150,45 @@ def process_song(
             cover_url=cover_url,
             album_artist=album_artist,
             lyrics=lyrics,
+            **extra_tags,
         )
 
     # Step 3 — convert if the user configured ffmpeg params
-    if not ffmpeg_params:
-        return path
+    final_path = path
+    if ffmpeg_params:
+        output_ext = _detect_output_ext(ffmpeg_params, Path(path).suffix.lstrip("."))
+        logger.info(f"Output extension for conversion: {output_ext}")
 
-    output_ext = _detect_output_ext(ffmpeg_params, Path(path).suffix.lstrip("."))
-    logger.info(f"Output extension for conversion: {output_ext}")
+        converted = convert_audio(path, ffmpeg_params)
+        if not converted:
+            logger.warning("Audio conversion failed — keeping original file.")
+        else:
+            # Step 4 — remove original only after successful conversion
+            if converted != path:
+                try:
+                    os.remove(path)
+                    logger.info(f"Removed original file: {path}")
+                except Exception as e:
+                    logger.warning(f"Could not remove original file: {e}")
 
-    converted = convert_audio(path, ffmpeg_params)
-    if not converted:
-        logger.warning("Audio conversion failed — keeping original file.")
-        return path
+                # Re-tag converted file: ffmpeg transfers text tags but not picture blocks (e.g. opus)
+                tag_track(
+                    file_path=converted,
+                    title=title,
+                    artist=artist,
+                    album=album,
+                    year=year,
+                    track_number=track_number,
+                    genre=genre,
+                    cover_url=cover_url,
+                    album_artist=album_artist,
+                    lyrics=lyrics,
+                    **extra_tags,
+                )
+            final_path = converted
+            print("\n")
 
-    # Step 4 — remove original only after successful conversion
-    if converted != path:
-        try:
-            os.remove(path)
-            logger.info(f"Removed original file: {path}")
-        except Exception as e:
-            logger.warning(f"Could not remove original file: {e}")
-
-        # Re-tag converted file: ffmpeg transfers text tags but not picture blocks (e.g. opus)
-        tag_track(
-            file_path=converted,
-            title=title,
-            artist=artist,
-            album=album,
-            year=year,
-            track_number=track_number,
-            genre=genre,
-            cover_url=cover_url,
-            album_artist=album_artist,
-            lyrics=lyrics,
-        )
-
-    print("\n")
-    return converted
+    # Step 5 — music/podcast sidecars (.lrc + folder cover.jpg)
+    write_lyrics_lrc(final_path, lyrics)
+    write_folder_cover(final_path, cover_url)
+    return final_path

@@ -67,7 +67,7 @@ msg = Prompt()
 logger = logging.getLogger(__name__)
 
 COLOR_MAP = {"anime": "red", "serie": "dark_orange", "song": "grey35", "live": "magenta", "tor": "yellow"}
-CATEGORY_ALIASES = {"film_serie": "serie"}  # services declaring Film_Serie are listed under Serie
+CATEGORY_ALIASES = {"film_serie": "serie", "podcast": "song"}  # services declaring Film_Serie -> Serie, Podcast -> Song
 CATEGORY_LABELS = {"serie": "Serie/Film"}
 
 _VERSION_FLAGS = {
@@ -283,7 +283,7 @@ def setup_argument_parser(search_functions, site_module=None, extra_site_modules
     util_group.add_argument("--vault-import-dry-run", dest="vault_import_dry_run", action="store_true", help="With --vault-import: only count the keys to send")
     util_group.add_argument("--clear", dest="clear", action="store_true", help="Delete the cached login/session tokens of the service selected with -i before running (use after changing account/cookies). Requires -i; never touches other services.")
     util_group.add_argument("--login", dest="login", nargs="?", const="", default=None, metavar="TYPE", help="Log in to the service selected with -i now (TV code pairing, or what the service asks for), like 'Log in / pair device' in the GUI/TUI, then exit. TYPE only for a service with several logins (e.g. tv or phone)")
-    util_group.add_argument("--logout", dest="logout", action="store_true", help="Forget the saved login of the service selected with -i (its cached sessions, tv_login = false), then exit; credentials typed in login.toml stay. With --login: log in again from scratch")
+    util_group.add_argument("--logout", dest="logout", action="store_true", help="Forget the saved login of the service selected with -i (its cached sessions), then exit; credentials typed in login.toml stay. With --login: log in again from scratch")
     util_group.add_argument("--version", action="version", version=f"{__title__} {__version__}")
 
     # ── Queue

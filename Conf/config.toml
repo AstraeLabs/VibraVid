@@ -36,6 +36,8 @@ live_folder_name = "Live"
 movie_format = "%(title_name) (%(title_year))/%(title_name) (%(title_year)) [%(quality)]"
 episode_format = "%(series_name)/S%(season:02d)/%(episode_name) S%(season:02d)E%(episode:02d) [%(quality)]"
 song_format = "%(album)/%(track_number:02d). %(title)"
+playlist_format = "%(playlist)/%(track_number:02d). %(artist) - %(title)"
+podcast_format = "%(show)/%(pub_date) - %(title)"
 # Tag to write into files
 tag_format = "[VibraVid]"
 
@@ -87,6 +89,9 @@ token_refresh_stall_rounds = 3
 embed_poster = false
 # Write .nfo and poster next to the video (Jellyfin/Emby/Kodi)
 write_sidecars = false
+# Music & podcast sidecars (external .lrc lyrics, album/show cover.jpg)
+save_lyrics_lrc = true
+save_album_cover = true
 cleanup_tmp_folder = true
 # When true, keep temporary files (.dec, partial chunks, etc.) on error for debugging
 keep_tmp_on_error = false

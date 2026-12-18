@@ -56,6 +56,7 @@ urlpatterns = [
     path("api/service-login/", views.service_login_start, name="service_login_start"),
     path("api/service-login/<str:job_id>/", views.service_login_poll, name="service_login_poll"),
     path("api/service-login/<str:job_id>/answer/", views.service_login_answer, name="service_login_answer"),
+    path("api/service-logout/", views.service_logout, name="service_logout"),
 
     # Titles played by Jellyfin through their .strm file ([RESTREAM])
     path("stream/<slug:item_id>/play.m3u8", views.stream_master, name="stream_master"),

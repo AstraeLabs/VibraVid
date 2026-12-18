@@ -14,6 +14,8 @@ _CATEGORY_FOLDER = {
     "anime": ("anime_folder_name", "Anime"),
     "film": ("movie_folder_name", "Movie"),
     "musica": ("music_folder_name", "Music"),
+    "playlist": (None, "Playlist"),
+    "podcast": (None, "Podcast"),
 }
 
 _SXXEXX = re.compile(r"[Ss](\d{1,3})[\s._-]*[Ee](\d{1,4})")
@@ -48,7 +50,7 @@ def _category_dir(category: str) -> Path:
     """Return the base directory for a category (serie, anime, film, musica)."""
     root = config_manager.config.get("OUTPUT", "root_path", default="Video")
     key, default = _CATEGORY_FOLDER.get(category, _CATEGORY_FOLDER["serie"])
-    folder = config_manager.config.get("OUTPUT", key, default=default)
+    folder = config_manager.config.get("OUTPUT", key, default=default) if key else default
     return Path(os.path.abspath(os.path.join(root, folder)))
 
 

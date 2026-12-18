@@ -105,7 +105,13 @@ def cover_url(item, site: str | None = None, *, season: int | None = None, episo
     if not ENABLED or item is None:
         return None
 
-    if getattr(item, "is_song", False) or getattr(item, "is_album", False):
+    if (
+        getattr(item, "is_song", False)
+        or getattr(item, "is_album", False)
+        or getattr(item, "is_playlist", False)
+        or getattr(item, "is_podcast", False)
+        or str(getattr(item, "type", "")).lower() in ("song", "album", "playlist", "podcast", "podcast_episode")
+    ):
         return own_image or _service_image(item)
 
     key = (*_identity(item, site), season, episode, own_image)

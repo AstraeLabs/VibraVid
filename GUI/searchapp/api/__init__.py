@@ -38,6 +38,7 @@ _PREFERRED_ORDER = [
     "chili",
     "timvision",
     "amazon_music",
+    "deezer",
     "youtube",
     "youtube_music",
 ]

@@ -18,7 +18,7 @@ from VibraVid.services._base.site_loader import service_meta
 
 logger = logging.getLogger(__name__)
 ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
-SCOPE_USE_FOR = {"anime": {"anime"}, "film": {"film_serie"}, "serie": {"film_serie", "serie", "anime"}, "music": {"song"}}
+SCOPE_USE_FOR = {"anime": {"anime"}, "film": {"film_serie"}, "serie": {"film_serie", "serie", "anime"}, "music": {"song", "podcast"}}
 
 
 class SiteInfo(NamedTuple):

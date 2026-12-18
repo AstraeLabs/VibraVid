@@ -16,11 +16,14 @@ class YoutubeMusicAPI(GenericStreamingAPI):
     log_label = "YouTube Music"
 
     def _build_scraper(self, media_item: Entries):
-        return self._get_search_fn().get_module()._build_album_scraper(media_item)
+        mod = self._get_search_fn().get_module()
+        if str(getattr(media_item, "type", "")).lower() == "playlist" and hasattr(mod, "_build_playlist_scraper"):
+            return mod._build_playlist_scraper(media_item)
+        return mod._build_album_scraper(media_item)
 
     def get_series_metadata(self, media_item: Entries) -> list[Season] | None:
-        """Tracklist of an album as one season; songs have none."""
-        if str(getattr(media_item, "type", "")).lower() != "album":
+        """Tracklist of an album or playlist as one season; songs have none."""
+        if str(getattr(media_item, "type", "")).lower() not in ("album", "playlist"):
             return None
 
         scraper = self.get_cached_scraper(media_item)
