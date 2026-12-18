@@ -9,9 +9,9 @@ from rich.console import Console
 
 from VibraVid.services._base import Entries, EntriesManager, site_constants
 from VibraVid.services._base.site_search_manager import make_search_entrypoints
-from VibraVid.utils import TVShowManager
+from VibraVid.utils import TVShowManager, config_manager
 
-from .client import TimvisionClient
+from .client import TimvisionClient, TvCodePairing, save_tv_session
 from .downloader import download_film, download_series
 from .scrapper import get_content_metadata, search_timvision
 
@@ -159,6 +159,31 @@ def resolve_url(url: str) -> dict[str, Any] | None:
         "image": entry.image,
         "year": entry.year,
     }
+
+
+def interactive_login() -> bool:
+    """Log in now with the TV pair code ('Log in / pair device' in the web GUI / TUI)."""
+    pairing = TvCodePairing()
+    result = pairing.run()
+    save_tv_session(result, pairing.device_id)
+
+    was_tv = config_manager.login.get("timvision", "tv_login", data_type=bool, default=False)
+    if not was_tv:
+        config_manager.login.set_key("timvision", "tv_login", True)
+        config_manager.save_login()
+        console.print(f"[cyan][+][/cyan] [white]tv_login = true saved in[/white] [green]{config_manager.login_file_path}[/green]")
+
+    from . import scrapper as _scrapper
+    _scrapper._client = None  # a fresh client picks up the saved TV session
+    try:
+        client = TimvisionClient()
+        authenticated = bool(client.token)
+    except Exception as e:
+        logger.warning(f"TIMvision session check failed: {e}")
+        authenticated = False
+    if not authenticated:
+        console.print("[yellow]TIMvision: session saved, but the account check failed (see logs)[/yellow]")
+    return True
 
 
 search, process_search_result = make_search_entrypoints(
