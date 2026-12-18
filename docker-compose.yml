@@ -1,25 +1,4 @@
 services:
-  bypasser:
-    build:
-      context: ./docker/bypasser
-    container_name: ${BYPASSER_CONTAINER_NAME:-bypasser}
-    shm_size: "1gb"
-    ports:
-      - "8192:8192"
-    networks:
-      - vibravid_network
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8192/health', timeout=2)"
-      interval: 10s
-      timeout: 3s
-      retries: 12
-      start_period: 30s
-    restart: unless-stopped
-
   vibravid:
     image: ghcr.io/astraelabs/vibravid:${VIBRAVID_TAG:-latest}
     build:
@@ -38,11 +17,6 @@ services:
       - 8.8.8.8
     networks:
       - vibravid_network
-
-    ### Service dependencies
-    depends_on:
-      bypasser:
-        condition: service_healthy
 
     ### Volumes - Persistent Data
     volumes:
@@ -93,8 +67,11 @@ services:
       # Where the downloader keeps its temporary files (the volume above); the finished file still goes to /app/Video
       VIBRAVID_TEMP_DIR: "/app/tmp"
 
-      # ── Turnstile solver sidecar (SpotiFLAC + monochrome) ──
-      BYPASSER_URL: "http://bypasser:8192"
+      # Optional external Turnstile solver for the spoty service (SpotiFLAC).
+      # Leave empty to use the in-process seleniumbase solver; set it to the URL
+      # of your own bypasser instance when running headless without a browser.
+      TURNSTILE_SOLVER_URL: "${TURNSTILE_SOLVER_URL:-}"
+
       # Optional: set a registry URL in .env for future compatible updates
       SPOTIFLAC_REGISTRIES: "${SPOTIFLAC_REGISTRIES:-}"
 
