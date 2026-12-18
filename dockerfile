@@ -1,6 +1,7 @@
 FROM python:3.13-slim
 
 # Install system dependencies
+# nodejs is required by SpotiFLAC's JavaScript provider extensions.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     nano \
     libicu-dev \
@@ -8,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     unzip \
     gosu \
+    nodejs \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 

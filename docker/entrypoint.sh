@@ -41,6 +41,10 @@ chown appuser:appuser /app/.cache /app/.cache/logs /app/.cache/arr 2>/dev/null |
 mkdir -p /app/tmp
 chown appuser:appuser /app/tmp 2>/dev/null || true
 
+# SpotiFLAC data volume (provider extensions and signed sessions): a fresh named volume is owned by root.
+mkdir -p /home/appuser/.spotiflac
+chown appuser:appuser /home/appuser/.spotiflac 2>/dev/null || true
+
 # ── 2. First-run Conf seeding ─────────────────────────────────────────────────
 if [ -z "$(ls -A /app/Conf 2>/dev/null)" ]; then
     echo "VibraVid: seeding /app/Conf from image defaults..."

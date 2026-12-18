@@ -87,6 +87,14 @@ def _normalize_title(title: str) -> str:
     return " ".join(cleaned.split())
 
 
+def _is_album_item(item: object) -> bool:
+    return bool(getattr(item, "is_album", False)) or str(getattr(item, "type", "")).lower() in {"album", "playlist"}
+
+
+def _is_music_item(item: object) -> bool:
+    return bool(getattr(item, "is_song", False)) or _is_album_item(item)
+
+
 def deduplicate_search_results(results: list[tuple[str, object]]) -> list[tuple[str, object, list[tuple[str, object]]]]:
     """Group search results by normalized title, year, and category, merging providers."""
     groups: dict[tuple[str, int | None, str], tuple[str, object, list[tuple[str, object]]]] = {}
@@ -98,10 +106,10 @@ def deduplicate_search_results(results: list[tuple[str, object]]) -> list[tuple[
         year = _item_year(item)
 
         is_movie = getattr(item, "is_movie", False)
-        is_song = getattr(item, "is_song", False)
+        is_music = _is_music_item(item)
         if is_movie:
             cat = "movie"
-        elif is_song:
+        elif is_music:
             cat = "music"
         else:
             cat = "serie"
@@ -514,9 +522,9 @@ class SearchScreen(Screen):
         total = len(results)
         films = sum(1 for _, it, _ in results if getattr(it, "is_movie", False))
         series = sum(
-            1 for _, it, _ in results if not getattr(it, "is_movie", False) and not getattr(it, "is_song", False)
+            1 for _, it, _ in results if not getattr(it, "is_movie", False) and not _is_music_item(it)
         )
-        music = sum(1 for _, it, _ in results if getattr(it, "is_song", False))
+        music = sum(1 for _, it, _ in results if _is_music_item(it))
 
         self.query_one("#filter-all", Button).label = f"{t('all')} ({total})"
         self.query_one("#filter-film", Button).label = f"{t('film')} ({films})"
@@ -527,13 +535,13 @@ class SearchScreen(Screen):
         filtered = []
         for site, it, providers in self._raw:
             is_movie = getattr(it, "is_movie", False)
-            is_song = getattr(it, "is_song", False)
+            is_music = _is_music_item(it)
 
             if self._current_filter_category == "film" and not is_movie:
                 continue
-            if self._current_filter_category == "serie" and (is_movie or is_song):
+            if self._current_filter_category == "serie" and (is_movie or is_music):
                 continue
-            if self._current_filter_category == "music" and not is_song:
+            if self._current_filter_category == "music" and not is_music:
                 continue
 
             filtered.append((site, it, providers))
@@ -547,11 +555,13 @@ class SearchScreen(Screen):
             name = getattr(it, "name", "?")
             year = getattr(it, "year", "") or ""
             is_movie = getattr(it, "is_movie", False)
-            is_song = getattr(it, "is_song", False)
+            is_album = _is_album_item(it)
 
             if is_movie:
                 type_tag = "[bold yellow]FILM[/bold yellow]"
-            elif is_song:
+            elif is_album:
+                type_tag = "[bold magenta]ALBUM[/bold magenta]"
+            elif getattr(it, "is_song", False):
                 type_tag = "[bold magenta]MUSIC[/bold magenta]"
             else:
                 type_tag = "[bold green]SERIE[/bold green]"
@@ -705,11 +715,15 @@ class SearchScreen(Screen):
 
         is_movie = getattr(active_item, "is_movie", False)
         is_song = getattr(active_item, "is_song", False)
+        is_album = _is_album_item(active_item)
 
         open_btn = self.query_one("#preview-open-btn", Button)
         if is_movie:
             badge = f"[bold yellow]{t('film').upper()}[/bold yellow]"
             open_btn.label = f"⬇️ {t('download_movie')}"
+        elif is_album:
+            badge = "[bold magenta]ALBUM[/bold magenta]"
+            open_btn.label = "⬇️ Album"
         elif is_song:
             badge = f"[bold magenta]{t('music').upper()}[/bold magenta]"
             open_btn.label = f"⬇️ {t('download_track')}"
