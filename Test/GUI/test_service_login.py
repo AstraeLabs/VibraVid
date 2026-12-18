@@ -182,6 +182,36 @@ def test_site_options_say_which_services_can_pair(client, monkeypatch):
     monkeypatch.setattr(site_extra_args, "get_site_interactive_login", lambda site: (lambda: True) if site == "crunchyroll" else None)
     monkeypatch.setattr("searchapp.views._shared.get_site_extra_args_schema", lambda site: [])
     monkeypatch.setattr("searchapp.views._shared.get_site_login_status", lambda site: None)
+    monkeypatch.setattr(
+        site_extra_args,
+        "get_site_session_info",
+        lambda site: {"active_login": "tv", "has_session": True, "can_logout": True}
+        if site == "crunchyroll"
+        else {"active_login": None, "has_session": False, "can_logout": False},
+    )
 
-    assert client.get("/api/site-cli-options/?site=crunchyroll").json()["can_pair"] is True
-    assert client.get("/api/site-cli-options/?site=raiplay").json()["can_pair"] is False
+    cr = client.get("/api/site-cli-options/?site=crunchyroll").json()
+    rp = client.get("/api/site-cli-options/?site=raiplay").json()
+    assert cr["can_pair"] is True and cr["session"] == {"active_login": "tv", "has_session": True, "can_logout": True}
+    assert rp["can_pair"] is False and rp["session"] == {"active_login": None, "has_session": False, "can_logout": False}
+
+
+def test_service_logout_clears_session_and_returns_refreshed_state(client, monkeypatch):
+    state = {"logged_out": [], "reloaded": 0}
+    monkeypatch.setattr(service_login, "run_site_logout", lambda site: state["logged_out"].append(site) or True)
+    monkeypatch.setattr(service_login.config_manager, "reload_login_only", lambda: state.__setitem__("reloaded", state["reloaded"] + 1))
+    monkeypatch.setattr(service_login, "get_site_login_status", lambda site: {"need": "optional", "present": False, "missing": [], "keys": []})
+    monkeypatch.setattr(service_login, "get_site_session_info", lambda site: {"active_login": None, "has_session": False, "can_logout": False})
+
+    resp = client.post("/api/service-logout/", {"site": "crunchyroll"}, content_type="application/json")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["site"] == "crunchyroll"
+    assert body["session"] == {"active_login": None, "has_session": False, "can_logout": False}
+    assert state["logged_out"] == ["crunchyroll"]
+    assert state["reloaded"] == 1
+
+
+def test_service_logout_rejects_missing_site(client):
+    assert client.post("/api/service-logout/", {}, content_type="application/json").status_code == 400

@@ -731,7 +731,7 @@ class ConfigManager:
                 stale = [key for key in self.cache if key.startswith("domain.")]
                 for key in stale:
                     del self.cache[key]
-                logger.info("Domains refreshed in background (%d entries).", len(self._domains_data))
+                logger.info(f"Domains refreshed in background ({len(self._domains_data)} entries).")
             except Exception as e:
                 logger.warning(f"Background domain refresh failed: {e}")
 

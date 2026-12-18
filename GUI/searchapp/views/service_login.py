@@ -16,12 +16,16 @@ from VibraVid.remote.models import RemoteError
 from VibraVid.remote.server import JobStore, job_runner
 from VibraVid.services._base.site_extra_args import (
     get_site_interactive_login,
+    get_site_login_status,
+    get_site_session_info,
     interactive_login_available,
     resolve_persisted_site_options,
+    run_site_logout,
 )
+from VibraVid.utils import config_manager
 
 logger = logging.getLogger(__name__)
-__all__ = ["service_login_start", "service_login_poll", "service_login_answer"]
+__all__ = ["service_login_start", "service_login_poll", "service_login_answer", "service_logout"]
 
 GUI_USER = "gui"
 DEFAULT_WAIT_SECONDS = 15.0
@@ -76,9 +80,9 @@ def service_login_start(request: HttpRequest) -> JsonResponse:
     try:
         hook = get_site_interactive_login(site)
         available = hook is not None and interactive_login_available(site)
-    except Exception as exc:
-        logger.exception("Could not load the login of %s", site)
-        return _error(str(exc), 500)
+    except Exception:
+        logger.exception(f"Could not load the login of {site}")
+        return _error(f"Could not load the login of {site}: details in the Logs page", 500)
     if not available:
         return _error(f"{site} has no device pairing or interactive login (with its current options)", 404)
 
@@ -95,10 +99,10 @@ def service_login_start(request: HttpRequest) -> JsonResponse:
         try:
             job = _jobs.create(GUI_USER, request.META.get("REMOTE_ADDR", ""), None, job_runner(site, resolve_persisted_site_options(site), hook))
         except RemoteError as exc:
-            return _error(str(exc), exc.status or 500)
+            return _error(exc.message, exc.status or 500)
         _site_jobs[site] = job.id
 
-    logger.info("Started the interactive login of %s (job %s...)", site, job.id[:6])
+    logger.info(f"Started the interactive login of {site} (job {job.id[:6]}...)")
     return JsonResponse({"job_id": job.id})
 
 
@@ -112,7 +116,7 @@ def service_login_poll(request: HttpRequest, job_id: str) -> JsonResponse:
     try:
         job = _get_job(job_id)
     except RemoteError as exc:
-        return _error(str(exc), exc.status or 500)
+        return _error(exc.message, exc.status or 500)
 
     if request.method == "DELETE":
         job.abort()
@@ -134,5 +138,22 @@ def service_login_answer(request: HttpRequest, job_id: str) -> JsonResponse:
     try:
         _get_job(job_id).answer(str(_json_body(request).get("answer", "")))
     except RemoteError as exc:
-        return _error(str(exc), exc.status or 500)
+        return _error(exc.message, exc.status or 500)
     return JsonResponse({"accepted": True})
+
+
+@require_http_methods(["POST"])
+def service_logout(request: HttpRequest) -> JsonResponse:
+    """{"site"}: clear saved session(s) for the service and return refreshed login/session state."""
+    site = str(_json_body(request).get("site") or "").strip()
+    if not site:
+        return _error("Missing 'site'", 400)
+    try:
+        ok = run_site_logout(site)
+        config_manager.reload_login_only()
+        login = get_site_login_status(site)
+        session = get_site_session_info(site)
+    except Exception:
+        logger.exception(f"Could not log out of {site}")
+        return _error(f"Could not log out of {site}: details in the Logs page", 500)
+    return JsonResponse({"ok": bool(ok), "site": site, "login": login, "session": session})

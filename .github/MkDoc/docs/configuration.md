@@ -136,7 +136,7 @@ gui_language = "auto"
 | `imp_service` | `["default"]` | Where to load site modules from: `"default"` (built-ins), local directories (each module needs `__init__.py` defining `indice` and `_useFor`), or a GitHub/Gitea repo URL. Custom modules override built-ins of the same name |
 | `hidden_services` | `[]` | Services to switch off completely, by folder name (e.g. `["aurora", "tubitv"]`): they are not loaded, so they disappear from the CLI menu and `-i`, the TUI and the GUI, and ARR / the watchlist skip them. The remaining services are renumbered without gaps, but the `indice` in the service files is never touched. The `VIBRAVID_HIDDEN_SITES` env var (comma-separated, see `docker-compose.yml`) adds to this list. Saved from the GUI Settings page it applies without a restart |
 | `auto_check_update` | `true` | Check for a new VibraVid release at start (24 h cache): the CLI notice, the TUI System screen and the GUI banner. `false` makes no automatic request; `--check-update` and the Check for Updates buttons still check |
-| `auto_update_binaries` | `true` | CLI only: every 2 days the managed binaries (the ones in the `installation` level) are checked against AstraeLabs/Binary and updated at start. `--binary-update` and the TUI/GUI buttons always check |
+| `auto_update_binaries` | `true` | CLI only: every 2 days the managed binaries (the ones in the `installation` level) are checked against AstraeLabs/Binary and updated at start. `--binary-update` and the TUI/GUI buttons always check. A Velora too old for this version of VibraVid is replaced at start even with `false`, and one found in the system PATH is ignored |
 | `installation` | `""` | Binaries downloaded at setup. `""`: FFmpeg, Velora, flux. `"yt"`: + yt-dlp, deno. `"full"`: + dovi_tool, mkvtoolnix, yt-dlp, deno |
 | `wvd_dir` | `""` | Folder searched first for Widevine `.wvd` devices (sub-folders included). Empty: `wvd` inside the binary directory (e.g. `C:\binary\VibraVid\wvd`, see [Local CDM devices](#local-cdm-devices)) |
 | `prd_dir` | `""` | Same for PlayReady `.prd` devices. Empty: `prd` inside the binary directory (e.g. `C:\binary\VibraVid\prd`) |
@@ -164,11 +164,13 @@ live_folder_name = "Live"
 movie_format = "%(title_name) (%(title_year))/%(title_name) (%(title_year)) [%(quality)]"
 episode_format = "%(series_name)/S%(season:02d)/%(episode_name) S%(season:02d)E%(episode:02d) [%(quality)]"
 song_format = "%(album)/%(track_number:02d). %(title)"
+playlist_format = "%(playlist)/%(track_number:02d). %(artist) - %(title)"
+podcast_format = "%(show)/%(pub_date) - %(title)"
 tag_format = "[VibraVid]"
 ```
 
 - **`root_path`**: base directory. Windows: `C:\\MyLibrary\\Folder` or `\\\\MyServer\\Share`; Linux/macOS: `Desktop/MyLibrary/Folder`. Docker/NAS: set `VIBRAVID_OUTPUT_ROOT` (e.g. `/app/Video`) instead; it overrides this field at startup without touching `config.toml`.
-- **`movie_folder_name`**, **`serie_folder_name`**, **`anime_folder_name`**, **`music_folder_name`**, **`live_folder_name`**: subfolder per content type (defaults `"Movie"`, `"Serie"`, `"Anime"`, `"Music"`, `"Live"`); all accept `%{site_name}`, e.g. `"Movie/%{site_name}"` -> `Movie/Crunchyroll`.
+- **`movie_folder_name`**, **`serie_folder_name`**, **`anime_folder_name`**, **`music_folder_name`**, **`live_folder_name`**: subfolder per content type (defaults `"Movie"`, `"Serie"`, `"Anime"`, `"Music"`, `"Live"`); all accept `%{site_name}`, e.g. `"Movie/%{site_name}"` -> `Movie/Crunchyroll`. Playlists and podcasts use fixed `Playlist` and `Podcast` subfolders under `root_path`.
 
 ### Format tokens
 
@@ -210,7 +212,11 @@ Every season, part and dub of a show lands in one folder, named after TMDB (or I
 
 Folders written by older versions (`overgeared`, `Vinland Saga 2 (ITA)`) are never renamed: move them by hand once.
 
-**`song_format`** (default `"%(album)/%(track_number:02d). %(title)"` -> `Discovery/01. One More Time.mp3`): `%(artist)`, `%(artist_slug)`, `%(album)`, `%(album_slug)`, `%(title)`, `%(title_slug)`, `%(year)` (omitted if unavailable), `%(track_number:FORMAT)`.
+**`song_format`** (default `"%(album)/%(track_number:02d). %(title)"` -> `Discovery/01. One More Time.flac`): `%(artist)`, `%(artist_slug)`, `%(album_artist)`, `%(album_artist_slug)`, `%(album)`, `%(album_slug)`, `%(title)`, `%(title_slug)`, `%(year)` (omitted if unavailable), `%(track_number:FORMAT)`, `%(disc_number:FORMAT)`, `%(quality)`. Multi-disc albums automatically get a `Disc N` subfolder unless `%(disc_number)` is already in the format.
+
+**`playlist_format`** (default `"%(playlist)/%(track_number:02d). %(artist) - %(title)"`): `%(playlist)`, `%(playlist_slug)`, `%(artist)`, `%(artist_slug)`, `%(title)`, `%(title_slug)`, `%(year)`, `%(track_number:FORMAT)`.
+
+**`podcast_format`** (default `"%(show)/%(pub_date) - %(title)"`): `%(show)`, `%(show_slug)`, `%(title)`, `%(title_slug)`, `%(pub_date)`, `%(episode_number:FORMAT)`.
 
 **`tag_format`** (default `"[VibraVid]"`): prefix written in the `title` and `comment` tags (`[VibraVid] Inception`), both by the final retag and the merge `-metadata` flags. `""` disables tagging; any other text replaces the prefix.
 
@@ -245,6 +251,8 @@ token_refresh_backoff_seconds = 4.0
 token_refresh_stall_rounds = 3
 embed_poster = false
 write_sidecars = false
+save_lyrics_lrc = true
+save_album_cover = true
 cleanup_tmp_folder = true
 keep_tmp_on_error = false
 temp_root = ""
@@ -253,7 +261,7 @@ temp_root = ""
 | Key | Default | Description |
 |-----|---------|-------------|
 | `auto_select` | `true` | Select streams from the filters; `false` = interactive track selection |
-| `delay_after_download` | `0` | Seconds to wait after each movie/episode |
+| `delay_after_download` | `0` | Seconds to wait after each movie/episode. CLI: `--delay` |
 | `skip_download` | `false` | Skip downloading and process existing files |
 | `thread_count` | `5` | Concurrent segment requests per stream |
 | `max_speed_mbps` | `0` | Rate cap in MB/s per stream (video/audio separately); `0` = unlimited. CLI: `--max-speed` |
@@ -264,6 +272,8 @@ temp_root = ""
 | `temp_root` | `""` | Folder for the temporary files (segments, merge and decrypt leftovers). Empty = next to the output file. With the output on a NAS share, point it to a fast local disk: every step otherwise reads and writes the whole title over the network (about 8x the file size). Needs about 2x the size of one title. The `VIBRAVID_TEMP_DIR` environment variable overrides it (the Docker image sets it to `/app/tmp`) |
 | `embed_poster` | `false` | Embed a poster/still: matching TMDB artwork, else the site's own |
 | `write_sidecars` | `false` | Write `.nfo` + poster/thumb next to each download when the match is reliable (see [Metadata providers](#metadata-providers)). CLI: `--sidecars` / `--no-sidecars` |
+| `save_lyrics_lrc` | `true` | Music services: write an external `<track>.lrc` sidecar next to the audio file when lyrics are available |
+| `save_album_cover` | `true` | Music & podcast services: save `cover.jpg` (or `.png`/`.webp`) once in the album/show folder |
 | `use_live_decrypt` | `false` | In-flight (per-segment) decryption while downloading, for every service without its own `process` line in `login.toml`. `false` = decrypt after the download (per run: `--no-live-decrypt`) |
 | `use_curl_cffi_segments` | `false` | Download segments via `curl_cffi` (TLS/JA3 impersonation) instead of Velora |
 | `segment_delay_seconds` | `0` | Fixed delay before each segment request (CDN rate limits) |
@@ -465,7 +475,8 @@ path = 'C:\Tools\v2rayN-windows-64'
 ## RESTREAM
 
 Watch a title on Jellyfin without downloading it: the web GUI gets an **Add to Jellyfin** button, which writes a small
-`.strm` file in the library. Only titles without DRM. Setup, step by step: [Jellyfin](jellyfin.md).
+`.strm` file in the library. Titles with DRM work too, with the keys asked at the first playback.
+Setup, step by step: [Jellyfin](jellyfin.md).
 
 ```toml
 [RESTREAM]

@@ -78,7 +78,7 @@ No fixed pattern (credential logins, static tokens, session cookies, sometimes s
 - **A fresh HTTP client per request drops cookies** from earlier responses. Capture the session cookie after login (`dict(http_client.cookies)`) and pass `cookies=...` to every later `create_client(...)`.
 - **A "web session" and an "app/API session" can be unrelated logins** on the same domain. If an endpoint returns empty/short data despite a valid session, check whether it belongs to a different auth path.
 - For IP/region use `VibraVid.utils.http_client.get_my_location()` (cached in `.cache/ip.json`).
-- **Device / interactive login**: define `interactive_login()` in `__init__.py` (pair a TV code, or ask what the login needs) and the CLI `--login`, the GUI/TUI **Log in / pair device** and `--server ... --login` all call it. With several logins take the type as the first parameter (`def interactive_login(kind=None)`, `None` = ask), it receives `--login TYPE`. Optional: `interactive_login_available(options) -> bool` when only some options have it (e.g. one `--country`), and `logout() -> bool` when forgetting the login needs more than the default (the service's `.cache` files removed and `tv_login = false`). Do not register your own `--login` / `--logout` in `register_cli_args`: they are the core's.
+- **Device / interactive login**: define `interactive_login()` in `__init__.py` (pair a TV code, or ask what the login needs) and record the active login in cache via `disk_cache.set_active_login(site, kind)`. The CLI `--login`, the GUI/TUI **Log in / pair device** and `--server ... --login` all call it. With several logins take the type as the first parameter (`def interactive_login(kind=None)`, `None` = ask), it receives `--login TYPE`. Optional: `interactive_login_available(options) -> bool` when only some options have it (e.g. one `--country`), `active_login_kind() -> str | None` when a service detects active sessions outside `_active_login`, and `logout() -> bool` when forgetting the login needs more than the default (removing the service's `.cache` files). Do not register your own `--login` / `--logout` in `register_cli_args`: they are the core's.
 
 ### Metadata (`scrapper.py`)
 
@@ -95,6 +95,7 @@ Fill `VibraVid.services._base.object.Episode`/`Season` (CLI) or the GUI's `Entri
 - If a license/session token is available **before** the manifest is parsed, pass `license_url` + `license_headers` to `DASH_Downloader`/`HLS_Downloader` instead of a `license_request_fn` callback. The CDM pipeline (`VibraVid/core/drm/widevine.py` / `playready.py`) already POSTs with your headers; use a callback only when the request needs per-challenge server-side computation.
 - **Always pass a non-empty `license_url`, even when a callback does the request.** The vault stores keys by `license_url`; `None`/empty makes the save fail with HTTP 400 and the key is lost for reuse (the download still succeeds).
 - If DRM scheme limits quality (one scheme tops out below the other), choose `drm_preference` from the user's target quality instead of hardcoding.
+- For direct non-MP4 file downloads (e.g. raw audio streams) that still need the shared progress bar, retry/resume and GUI/TUI Stop support without MP4 probing or video finalization, call `MP4_Downloader(..., raw_file=True, close_tracking=False, check_content_type=False)`.
 
 Non-standard license flows, forced tracks, chapters, status line, custom manifests and music services: [Advanced / optional features](#advanced-optional-features).
 
@@ -345,12 +346,13 @@ def search(query: str) -> list[Entries]:
 
 For series, build seasons/episodes in `GetSerieInfo` from `tmdb._make_request(f"tv/{id}")` and `tv/{id}/season/{n}`. Resolving a chosen result to a playable item/URL on the site stays site-specific.
 
-### Music services (lyrics & tagging)
+### Music & podcast services (lyrics, tagging & sidecars)
 
-For audio-only services the final step is `VibraVid.core.muxing.helper.audio.process_song(...)`, not video muxing.
+For audio-only services the final step is `VibraVid.core.muxing.helper.audio.process_song(...)`, not video muxing. `base_process_search_result` natively routes `song`, `podcast_episode`, `album`, `playlist` and `podcast` entries.
 
 - **Lyrics**: `VibraVid.provider.musiclyric.get_lyrics(title, artist, album, duration_seconds)` has a multi-provider fallback chain and converts synced TTML lyrics to LRC.
-- **Tagging**: pass `track_number`, `cover_url`, `album_artist` and `lyrics` to `process_song(...)` when the site exposes them.
+- **Tagging & sidecars**: pass `track_number`, `total_tracks`, `disc_number`, `total_discs`, `cover_url`, `album_artist`, `lyrics`, `isrc`, `label`, `bpm`, `explicit`, `replaygain_track_gain`, `release_date`, `comment` and `is_podcast` to `process_song(...)` when the site exposes them. External `.lrc` lyrics (`DOWNLOAD.save_lyrics_lrc`) and folder `cover.jpg` (`DOWNLOAD.save_album_cover`) are written automatically.
+- **Spotify / CSV batch import**: reuse `VibraVid.core.music_import` (`register_import_cli_args` + `run_csv_import`) to support `--csv`, `--limit`, `--dry-run` and `--import-log` for Spotify/Exportify CSV, Spotify GDPR JSON (`Playlist*.json`, `YourLibrary.json`) and plain TXT track lists (with optional exact ISRC lookup via `lookup_isrc=`).
 
 ```python
 lyrics_result = None

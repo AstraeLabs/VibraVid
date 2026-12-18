@@ -59,7 +59,7 @@ def purge_old_logs(days: int | None = None) -> int:
                     path.unlink()
                     removed += 1
             except OSError as exc:
-                logger.debug("Log '%s' not removed: %s", path, exc)
+                logger.debug(f"Log '{path}' not removed: {exc}")
     if removed:
-        logger.info("Removed %d log file(s) older than %d day(s)", removed, days)
+        logger.info(f"Removed {removed} log file(s) older than {days} day(s)")
     return removed

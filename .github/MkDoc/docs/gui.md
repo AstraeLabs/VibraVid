@@ -18,8 +18,8 @@ Open `http://<host>:8000`. For Docker/NAS use the [Docker](docker.md) and [NAS](
 
 ### Search & download
 
-- **Home** (`/`): pick a site and search.
-- **Results** (`/search/`): download, add to the watchlist, or open the series-detail view (seasons/episodes).
+- **Home** (`/`): pick a site and search. Services with device/interactive login show **Log in / pair device**, their **Active session** badge (e.g. `TV`, `Phone`) and a **Log out** button (`api/service-logout/`).
+- **Results** (`/search/`): download, add to the watchlist, or open the detail view (series seasons/episodes, music albums, playlists and podcasts).
 - **Anime** (AnimeUnity, AnimeWorld): the seasons and parts of one show are one result, with its seasons numbered like TMDB and **Download all**; on AnimeWorld the dub `(ITA)` is a result of its own. Films and specials stay separate results. New seasons published later show up in the same result and in its watchlist entry. See [Anime folders](configuration.md#anime-folders-animeunity-animeworld).
 - **Start download** (`/download/`): queues the movie or episodes. Track selection follows the `config.toml` filters, like the CLI. Tick **Choose tracks manually** (overrides the Quality picker) to pause the download and pick tracks in the **Choose tracks** panel on the Downloads page: select tracks (at least one), press **Download selected tracks**, or **Stop** to cancel. A download waiting for your choice doesn't use a concurrent-download slot. GUI only: not available for watchlist auto-downloads.
 - **Add to Jellyfin** (off by default): writes a small `.strm` file instead of downloading, and the video is streamed while you watch. See [Jellyfin](jellyfin.md).

@@ -99,7 +99,7 @@ class CoverImage(Vertical):
                 with PILImage.open(io.BytesIO(data)) as source:
                     image = source.convert("RGB")
         except Exception as exc:
-            logger.debug("cover failed: %s", exc)
+            logger.debug(f"cover failed: {exc}")
             url, image = None, None
         if token != self._token:
             return

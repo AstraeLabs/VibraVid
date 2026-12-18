@@ -15,6 +15,7 @@ from rich.console import Console
 
 from VibraVid.core.downloader._media_tokens import MEDIA_PLACEHOLDERS, media_token_values, strip_media_tokens
 from VibraVid.core.downloader.drm_keys import build_key_fallback
+from VibraVid.core.downloader.util._delay import download_delay
 from VibraVid.core.downloader.util.extra_video import ExtraVideoOutputs, requested_extra_videos
 from VibraVid.core.downloader.util.live_switches import (
     any_selected_encrypted,
@@ -33,6 +34,7 @@ from VibraVid.core.muxing import (
 from VibraVid.core.muxing.helper.audio import audio_ext_for_codec
 from VibraVid.core.muxing.helper.video import get_media_metadata
 from VibraVid.core.muxing.helper.video.hybrid import download_other_tracks
+from VibraVid.core.ui.outcome import DOWNLOADS_OFF, FILE_EXISTS, NO_TRACK_MATCHED, report_skipped
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.utils.media_players import MediaPlayers
 from VibraVid.core.utils.track_order import effective_select_filter, order_tracks
@@ -51,7 +53,6 @@ EXTENSION_OUTPUT = config_manager.config.get("PROCESS", "extension")
 MERGE_SUBTITLES = config_manager.config.get_bool("PROCESS", "merge_subtitle")
 MERGE_AUDIO = config_manager.config.get_bool("PROCESS", "merge_audio")
 CLEANUP_TMP = config_manager.config.get_bool("DOWNLOAD", "cleanup_tmp_folder")
-DELAY_SS = config_manager.config.get_int("DOWNLOAD", "delay_after_download")
 MUX_ENGINE = config_manager.config.get("PROCESS", "engine", default="ffmpeg")
 
 
@@ -73,12 +74,17 @@ class DownloadResult(NamedTuple):
     def ok(self) -> bool:
         return self.path is not None and not self.stopped and not self.error
 
+    @property
+    def failed(self) -> bool:
+        """True when nothing came out of it, even if the service gave no reason: not the same as ``not ok``, a skipped file has no path either."""
+        return bool(self.error) or (self.stopped and not self.path)
+
     @classmethod
     def from_raw(cls, result: object) -> "DownloadResult":
-        """Coerce a legacy return value (None, 2-tuple or 3-tuple) into a DownloadResult."""
+        """Coerce a legacy return value (None, False, 2-tuple or 3-tuple) into a DownloadResult."""
         if isinstance(result, DownloadResult):
             return result
-        if result is None:
+        if result is None or result is False:
             return cls(None, True, "no result")
         if isinstance(result, tuple):
             path = result[0] if len(result) >= 1 else None
@@ -248,10 +254,10 @@ class BaseDownloader(ExtraVideoOutputs):
             context_tracker.capture_keys.extend(self._format_keys(keys))
             return
 
-        if context_tracker.export_file is None:
+        if not context_tracker.exporting:
             return
 
-        from VibraVid.core.downloader.util._export import is_synthetic, track_links, write_export
+        from VibraVid.core.downloader.util._export import export_media, is_synthetic, track_links
         from VibraVid.remote.capture import media_from_downloader
 
         try:
@@ -263,7 +269,7 @@ class BaseDownloader(ExtraVideoOutputs):
         media.site = self._resolve_track_info()[2] or None
         if is_synthetic(media):
             media.tracks = track_links(streams) or None
-        write_export(media, context_tracker.export_file)
+        export_media(media)
 
     def _no_media_downloaded(self, status: dict) -> bool:
         """Return True when the download produced absolutely nothing."""
@@ -294,8 +300,8 @@ class BaseDownloader(ExtraVideoOutputs):
             return DownloadResult(self.output_path, False, None)
 
         # Key capture re-runs a download that may already exist on the server's disk: never short-circuit it.
-        if self.file_already_exists and context_tracker.capture_keys is None and context_tracker.export_file is None:
-            console.print("[yellow]File already exists.")
+        if self.file_already_exists and context_tracker.capture_keys is None and not context_tracker.exporting:
+            report_skipped(FILE_EXISTS, self.output_path)
             return DownloadResult(self.output_path, False, None)
 
         if context_tracker.resolve_only:
@@ -426,16 +432,22 @@ class BaseDownloader(ExtraVideoOutputs):
     def _no_match_result(self) -> "DownloadResult | None":
         """Terminal result when -sv/-sa/-ss with --skip-no-match matched no track, else ``None``."""
         if getattr(self.media_downloader, "no_match_skip", False):
-            console.print("[yellow]Skipping — no track matched the requested video/audio/subtitle filter (-sv/-sa/-ss).")
+            report_skipped(NO_TRACK_MATCHED, self.output_path)
+            download_tracker.discard(self.download_id)
             return DownloadResult(self.output_path, False, None)
         return None
 
     def _skip_download_result(self) -> "DownloadResult":
-        """Result of the ``DOWNLOAD.skip_download`` switch (and of ``--export``): optional pause, then the (never downloaded) output path."""
-        if DELAY_SS > 0 and context_tracker.capture_keys is None:
-            what = "Exported" if context_tracker.export_file is not None else "Skipping download as per configuration"
-            console.print(f"\n[yellow]{what} and sleeping {DELAY_SS} seconds...")
-            time.sleep(DELAY_SS)
+        """Result of the ``DOWNLOAD.skip_download`` switch (and of ``--export`` / ``--export-keys``): optional pause, then the (never downloaded) output path."""
+        delay = download_delay()
+        if context_tracker.capture_keys is None and not context_tracker.exporting:
+            report_skipped(DOWNLOADS_OFF, self.output_path)
+        download_tracker.discard(self.download_id)
+
+        if delay > 0 and context_tracker.capture_keys is None:
+            what = "Exported" if context_tracker.exporting else "Skipping download as per configuration"
+            console.print(f"\n[yellow]{what} and sleeping {delay} seconds...")
+            time.sleep(delay)
         
         return DownloadResult(self.output_path, False, None)
 
@@ -505,9 +517,10 @@ class BaseDownloader(ExtraVideoOutputs):
 
         self._save_extra_videos(final_file, status)
         self._finalize(final_file=final_file)
-        if DELAY_SS > 0:
-            console.print(f"\n[green]Sleeping {DELAY_SS} seconds before finishing...")
-            time.sleep(DELAY_SS)
+        delay = download_delay()
+        if delay > 0:
+            console.print(f"\n[green]Sleeping {delay} seconds before finishing...")
+            time.sleep(delay)
 
         return DownloadResult(self.output_path, False, self.error or None)
 

@@ -59,6 +59,12 @@ def test_completed_update_starts_the_wait(env):
     assert env["stamp"].exists()
 
 
+def test_a_newer_local_version_is_not_a_failed_update(env):
+    env["results"] = {"velora": {"success": True, "updated": False, "local": "2.3.0", "latest": "2.2.0"}}
+    updater.maybe_auto_update_binaries()
+    assert env["stamp"].exists()
+
+
 def test_disabled_by_config(env):
     env["enabled"] = False
     assert updater.maybe_auto_update_binaries() is None

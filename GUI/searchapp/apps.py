@@ -28,14 +28,14 @@ class SearchappConfig(AppConfig):
 
             setup_logger()
         except Exception as exc:
-            logger.exception("[Logger] Failed to initialize: %s", exc)
+            logger.exception(f"[Logger] Failed to initialize: {exc}")
 
         try:
             from .security import log_startup_warning
 
             log_startup_warning()
         except Exception as exc:
-            logger.exception("[Security] Startup check failed: %s", exc)
+            logger.exception(f"[Security] Startup check failed: {exc}")
 
         # Remove log files older than DEFAULT.log_retention_days
         try:
@@ -43,7 +43,7 @@ class SearchappConfig(AppConfig):
 
             purge_old_logs()
         except Exception as exc:
-            logger.exception("[Logs] Retention cleanup failed: %s", exc)
+            logger.exception(f"[Logs] Retention cleanup failed: {exc}")
 
         # Start the auto loop for the watchlist
         try:
@@ -51,7 +51,7 @@ class SearchappConfig(AppConfig):
 
             start_watchlist_auto_loop()
         except Exception as exc:
-            logger.exception("[WatchlistAuto] Failed to start: %s", exc)
+            logger.exception(f"[WatchlistAuto] Failed to start: {exc}")
 
         # Start the auto loop for ARR (Automatic Release Recognition)
         try:
@@ -59,7 +59,7 @@ class SearchappConfig(AppConfig):
 
             start_arr_auto_loop()
         except Exception as exc:
-            logger.exception("[ARR] Failed to start auto loop: %s", exc)
+            logger.exception(f"[ARR] Failed to start auto loop: {exc}")
 
         # Apply the download concurrency limit on startup
         try:
@@ -69,4 +69,4 @@ class SearchappConfig(AppConfig):
             cfg = _load_arr_config()
             views.set_max_download_slots(int(cfg.get("max_concurrent_downloads", 1) or 1))
         except Exception as exc:
-            logger.exception("[Downloads] Failed to set max concurrent slots: %s", exc)
+            logger.exception(f"[Downloads] Failed to set max concurrent slots: {exc}")

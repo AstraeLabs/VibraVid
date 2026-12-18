@@ -31,7 +31,7 @@ def load_catalog(code: str) -> dict:
     try:
         catalog = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        logger.warning("GUI catalog %s unreadable: %s", path.name, exc)
+        logger.warning(f"GUI catalog {path.name} unreadable: {exc}")
         catalog = {}
     _cache[code] = (mtime, catalog)
     return catalog

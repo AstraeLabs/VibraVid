@@ -23,6 +23,7 @@ _COOKIE_SITES = {
     "amazon_music",
     "appletv",
     "crunchyroll",
+    "deezer",
     "discoveryplus",
     "hbomax",
     "netflix",

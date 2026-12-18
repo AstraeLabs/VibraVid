@@ -72,7 +72,7 @@ def _record_result(future, item_id, key, reservation, quality):
             else:
                 WatchlistItem.objects.filter(pk=item_id).update(auto_status="Not completed; waiting for next check")
     except Exception as exc:
-        logger.warning("Watchlist download failed for %s: %s", item_id, exc)
+        logger.warning(f"Watchlist download failed for {item_id}: {exc}")
         WatchlistItem.objects.filter(pk=item_id).update(auto_status="Download failed; will retry on next check")
     finally:
         with _pending_lock:
@@ -215,20 +215,20 @@ def _process_item(item: WatchlistItem, force: bool = False) -> None:
                     season=str(season) if season is not None else None,
                     episodes=str(episode) if episode is not None else None,
                     media_type="Film" if item.is_movie else "Serie", quality=quality or None,
-                    _metadata=seasons,
+                    _metadata=seasons, tell_skipped=False,
                 )
                 WatchlistItem.objects.filter(pk=item.pk).update(auto_status="Queued / downloading")
                 future.add_done_callback(lambda result, pk=item.pk, k=key, r=reservation, q=quality: _record_result(result, pk, k, r, q))
                 handed_off = True
             except Exception as exc:
-                logger.warning("Quality check failed for %s S%s E%s: %s", item.name, season, episode, exc)
+                logger.warning(f"Quality check failed for {item.name} S{season} E{episode}: {exc}")
                 WatchlistItem.objects.filter(pk=item.pk).update(auto_status="Provider unavailable; will retry")
             finally:
                 if not handed_off:
                     with _pending_lock:
                         _pending_downloads.discard(reservation)
     except Exception:
-        logger.exception("Error processing watchlist item %s", item.pk)
+        logger.exception(f"Error processing watchlist item {item.pk}")
         WatchlistItem.objects.filter(pk=item.pk).update(auto_status="Check failed; will retry")
 
 

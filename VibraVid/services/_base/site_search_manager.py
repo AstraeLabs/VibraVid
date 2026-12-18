@@ -32,11 +32,15 @@ column_to_hide = [
     "Chapters",
     "Desc",
     "Genres",
-    "Duration",
+    "Duration_seconds",
     "Tmdb_id",
     "Is_linear",
     "Competition",
-    "Sport"
+    "Sport",
+    "Preview_url",
+    "Album_artist",
+    "Title",
+    "Explicit",
 ]
 
 
@@ -113,7 +117,7 @@ def _apply_year_filter(media_search_manager: EntriesManager, year_filter: str) -
 
 def _handle_download_result(result: Any) -> None:
     """Print a download error message when a downloader returns one."""
-    if result is None:
+    if result is None or result is False:
         return
     
     err = DownloadResult.from_raw(result).error
@@ -335,41 +339,43 @@ def base_process_search_result(
 
         # A (path, stopped, error) result is always truthy, so a plain
         # `not film_result` check never catches a real failure — inspect the
-        # normalised error element instead.
-        film_failed = film_result is None or bool(DownloadResult.from_raw(film_result).error)
-        if film_failed:
+        # normalised result instead.
+        if DownloadResult.from_raw(film_result).failed:
             console.print(f"[red]Download failed for: {getattr(select_title, 'name', select_title)}")
             logger.error(f"download_film_func failed for: {select_title} (result={film_result!r})")
             return False
 
         return True
 
-    # Handle music
-    elif str(select_title.type).lower() == "song":
+    # Handle music / single podcast episode
+    elif str(select_title.type).lower() in ("song", "podcast_episode"):
+        media_kind = str(select_title.type).lower()
         download_func = download_film_func
         if not download_func:
-            console.print("[red]Error: download_film_func not provided for song")
-            logger.error("download_film_func not provided for song")
+            console.print(f"[red]Error: download_film_func not provided for {media_kind}")
+            logger.error(f"download_film_func not provided for {media_kind}")
             return False
 
-        logger.info(f"Initiating direct download for song: {select_title}")
+        logger.info(f"Initiating direct download for {media_kind}: {select_title}")
         song_result = download_func(select_title)
 
         if table_show_manager:
             table_show_manager.clear()
 
-        if not song_result:
+        _handle_download_result(song_result)
+        if DownloadResult.from_raw(song_result).failed:
             console.print(f"[red]Download failed for: {getattr(select_title, 'name', select_title)}")
-            logger.error(f"download_film_func returned no result for song: {select_title}")
+            logger.error(f"download_film_func failed for {media_kind}: {select_title} (result={song_result!r})")
             return False
 
         return True
 
-    # Handle album (uses series pipeline with episode selection)
-    elif str(select_title.type).lower() == "album":
+    # Handle album / playlist / podcast (uses series pipeline with track/episode selection)
+    elif str(select_title.type).lower() in ("album", "playlist", "podcast"):
+        media_kind = str(select_title.type).lower()
         if not download_series_func:
-            console.print("[red]Error: download_series_func not provided for album")
-            logger.error("download_series_func not provided for album")
+            console.print(f"[red]Error: download_series_func not provided for {media_kind}")
+            logger.error(f"download_series_func not provided for {media_kind}")
             return False
 
         season_selection = None
@@ -381,7 +387,7 @@ def base_process_search_result(
             if not scrape_serie:
                 scrape_serie = selections.get("scrape_serie")
 
-        logger.info(f"Initiating album download with season: {season_selection}, episode: {episode_selection}")
+        logger.info(f"Initiating {media_kind} download with season: {season_selection}, episode: {episode_selection}")
         result = download_series_func(select_title, season_selection, episode_selection, scrape_serie)
         _handle_download_result(result)
 
@@ -399,11 +405,17 @@ def base_process_search_result(
             logger.error("download_live_func not provided for live events")
             return False
 
-        download_live_func(select_title)
         logger.info(f"Initiating download for live event: {select_title}")
+        live_result = download_live_func(select_title)
 
         if table_show_manager:
             table_show_manager.clear()
+
+        _handle_download_result(live_result)
+        if live_result is not None and DownloadResult.from_raw(live_result).failed:
+            console.print(f"[red]Download failed for: {getattr(select_title, 'name', select_title)}")
+            logger.error(f"download_live_func failed for: {select_title} (result={live_result!r})")
+            return False
 
         return True
 

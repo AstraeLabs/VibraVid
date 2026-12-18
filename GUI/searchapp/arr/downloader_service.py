@@ -196,6 +196,7 @@ class ArrDownloaderService:
                     media_type="Serie",
                     output_path=download_folder,
                     strict_audio=True,
+                    tell_skipped=False,
                 )
                 any_success = True
 
@@ -372,6 +373,7 @@ class ArrDownloaderService:
             media_type="Film",
             output_path=download_folder,
             strict_audio=True,
+            tell_skipped=False,
         )
 
         try:

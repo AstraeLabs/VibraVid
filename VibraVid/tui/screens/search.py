@@ -24,8 +24,9 @@ from VibraVid.cli.command.queue import (
     enqueue_argv,
     enqueue_many,
 )
-from VibraVid.core.ui.tracker import context_tracker, download_tracker
+from VibraVid.core.ui.tracker import download_tracker
 from VibraVid.tui import artwork, bridge
+from VibraVid.tui.download_runner import run_download
 from VibraVid.tui.i18n import t
 from VibraVid.tui.widgets.cover import CoverImage
 from VibraVid.tui.widgets.custom_footer import CustomFooter
@@ -87,6 +88,29 @@ def _normalize_title(title: str) -> str:
     return " ".join(cleaned.split())
 
 
+def _is_audio_item(item) -> bool:
+    """True for songs, albums, playlists, and podcasts (grouped under the Music filter in TUI)."""
+    if (
+        getattr(item, "is_song", False)
+        or getattr(item, "is_album", False)
+        or getattr(item, "is_playlist", False)
+        or getattr(item, "is_podcast", False)
+    ):
+        return True
+    return str(getattr(item, "type", "") or "").lower() in ("song", "track", "music", "album", "playlist", "podcast", "podcast_episode")
+
+
+def _audio_badge(item) -> str:
+    raw = str(getattr(item, "type", "") or "").lower()
+    if raw == "album" or getattr(item, "is_album", False):
+        return "[bold magenta]ALBUM[/bold magenta]"
+    if raw == "playlist" or getattr(item, "is_playlist", False):
+        return "[bold magenta]PLAYLIST[/bold magenta]"
+    if raw in ("podcast", "podcast_episode") or getattr(item, "is_podcast", False):
+        return "[bold cyan]PODCAST[/bold cyan]"
+    return "[bold magenta]MUSIC[/bold magenta]"
+
+
 def deduplicate_search_results(results: list[tuple[str, object]]) -> list[tuple[str, object, list[tuple[str, object]]]]:
     """Group search results by normalized title, year, and category, merging providers."""
     groups: dict[tuple[str, int | None, str], tuple[str, object, list[tuple[str, object]]]] = {}
@@ -98,11 +122,11 @@ def deduplicate_search_results(results: list[tuple[str, object]]) -> list[tuple[
         year = _item_year(item)
 
         is_movie = getattr(item, "is_movie", False)
-        is_song = getattr(item, "is_song", False)
+        is_audio = _is_audio_item(item)
         if is_movie:
             cat = "movie"
-        elif is_song:
-            cat = "music"
+        elif is_audio:
+            cat = f"music:{str(getattr(item, 'type', '') or '').lower()}"
         else:
             cat = "serie"
 
@@ -513,10 +537,10 @@ class SearchScreen(Screen):
     def _update_category_counts(self, results: list[tuple[str, object, list[tuple[str, object]]]]) -> None:
         total = len(results)
         films = sum(1 for _, it, _ in results if getattr(it, "is_movie", False))
+        music = sum(1 for _, it, _ in results if _is_audio_item(it))
         series = sum(
-            1 for _, it, _ in results if not getattr(it, "is_movie", False) and not getattr(it, "is_song", False)
+            1 for _, it, _ in results if not getattr(it, "is_movie", False) and not _is_audio_item(it)
         )
-        music = sum(1 for _, it, _ in results if getattr(it, "is_song", False))
 
         self.query_one("#filter-all", Button).label = f"{t('all')} ({total})"
         self.query_one("#filter-film", Button).label = f"{t('film')} ({films})"
@@ -527,13 +551,13 @@ class SearchScreen(Screen):
         filtered = []
         for site, it, providers in self._raw:
             is_movie = getattr(it, "is_movie", False)
-            is_song = getattr(it, "is_song", False)
+            is_audio = _is_audio_item(it)
 
             if self._current_filter_category == "film" and not is_movie:
                 continue
-            if self._current_filter_category == "serie" and (is_movie or is_song):
+            if self._current_filter_category == "serie" and (is_movie or is_audio):
                 continue
-            if self._current_filter_category == "music" and not is_song:
+            if self._current_filter_category == "music" and not is_audio:
                 continue
 
             filtered.append((site, it, providers))
@@ -547,12 +571,12 @@ class SearchScreen(Screen):
             name = getattr(it, "name", "?")
             year = getattr(it, "year", "") or ""
             is_movie = getattr(it, "is_movie", False)
-            is_song = getattr(it, "is_song", False)
+            is_audio = _is_audio_item(it)
 
             if is_movie:
                 type_tag = "[bold yellow]FILM[/bold yellow]"
-            elif is_song:
-                type_tag = "[bold magenta]MUSIC[/bold magenta]"
+            elif is_audio:
+                type_tag = _audio_badge(it)
             else:
                 type_tag = "[bold green]SERIE[/bold green]"
 
@@ -705,6 +729,7 @@ class SearchScreen(Screen):
 
         is_movie = getattr(active_item, "is_movie", False)
         is_song = getattr(active_item, "is_song", False)
+        is_audio = _is_audio_item(active_item)
 
         open_btn = self.query_one("#preview-open-btn", Button)
         if is_movie:
@@ -713,6 +738,9 @@ class SearchScreen(Screen):
         elif is_song:
             badge = f"[bold magenta]{t('music').upper()}[/bold magenta]"
             open_btn.label = f"⬇️ {t('download_track')}"
+        elif is_audio:
+            badge = _audio_badge(active_item)
+            open_btn.label = t('select_seasons_episodes')
         else:
             badge = f"[bold green]{t('serie_anime').upper()}[/bold green]"
             open_btn.label = t('select_seasons_episodes')
@@ -853,22 +881,7 @@ class SearchScreen(Screen):
 
     @work(thread=True, exclusive=True, group="download")
     def _start_direct_download(self, site: str, item: object) -> None:
-        context_tracker.is_gui = True
-        try:
-            success = bridge.start_download(site, item, season=None, episodes=None)
-            if success:
-                self.app.call_from_thread(
-                    self.app.notify,
-                    t("started_download_for", item=getattr(item, "name", "item")),
-                    severity="information",
-                )
-            else:
-                self.app.call_from_thread(self.app.notify, t("download_failed_to_start"), severity="error")
-        except Exception as e:
-            logger.exception("download error")
-            self.app.call_from_thread(self.app.notify, t("download_error", error=str(e)), severity="error")
-        finally:
-            context_tracker.is_gui = False
+        run_download(self.app, site, item)
 
     @on(Button.Pressed, "#preview-queue-btn")
     def _on_preview_queue(self) -> None:

@@ -124,7 +124,7 @@ class BaseMediaDownloader:
             entries[0].unlink()
             directory.rmdir()  # Never recursively delete files that appeared in the meantime.
         except OSError as exc:
-            logger.warning("Could not clean up cancelled track selection in %s: %s", directory, exc)
+            logger.warning(f"Could not clean up cancelled track selection in {directory}: {exc}")
 
     def __init__(
         self,
@@ -555,7 +555,7 @@ class BaseMediaDownloader:
 
         quality = str(getattr(companion, "dv_companion_quality", "") or "worst").strip() or "worst"
         self.other_tracks = [*self.other_tracks, {"type": "video:dv", "url": self.url, "quality": quality}]
-        logger.info("hybrid: companion DV registrato come other_track (quality=%r, id=%s)", quality, companion.id)
+        logger.info(f"hybrid: companion DV registrato come other_track (quality={quality!r}, id={companion.id})")
 
     def _extra_video_streams(self) -> list[Stream]:
         """The videos of the extra qualities, downloaded with the other tracks (``_mark_extra_videos``)."""

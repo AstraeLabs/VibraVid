@@ -16,11 +16,13 @@ console = Console()
 logger = logging.getLogger(__name__)
 MOVIE_FORMAT = config_manager.config.get("OUTPUT", "movie_format")
 EPISODE_FORMAT = config_manager.config.get("OUTPUT", "episode_format")
-SONG_FORMAT = config_manager.config.get("OUTPUT", "song_format", default=None)
+SONG_FORMAT = config_manager.config.get("OUTPUT", "song_format", default="%(album)/%(track_number:02d). %(title)")
+PLAYLIST_FORMAT = config_manager.config.get("OUTPUT", "playlist_format", default="%(playlist)/%(track_number:02d). %(artist) - %(title)")
+PODCAST_FORMAT = config_manager.config.get("OUTPUT", "podcast_format", default="%(show)/%(pub_date) - %(title)")
 
 
 def refresh_output_formats() -> None:
-    """Re-read MOVIE_FORMAT/EPISODE_FORMAT/SONG_FORMAT from config.
+    """Re-read output format templates from config.
 
     These are cached as module-level constants (read once at import time)
     for CLI runs, where the process is short-lived and this is harmless.
@@ -31,10 +33,12 @@ def refresh_output_formats() -> None:
     output format silently keeps using whatever was in effect when the
     server started, until the next full restart.
     """
-    global MOVIE_FORMAT, EPISODE_FORMAT, SONG_FORMAT
+    global MOVIE_FORMAT, EPISODE_FORMAT, SONG_FORMAT, PLAYLIST_FORMAT, PODCAST_FORMAT
     MOVIE_FORMAT = config_manager.config.get("OUTPUT", "movie_format")
     EPISODE_FORMAT = config_manager.config.get("OUTPUT", "episode_format")
-    SONG_FORMAT = config_manager.config.get("OUTPUT", "song_format", default=None)
+    SONG_FORMAT = config_manager.config.get("OUTPUT", "song_format", default="%(album)/%(track_number:02d). %(title)")
+    PLAYLIST_FORMAT = config_manager.config.get("OUTPUT", "playlist_format", default="%(playlist)/%(track_number:02d). %(artist) - %(title)")
+    PODCAST_FORMAT = config_manager.config.get("OUTPUT", "podcast_format", default="%(show)/%(pub_date) - %(title)")
 
 
 _MEDIA_TOKENS = {
@@ -315,31 +319,59 @@ def map_movie_path(title_name: str, title_year: str = None) -> tuple:
     return (path_components, filename)
 
 
-def map_song_path(artist: str, album: str, title: str, year: str = None, track_number: int = None) -> tuple:
+def map_song_path(
+    artist: str,
+    album: str,
+    title: str,
+    year: str = None,
+    track_number: int = None,
+    disc_number: int = None,
+    album_artist: str = None,
+    quality: str = None,
+    total_discs: int = None,
+) -> tuple:
     """
     Maps the complete song directory and filename using the song_format config.
 
     Supported tokens in song_format:
-        %(artist)            - artist name
-        %(album)             - album name
-        %(title)             - track title
-        %(year)              - release year (omitted with surrounding parens if missing)
-        %(track_number:02d)  - track number with inline format spec (same as season/episode)
+        %(artist)             - artist name
+        %(album_artist)       - album artist name (falls back to artist)
+        %(album)              - album name
+        %(title)              - track title
+        %(year)               - release year (omitted with surrounding parens if missing)
+        %(track_number:02d)   - track number with inline format spec
+        %(disc_number:02d)    - disc number with inline format spec (or bare %(disc_number))
+        %(quality)            - audio quality label (e.g. FLAC, MP3_320)
+
+    When *total_discs* > 1 and the configured format does not reference `disc_number`,
+    a `Disc <N>` subfolder is inserted automatically so multi-disc albums never collide.
 
     Returns:
         tuple: (path_components, filename) where path_components is a list for
                os.path.join assembly and filename is the final track filename (no extension).
     """
-    logger.info(f"Mapping song path: artist={artist} album={album} title={title} year={year} track_number={track_number}")
-    fmt = SONG_FORMAT
+    logger.info(
+        f"Mapping song path: artist={artist} album={album} title={title} year={year} "
+        f"track_number={track_number} disc_number={disc_number}"
+    )
+    fmt = SONG_FORMAT or "%(album)/%(track_number:02d). %(title)"
+    has_explicit_disc_token = "%(disc_number" in fmt
 
-    # ── artist
+    # ── artist & album_artist
+    eff_album_artist = album_artist or artist
     if artist:
         fmt = fmt.replace("%(artist)", os_manager.get_sanitize_file(artist))
         fmt = fmt.replace("%(artist_slug)", tmdb_client._slugify(artist))
     else:
         fmt = fmt.replace("%(artist)", "Unknown Artist")
         fmt = fmt.replace("%(artist_slug)", "unknown-artist")
+
+    if eff_album_artist:
+        fmt = fmt.replace("%(album_artist)", os_manager.get_sanitize_file(eff_album_artist))
+        fmt = fmt.replace("%(album_artist_slug)", tmdb_client._slugify(eff_album_artist))
+    else:
+        fmt = fmt.replace("%(album_artist)", "Unknown Artist")
+        fmt = fmt.replace("%(album_artist_slug)", "unknown-artist")
 
     # ── album
     if album:
@@ -372,14 +404,116 @@ def map_song_path(artist: str, album: str, title: str, year: str = None, track_n
     # ── track_number (optional — strip surrounding text when absent)
     if track_number is not None:
         fmt = _replace_format_key(fmt, "track_number", int(track_number))
+        fmt = fmt.replace("%(track_number)", str(int(track_number)))
     else:
-        fmt = _re.sub(r"%\(track_number:[^)]+\)[.\s]*", "", fmt)
+        fmt = _re.sub(r"%\(track_number(?::[^)]+)?\)[.\s]*", "", fmt)
 
-    # Clean up any double spaces left after removals
-    fmt = _re.sub(r"  +", " ", fmt).strip()
+    # ── disc_number (optional)
+    if disc_number is not None:
+        fmt = _replace_format_key(fmt, "disc_number", int(disc_number))
+        fmt = fmt.replace("%(disc_number)", str(int(disc_number)))
+    else:
+        fmt = _re.sub(r"(?:Disc\s*)?%\(disc_number(?::[^)]+)?\)[.\s/-]*", "", fmt, flags=_re.IGNORECASE)
 
-    parts = fmt.split("/")
-    filename = parts[-1] if parts else fmt
+    # ── quality (optional — strip surrounding brackets when absent)
+    if quality:
+        fmt = fmt.replace("%(quality)", os_manager.get_sanitize_file(str(quality)))
+    else:
+        fmt = fmt.replace("[%(quality)]", "").replace("(%(quality))", "").replace("%(quality)", "")
+
+    # Clean up any double spaces / empty segments left after removals
+    parts = [_re.sub(r"  +", " ", p).strip() for p in fmt.split("/") if p.strip()]
+    filename = parts[-1] if parts else "Unknown Track"
+    path_components = parts[:-1] if len(parts) > 1 else []
+
+    if total_discs and int(total_discs) > 1 and disc_number and not has_explicit_disc_token:
+        path_components.append(f"Disc {int(disc_number)}")
+
+    return (path_components, filename)
+
+
+def map_playlist_path(
+    playlist: str,
+    title: str,
+    artist: str = "",
+    track_number: int = None,
+    year: str = None,
+    quality: str = None,
+) -> tuple:
+    """Map directory components and filename for a playlist track using `playlist_format`."""
+    logger.info(f"Mapping playlist path: playlist={playlist} artist={artist} title={title} track_number={track_number}")
+    fmt = PLAYLIST_FORMAT or "%(playlist)/%(track_number:02d). %(artist) - %(title)"
+
+    fmt = fmt.replace("%(playlist)", os_manager.get_sanitize_file(playlist or "Unknown Playlist"))
+    fmt = fmt.replace("%(playlist_slug)", tmdb_client._slugify(playlist or "unknown-playlist"))
+    fmt = fmt.replace("%(artist)", os_manager.get_sanitize_file(artist or "Unknown Artist"))
+    fmt = fmt.replace("%(title)", os_manager.get_sanitize_file(title or "Unknown Track"))
+
+    if year is not None and str(year).split("-")[0].strip().isdigit():
+        fmt = fmt.replace("%(year)", str(year).split("-")[0].strip())
+    else:
+        fmt = fmt.replace("(%(year))", "").replace("%(year)", "")
+
+    if track_number is not None:
+        fmt = _replace_format_key(fmt, "track_number", int(track_number))
+        fmt = fmt.replace("%(track_number)", str(int(track_number)))
+    else:
+        fmt = _re.sub(r"%\(track_number(?::[^)]+)?\)[.\s]*", "", fmt)
+
+    if quality:
+        fmt = fmt.replace("%(quality)", os_manager.get_sanitize_file(str(quality)))
+    else:
+        fmt = fmt.replace("[%(quality)]", "").replace("(%(quality))", "").replace("%(quality)", "")
+
+    parts = [_re.sub(r"  +", " ", p).strip() for p in fmt.split("/") if p.strip()]
+    filename = parts[-1] if parts else "Unknown Track"
+    path_components = parts[:-1] if len(parts) > 1 else []
+    return (path_components, filename)
+
+
+def map_podcast_path(
+    show: str,
+    title: str,
+    pub_date: str = None,
+    episode_number: int = None,
+    season_number: int = None,
+    quality: str = None,
+) -> tuple:
+    """Map directory components and filename for a podcast episode using `podcast_format`."""
+    logger.info(f"Mapping podcast path: show={show} title={title} pub_date={pub_date} episode={episode_number}")
+    fmt = PODCAST_FORMAT or "%(show)/%(pub_date) - %(title)"
+
+    fmt = fmt.replace("%(show)", os_manager.get_sanitize_file(show or "Unknown Podcast"))
+    fmt = fmt.replace("%(show_slug)", tmdb_client._slugify(show or "unknown-podcast"))
+    fmt = fmt.replace("%(title)", os_manager.get_sanitize_file(title or "Unknown Episode"))
+
+    clean_date = str(pub_date or "").strip()[:10]
+    if clean_date:
+        fmt = fmt.replace("%(pub_date)", os_manager.get_sanitize_file(clean_date))
+        fmt = fmt.replace("%(year)", clean_date[:4] if clean_date[:4].isdigit() else "")
+    else:
+        fmt = _re.sub(r"%\(pub_date\)\s*[-–—]?\s*", "", fmt)
+        fmt = fmt.replace("(%(year))", "").replace("%(year)", "")
+
+    if episode_number is not None:
+        fmt = _replace_format_key(fmt, "episode_number", int(episode_number))
+        fmt = fmt.replace("%(episode_number)", str(int(episode_number)))
+    else:
+        fmt = _re.sub(r"[Ee]?%\(episode_number(?::[^)]+)?\)[.\s-]*", "", fmt)
+
+    if season_number is not None:
+        fmt = _replace_format_key(fmt, "season_number", int(season_number))
+        fmt = fmt.replace("%(season_number)", str(int(season_number)))
+    else:
+        fmt = _re.sub(r"[Ss]?%\(season_number(?::[^)]+)?\)[.\s/-]*", "", fmt)
+
+    if quality:
+        fmt = fmt.replace("%(quality)", os_manager.get_sanitize_file(str(quality)))
+    else:
+        fmt = fmt.replace("[%(quality)]", "").replace("(%(quality))", "").replace("%(quality)", "")
+
+    parts = [_re.sub(r"  +", " ", p).strip() for p in fmt.split("/") if p.strip()]
+    filename = parts[-1] if parts else "Unknown Episode"
     path_components = parts[:-1] if len(parts) > 1 else []
     return (path_components, filename)
 

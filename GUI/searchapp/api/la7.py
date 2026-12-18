@@ -46,7 +46,7 @@ class La7API(GenericStreamingAPI):
             try:
                 images.update(archive_artwork(path))
             except Exception:
-                logger.warning("Unable to retrieve LA7 archive artwork for %s", path, exc_info=True)
+                logger.warning(f"Unable to retrieve LA7 archive artwork for {path}", exc_info=True)
         for entry in entries:
             if entry.url:
                 artwork = images.get(urlsplit(entry.url).path)

@@ -28,12 +28,13 @@ from searchapp import library_index
 from searchapp.views import _shared
 from searchapp.views import restream as views
 
-from Test.restream_media import FMP4_SEEK_MAJOR, SECONDS, Site, build_site, ffmpeg, ffmpeg_major, ffprobe
+from Test.restream_media import DRM_KEY, FMP4_SEEK_MAJOR, KID, SECONDS, Site, build_site, ffmpeg, ffmpeg_major, ffprobe
 from VibraVid.core.downloader import DASH_Downloader, HLS_Downloader, MP4_Downloader
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.restream import StreamItem, session
 from VibraVid.restream import items as restream_items
 from VibraVid.services._base.tv_download_manager import process_episode_download, process_season_selection
+from VibraVid.setup import get_flux_path
 from VibraVid.utils import config_manager
 
 SITE = "fakesite"
@@ -48,6 +49,45 @@ FILMS = {
     "mp4": "/mp4/film.mp4",
 }
 FRAGMENTED = {"fmp4", "single", "dash", "dashfile"}
+PROTECTED = {"dash": "/cenc/index.mpd", "hls": "/cenc/index.m3u8"}  # CENC that VibraVid decrypts while streaming
+CENC_TRACKS = ("video.mp4", "audio.mp4")  # the files of /cenc
+WRONG_KEY = "ff" * 16
+
+
+def _has_flux() -> bool:
+    try:
+        path = get_flux_path()
+    except Exception:  # noqa: BLE001 - no binary folder at all
+        return False
+    return bool(path) and Path(str(path)).exists()
+
+
+def _boxes(data: bytes):
+    """``(type, content)`` of the MP4 boxes in ``data``."""
+    position = 0
+    while position + 8 <= len(data):
+        size, kind, header = int.from_bytes(data[position:position + 4], "big"), data[position + 4:position + 8], 8
+        if size == 1:
+            size, header = int.from_bytes(data[position + 8:position + 16], "big"), 16
+        size = size or len(data) - position
+        yield kind, data[position + header:position + size]
+        position += size
+
+
+def _ivs_of_every_sample(file: Path) -> bool:
+    """Every fragment of ``file`` has one IV per sample. ffmpeg before 9 gets it wrong: none at all, or not as many as the samples."""
+    for moof in (content for kind, content in _boxes(file.read_bytes()) if kind == b"moof"):
+        for traf in (content for kind, content in _boxes(moof) if kind == b"traf"):
+            counts = {b"trun": 0, b"senc": 0}
+            for kind, content in _boxes(traf):
+                if kind in counts:
+                    counts[kind] += int.from_bytes(content[4:8], "big")
+            if counts[b"trun"] != counts[b"senc"]:
+                return False
+    return True
+
+
+needs_flux = pytest.mark.skipif(not _has_flux(), reason="flux decrypts the protected titles")
 SEASON, FIRST_EPISODE = 3, 2  # a season whose numbers are not its positions
 
 
@@ -67,6 +107,7 @@ class FakeApi:
         self.calls: list[tuple] = []
         self.prefix = ""
         self.license_calls: list = []
+        self.key: str | None = None  # "kid:key" the service hands over by itself
 
     def get_series_metadata(self, item):
         return []
@@ -94,10 +135,10 @@ class FakeApi:
         url = self.site.url + self.prefix + path
         output = str(output)
         if ".mpd" in path:
-            return DASH_Downloader(mpd_url=url, output_path=output, license_request_fn=self._license).start()
+            return DASH_Downloader(mpd_url=url, output_path=output, license_request_fn=self._license, key=self.key).start()
         if ".mp4" in path:
             return MP4_Downloader(url, output)
-        return HLS_Downloader(m3u8_url=url, output_path=output, license_request_fn=self._license).start()
+        return HLS_Downloader(m3u8_url=url, output_path=output, license_request_fn=self._license, key=self.key).start()
 
     def _license(self, *args):
         self.license_calls.append(args)
@@ -135,7 +176,15 @@ def settings(monkeypatch, tmp_path, gui):
     monkeypatch.setattr(config_manager, "conf_path", str(tmp_path / "Conf"))
     monkeypatch.setattr(restream_items, "LOCAL_HOSTS", frozenset())  # the tests do run on 127.0.0.1
     monkeypatch.setattr(session, "_sessions", {})
-    return values
+    yield values
+    session.close_all()  # with the temporary folders of the protected titles
+
+
+@pytest.fixture
+def decryptable(media):
+    """The CENC title of this ffmpeg can be decrypted, else flux rightly refuses its fragments."""
+    if not all(_ivs_of_every_sample(media / "cenc" / name) for name in CENC_TRACKS):
+        pytest.skip(f"ffmpeg {ffmpeg_major()} wrote the wrong IVs in the test title")
 
 
 @pytest.fixture
@@ -313,6 +362,83 @@ def test_title_that_becomes_protected_stops_playing(api, gui):
 
     assert response.status_code == 403 and b"protected by" in response.content
     assert api.license_calls == []
+
+
+@pytest.fixture
+def licenses(monkeypatch):
+    """The CDM: every license asked through the downloader (the Widevine title) gets the key of the test titles."""
+    cdm = types.SimpleNamespace(asked=[], key=DRM_KEY)
+
+    def fetch_keys(self, *_):
+        cdm.asked.append(self.mpd_url)
+        return [f"{KID}:{cdm.key}"] if cdm.key else []
+
+    monkeypatch.setattr(DASH_Downloader, "_fetch_keys", fetch_keys)
+    return cdm
+
+
+@needs_flux
+@pytest.mark.usefixtures("decryptable")
+@pytest.mark.parametrize("kind", PROTECTED)
+def test_protected_title_plays_decrypted(api, site, gui, kind):
+    api.key = f"{KID}:{DRM_KEY}"
+    strm, = add("Film", PROTECTED[kind])
+    url = address(strm)
+    init = Client(HTTP_HOST="localhost").get(url.removeprefix(gui).replace("play.m3u8", "video/init.mp4")).content
+
+    assert b"sinf" not in init and b"encv" not in init  # the player gets a clear track
+    assert duration(url) == pytest.approx(SECONDS, abs=0.2)
+    assert frames(url) == SECONDS * 25
+    if ffmpeg_major() >= FMP4_SEEK_MAJOR:
+        assert frames(url, "-ss", SECONDS / 2) == pytest.approx(SECONDS / 2 * 25, abs=26)
+
+
+@needs_flux
+@pytest.mark.usefixtures("decryptable")
+def test_keys_are_asked_at_the_first_playback_only(api, licenses):
+    strm, = add("Film", "/cenc/widevine.mpd")
+
+    assert licenses.asked == []  # adding a title asks for no license
+    assert frames(address(strm)) == SECONDS * 25
+    assert len(licenses.asked) == 1  # one for the whole playback, however many fragments
+
+
+@needs_flux
+def test_protected_title_without_a_key(api, licenses):
+    licenses.key = None
+    strm, = add("Film", "/cenc/widevine.mpd")  # added: the key is asked when it plays
+    response = Client(HTTP_HOST="localhost").get(f"/stream/{StreamItem.id_in(str(strm))}/play.m3u8")
+
+    assert response.status_code == 403
+    assert response.content.decode() == session.NO_KEY
+
+
+@needs_flux
+@pytest.mark.usefixtures("decryptable")
+def test_wrong_key(api, gui):
+    api.key = f"{KID}:{WRONG_KEY}"
+    strm, = add("Film", PROTECTED["dash"])
+    path = address(strm).removeprefix(gui)
+    client = Client(HTTP_HOST="localhost")
+
+    assert client.get(path).status_code == 200  # the playlists do not need the key
+    response = client.get(path.replace("play.m3u8", "video/0.m4s"))
+    assert response.status_code == 502 and b"key of this title is wrong" in response.content
+
+
+@needs_flux
+@pytest.mark.usefixtures("decryptable")
+def test_closing_a_session_removes_its_files(api, gui):
+    api.key = f"{KID}:{DRM_KEY}"
+    strm, = add("Film", PROTECTED["dash"])
+    item_id = StreamItem.id_in(str(strm))
+    assert Client(HTTP_HOST="localhost").get(f"/stream/{item_id}/video/1.m4s").status_code == 200
+    playing = session._sessions[item_id]
+    folder = playing._folder
+
+    assert folder is not None and folder.exists()
+    session.forget_session(item_id)
+    assert not folder.exists()
 
 
 # --- sessions -------------------------------------------------------------------------------------------------------------------

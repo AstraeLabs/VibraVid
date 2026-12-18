@@ -33,6 +33,8 @@ from VibraVid.cli.command.queue import (
     queue_item_label,
     remove,
 )
+from VibraVid.core.ui.outcome import skipped_in_output
+from VibraVid.tui.download_runner import RESULT_SECONDS, skip_notice
 from VibraVid.tui.i18n import t
 from VibraVid.tui.widgets.custom_footer import CustomFooter
 from VibraVid.tui.widgets.topbar import TopBar
@@ -136,6 +138,30 @@ class QueueScreen(Screen):
         if create:
             os.makedirs(log_dir, exist_ok=True)
         return os.path.join(log_dir, f"{item_id}.log")
+
+    def _log_since(self, item_id: str, start: int) -> str:
+        """What the last run of an item wrote: its log keeps the previous attempts too."""
+        try:
+            with open(self._log_path(item_id), "rb") as fh:
+                fh.seek(start)
+                return fh.read().decode("utf-8", errors="replace")
+        except OSError:
+            return ""
+
+    def _tell_result(self, item: dict, failed: bool, output: str) -> None:
+        """Notices for one finished job: a job whose files were already there ends like a successful one."""
+        title = queue_item_label(item)[:60]
+
+        if failed:
+            reason = " ".join(self._log_tail(item["id"], lines=1))
+            self._notify(t("queue_item_failed", title=title, reason=reason), "error")
+            return
+        for reason, names in skipped_in_output(output).items():
+            self._notify(t("queue_item_skipped", title=title, reason=skip_notice(reason, names).text), "warning")
+
+    def _notify(self, text: str, severity: str) -> None:
+        """A notice from the worker thread; markup off because titles and file names can hold square brackets."""
+        self._ui(self.app.notify, text, severity=severity, timeout=RESULT_SECONDS, markup=False)
 
     def _log_tail(self, item_id: str, lines: int = 3) -> list[str]:
         try:
@@ -284,7 +310,7 @@ class QueueScreen(Screen):
             return
         self._is_worker_running = True
         self.query_one("#run-queue-btn", Button).disabled = True
-        self.app.notify("Starting background queue worker...", severity="information")
+        self.app.notify(t("queue_started"), severity="information")
         self._run_queue_worker()
 
     def _ui(self, fn, *args, **kwargs) -> None:
@@ -311,6 +337,7 @@ class QueueScreen(Screen):
     @work(thread=True, exclusive=True, group="queue_runner")
     def _run_queue_worker(self) -> None:
         processed = 0
+        failures = 0
         error: str | None = None
         self._stop.clear()
 
@@ -325,11 +352,13 @@ class QueueScreen(Screen):
                 self._ui(self._refresh_queue)
 
                 cmd = _child_command(item["argv"])
+                log_start = 0
                 if "--no-progress" not in cmd and "--plain-progress" not in cmd:
                     cmd.append("--plain-progress")  # live bars redrawn in a log file are unreadable
                 try:
                     # The child must never write to our terminal: its progress bars would be drawn over the TUI.
                     with open(self._log_path(item["id"], create=True), "ab") as log:
+                        log_start = log.seek(0, os.SEEK_END)
                         self._proc = subprocess.Popen(
                             cmd,
                             stdin=subprocess.DEVNULL,
@@ -342,7 +371,7 @@ class QueueScreen(Screen):
                         rc = self._proc.wait()
                     status = "done" if rc == 0 else "failed"
                 except Exception:
-                    logger.exception("Error executing queued item %s", item.get("id"))
+                    logger.exception(f"Error executing queued item {item.get('id')}")
                     rc = -1
                     status = "failed"
                 finally:
@@ -351,6 +380,9 @@ class QueueScreen(Screen):
                 if self._stop.is_set():
                     status, rc = "failed", -1  # left the screen mid-download: an error to retry later (Retry button)
                 _finish_item(path, item["id"], status, rc)
+                failures += status == "failed"
+                if not self._stop.is_set():
+                    self._tell_result(item, status == "failed", self._log_since(item["id"], log_start))
                 self._ui(self._refresh_queue)
         except (Exception, SystemExit) as e:
             # _QueueLock raises SystemExit when the queue is busy; never let it kill the worker silently.
@@ -362,11 +394,13 @@ class QueueScreen(Screen):
         if self._stop.is_set():
             return
         if error:
-            self._ui(self.app.notify, f"Queue runner stopped: {error}", severity="error")
+            self._notify(t("queue_stopped", error=error), "error")
             self._ui(self._refresh_queue)
             return
-        msg = f"Queue runner finished: {processed} job(s) processed." if processed > 0 else "Queue runner finished: no pending jobs."
-        self._ui(self.app.notify, msg, severity="information")
+        if processed:
+            self._notify(t("queue_finished", done=processed - failures, failed=failures), "warning" if failures else "information")
+        else:
+            self._notify(t("queue_finished_empty"), "information")
         self._ui(self._refresh_queue)
 
     @on(Button.Pressed, "#remove-btn")

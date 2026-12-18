@@ -469,6 +469,6 @@ def check_region_availability(allowed_regions: list, site_name: str) -> bool:
             logger.error(f"Site: {site_name}, unavailable outside {', '.join(allowed_regions)}.")
             return False
     except Exception as e:
-        logger.error("Region check failed: %s", e)
+        logger.error(f"Region check failed: {e}")
 
     return True

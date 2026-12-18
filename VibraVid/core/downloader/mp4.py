@@ -22,6 +22,7 @@ from VibraVid.core.downloader._media_tokens import (
 from VibraVid.core.muxing import embed_poster, inject_chapters, retag_file
 from VibraVid.core.muxing.helper.video import get_media_metadata
 from VibraVid.core.ui.bar_manager import DownloadBarManager, console
+from VibraVid.core.ui.outcome import DOWNLOADS_OFF, FILE_EXISTS, report_skipped
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.utils.codec import format_bitrate, format_disposition_flags
 from VibraVid.services._base.sidecars import Sidecars
@@ -31,6 +32,7 @@ from VibraVid.utils.http_client import create_client, get_userAgent
 from VibraVid.utils.vault.default import default_vault
 
 from .drm_keys import effective_manual_key
+from .util._delay import download_delay
 from .util._drm_probe import PROBE_BYTES, PROBE_BYTES_FAST, DRMProbe
 from .util._interrupt import InterruptHandler
 from .util._live_frag_mp4 import LiveFragMp4Decryptor
@@ -39,7 +41,6 @@ from .util._post_decrypt import PostDownloadDecryptor
 logger = logging.getLogger(__name__)
 
 SKIP_DOWNLOAD = config_manager.config.get_bool("DOWNLOAD", "skip_download")
-DELAY_SS = config_manager.config.get_int("DOWNLOAD", "delay_after_download")
 SPEED_WINDOW_SECONDS = 1.0
 LIVE_DECRYPT_MIN_SIZE = 25 * 1024 * 1024
 RETRY_COUNT = config_manager.config.get_int("REQUESTS", "max_retry")
@@ -48,6 +49,7 @@ RETRY_COUNT = config_manager.config.get_int("REQUESTS", "max_retry")
 class MP4FileDownloader:
     _probe = DRMProbe()
     _decryptor = PostDownloadDecryptor()
+    _preflight_error: str | None = None  # set when the download cannot start, unlike a file that is skipped
 
     def __init__(
         self,
@@ -71,6 +73,7 @@ class MP4FileDownloader:
         expected_forced: bool = False,
         on_clear_chunk: "Callable[[bytes], None] | None" = None,
         on_clear_abandon: "Callable[[], None] | None" = None,
+        raw_file: bool = False,
     ) -> None:
         """
         Initialize the MP4FileDownloader.
@@ -112,11 +115,13 @@ class MP4FileDownloader:
         self.key = effective_manual_key(key)
         self.check_content_type = check_content_type
         self.close_tracking = close_tracking
+        self.raw_file = raw_file
         self.max_percentage = self._normalize_max_percentage(max_percentage)
-        self.chapters = chapters if chapters is not None else context_tracker.chapters
-        self.poster_url = context_tracker.poster_url or poster_url or context_tracker.fallback_poster_url
-        context_tracker.poster_url = self.poster_url
-        self._sidecar_target = Sidecars.snapshot()
+        self.chapters = None if raw_file else (chapters if chapters is not None else context_tracker.chapters)
+        self.poster_url = None if raw_file else (context_tracker.poster_url or poster_url or context_tracker.fallback_poster_url)
+        if not raw_file:
+            context_tracker.poster_url = self.poster_url
+        self._sidecar_target = None if raw_file else Sidecars.snapshot()
 
         # Merge explicit args with context-level defaults
         self.download_id = download_id or context_tracker.download_id or str(uuid.uuid4())
@@ -138,7 +143,7 @@ class MP4FileDownloader:
 
         # In-flight DRM probe state
         self._probe_buf: bytearray = bytearray()
-        self._probe_done: bool = False
+        self._probe_done: bool = bool(raw_file)
         self._probe_encrypted: bool = False
 
         # Best-effort early media-metadata probe
@@ -162,7 +167,7 @@ class MP4FileDownloader:
         Execute the full pipeline.  Returns ``(path | None, interrupted: bool, error: Optional[str])``.
         """
         if not self._preflight():
-            return None, False, None
+            return None, bool(self._preflight_error), self._preflight_error
 
         self._start_gui_tracking()
         headers = self._build_headers()
@@ -186,11 +191,8 @@ class MP4FileDownloader:
                 if self.check_content_type and not self._check_content_type(client, headers):
                     return None, False, None
 
-                # Cheap early DRM probe (100 KB Range) — runs for every download
-                # so audio (check_content_type=False) also gets the fast preflight
-                # instead of the heavier 1 MB in-flight scan. When it detects
-                # encryption it sets _probe_done, which skips the 1 MB in-flight probe.
-                self._preflight_probe(client, headers)
+                if not self.raw_file:
+                    self._preflight_probe(client, headers)
 
                 self._stream_to_disk(client, headers, bar_mgr)
 
@@ -209,7 +211,7 @@ class MP4FileDownloader:
         from VibraVid.restream import library
 
         if not self._preflight():
-            return None, False, None
+            return None, bool(self._preflight_error), self._preflight_error
 
         self._start_gui_tracking()
         try:
@@ -225,26 +227,30 @@ class MP4FileDownloader:
 
     def _preflight(self) -> bool:
         if SKIP_DOWNLOAD or context_tracker.skip_download:
-            console.print("[yellow]Download skipped due to configuration.")
+            report_skipped(DOWNLOADS_OFF, self.path)
             return False
 
-        if (context_tracker.audio_filter and context_tracker.audio_filter != "all" and not self._expected_language
-                and self.close_tracking and not context_tracker.manual_tracks):
+        if (not getattr(self, "raw_file", False) and context_tracker.audio_filter and context_tracker.audio_filter != "all"
+                and not self._expected_language and self.close_tracking and not context_tracker.manual_tracks):
             raise ValueError("This source provides a combined file without selectable audio tracks. Choose Automatic to download its original audio.")
 
         if os.path.exists(self.path):
-            console.print("[yellow]File already exists.")
+            report_skipped(FILE_EXISTS, self.path)
             return False
 
         if not (self.url.lower().startswith("http://") or self.url.lower().startswith("https://")):
             logger.error(f"Invalid URL: {self.url}")
             console.print(f"[red]Invalid URL: {self.url}")
+            self._preflight_error = "Invalid video address"
             return False
 
         return True
 
     def _start_gui_tracking(self) -> None:
         if not self.download_id:
+            return
+        if self.raw_file and not self.close_tracking:
+            download_tracker.update_status(self.download_id, "Downloading ...")
             return
 
         download_tracker.start_download(
@@ -520,7 +526,8 @@ class MP4FileDownloader:
 
                 live_worth_it = self._total is None or self._total >= LIVE_DECRYPT_MIN_SIZE
                 use_live_frag = (
-                    resume_from == 0
+                    not self.raw_file
+                    and resume_from == 0
                     and live_worth_it
                     and PostDownloadDecryptor.has_keys(self.key)
                     and not context_tracker.skip_decrypt
@@ -725,6 +732,16 @@ class MP4FileDownloader:
         ):
             console.print("[yellow]Warning: download was incomplete (partial file saved).")
 
+        if self.raw_file:
+            if self._shared_bar_mgr is None:
+                bar_mgr.finish_all_tasks()
+            if self._incomplete_err and context_tracker.is_gui:
+                err = self._incomplete_err if isinstance(self._incomplete_err, str) else "Download incomplete"
+                self._complete_tracking(success=False, path=os.path.abspath(self.path), error=err)
+            else:
+                self._complete_tracking(success=True, path=os.path.abspath(self.path))
+            return self.path, self._interrupt.kill_download, None
+
         # Post-download decryption (skipped if the live fMP4 path above already
         # decrypted every fragment as it arrived -- see _live_decrypt_done)
         if self._live_decrypt_done:
@@ -774,9 +791,10 @@ class MP4FileDownloader:
         )
 
         execute_hooks("post_run")
-        if DELAY_SS > 0:
-            console.print(f"\n[green]Sleeping {DELAY_SS} seconds before finishing...")
-            time.sleep(DELAY_SS)
+        delay = download_delay()
+        if delay > 0:
+            console.print(f"\n[green]Sleeping {delay} seconds before finishing...")
+            time.sleep(delay)
 
         return self.path, self._interrupt.kill_download, None
 
@@ -875,28 +893,30 @@ def MP4_Downloader(
     expected_forced: bool = False,
     on_clear_chunk: "Callable[[bytes], None] | None" = None,
     on_clear_abandon: "Callable[[], None] | None" = None,
+    raw_file: bool = False,
 ) -> tuple:
     """Backward-compatible entry point — wraps ``MP4FileDownloader.download()``."""
-    if context_tracker.capture is not None:
+    if not raw_file and context_tracker.capture is not None:
         from VibraVid.remote.capture import record_mp4
 
         record_mp4(url, headers, key, chapters, poster_url, context_tracker.capture)
         return path, False, None
 
-    if context_tracker.export_file is not None:
-        from VibraVid.core.downloader.util._export import write_export
+    if not raw_file and context_tracker.exporting:
+        from VibraVid.core.downloader.util._export import export_media
         from VibraVid.remote.capture import mp4_media
 
         media = mp4_media(url, headers, key, chapters, poster_url)
         media.site = site_name or context_tracker.site_name or None
-        write_export(media, context_tracker.export_file)
-        if DELAY_SS > 0:
-            console.print(f"\n[yellow]Exported and sleeping {DELAY_SS} seconds...")
-            time.sleep(DELAY_SS)
+        export_media(media)
+        delay = download_delay()
+        if delay > 0:
+            console.print(f"\n[yellow]Exported and sleeping {delay} seconds...")
+            time.sleep(delay)
         
         return path, False, None
 
-    if context_tracker.resolve_only:
+    if not raw_file and context_tracker.resolve_only:
         from VibraVid.cli.command.queue import enqueue_down_from_context
 
         enqueue_down_from_context(url, path)
@@ -923,5 +943,6 @@ def MP4_Downloader(
         expected_forced=expected_forced,
         on_clear_chunk=on_clear_chunk,
         on_clear_abandon=on_clear_abandon,
+        raw_file=raw_file,
     )
-    return downloader.add_to_player() if context_tracker.strm is not None else downloader.download()
+    return downloader.add_to_player() if (not raw_file and context_tracker.strm is not None) else downloader.download()

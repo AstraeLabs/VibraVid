@@ -237,7 +237,7 @@ async def on_site_pick(event) -> None:
         await event.edit("Menu expired. Redo /sito.")
         return
     set_user_site(event.sender_id, opt["value"])
-    state.log.info("User %s: site filter = %s", event.sender_id, opt["value"])
+    state.log.info(f"User {event.sender_id}: site filter = {opt['value']}")
 
     pending_query = state._awaiting_site_search.pop(event.sender_id, None)
     if pending_query:

@@ -72,22 +72,22 @@ def run_due(now=None) -> int:
         if now - job.run_at > timedelta(seconds=GRACE_SECONDS):
             ScheduledDownload.objects.filter(pk=job.pk).update(
                 status=Status.MISSED, note="The app was not running at the scheduled time.")
-            logger.warning("[Schedule] Missed '%s' (due %s)", job.title, job.run_at)
+            logger.warning(f"[Schedule] Missed '{job.title}' (due {job.run_at})")
             continue
 
         try:
             error = _dispatch(job)
         except Exception as exc:
-            logger.exception("[Schedule] Could not start '%s'", job.title)
+            logger.exception(f"[Schedule] Could not start '{job.title}'")
             error = str(exc) or exc.__class__.__name__
 
         if error:
             ScheduledDownload.objects.filter(pk=job.pk).update(status=Status.FAILED, note=error[:2000])
-            logger.warning("[Schedule] '%s' not started: %s", job.title, error)
+            logger.warning(f"[Schedule] '{job.title}' not started: {error}")
         else:
             # From here on the job lives in the download queue like any other.
             ScheduledDownload.objects.filter(pk=job.pk).delete()
-            logger.info("[Schedule] Started '%s'", job.title)
+            logger.info(f"[Schedule] Started '{job.title}'")
             started += 1
     return started
 

@@ -54,22 +54,29 @@ def _resolve_url_to_item(url: str):
     return {"id": series_id, "name": name, "type": "tv", "url": f"https://www.crunchyroll.com/series/{series_id}", "image": None}
 
 
+def active_login_kind() -> str | None:
+    """Return 'tv' when Crunchyroll has an active cached TV session."""
+    if disk_cache.get_active_login("crunchyroll") == "tv":
+        return "tv"
+    cached_tv = disk_cache.load("crunchyroll", "token_tv")
+    if isinstance(cached_tv, dict) and (cached_tv.get("access_token") or cached_tv.get("refresh_token")):
+        return "tv"
+    return None
+
+
 def interactive_login() -> bool:
     """Log in now ('Log in / pair device' in the web GUI / TUI): saved TV session, else email/password, else the TV pair code."""
     crunchyroll_client._tv_code_failed = False
     client = CrunchyrollClient()
     try:
-        prefers_tv = client.use_tv
-        if not prefers_tv:
+        if not client.use_tv:
             client._configure(use_tv=True)
         client._tv_authenticate()
     finally:
         client.close()
 
-    if not prefers_tv:
-        config_manager.login.set_key("crunchyroll", "tv_login", True)
-        config_manager.save_login()
-        console.print(f"[cyan][+][/cyan] [white]tv_login = true saved in[/white] [green]{config_manager.login_file_path}[/green]")
+    disk_cache.set_active_login("crunchyroll", "tv")
+    console.print("[cyan][+][/cyan] [white]Active session set to TV (saved in cache)[/white]")
     return True
 
 

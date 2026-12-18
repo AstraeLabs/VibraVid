@@ -16,7 +16,7 @@ from textual.widgets import Button, Input, ListItem, ListView, Static, Switch
 from VibraVid.tui.i18n import t
 from VibraVid.tui.widgets.custom_footer import CustomFooter
 from VibraVid.tui.widgets.topbar import TopBar
-from VibraVid.utils import config_manager
+from VibraVid.utils import config_manager, disk_cache
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +42,17 @@ SECRET_KEYS = ("password", "token", "adminbetoken", "etp_rt", "st")
 FIELD_NOTES = {"cdm": "note_cdm", "args": "note_args", "cookies": "note_cookies", "tmdb": "note_tmdb", "tvdb": "note_tvdb"}
 
 
-def service_is_set_up(fields) -> bool:
-    """Whether a [service] table of login.toml holds a credential (not just a cdm, args or the shipped placeholder)."""
+def _format_session_kind(kind: str | None) -> str:
+    k = str(kind or "").strip().lower()
+    if k == "tv":
+        return "TV"
+    return k.capitalize() if k else ""
+
+
+def service_is_set_up(fields, service: str | None = None) -> bool:
+    """Whether a [service] table of login.toml holds a credential or has a saved interactive session in cache."""
+    if service and disk_cache.get_active_login(service):
+        return True
     if not isinstance(fields, dict):
         return bool(fields)
     for key, value in fields.items():
@@ -87,6 +96,7 @@ class SettingsScreen(Screen):
         self._service_labels: dict[str, Static] = {}  # service name -> its sidebar label
         self._shown_service: str | None = None  # service of login.toml on screen
         self._pair_site: str | None = None  # ...when its module has interactive_login()
+        self._logout_site: str | None = None  # ...when it has a saved session to clear
 
     def compose(self) -> ComposeResult:
         yield TopBar(t("nav_settings"), t("ctx_settings"))
@@ -102,6 +112,7 @@ class SettingsScreen(Screen):
                     yield Button(t("reload_config"), variant="default", id="btn-reload")
                     yield Button(t("system_info"), variant="warning", id="btn-goto-system")
                     yield Button(t("pair_device"), variant="success", id="btn-pair")
+                    yield Button(t("logout_device"), variant="error", id="btn-logout")
                     yield Static("", id="settings-status")
         yield CustomFooter([("↑↓", t("hint_section")), ("tab", t("hint_field")), ("ctrl+s", t("hint_save"))])
 
@@ -125,48 +136,71 @@ class SettingsScreen(Screen):
 
     @staticmethod
     def _service_label(service: str, fields) -> str:
-        return f"[#86efac]✓[/] {service}" if service_is_set_up(fields) else f"[#71717a]·[/] {service}"
+        return f"[#86efac]✓[/] {service}" if service_is_set_up(fields, service) else f"[#71717a]·[/] {service}"
 
     def _refresh_service_labels(self) -> None:
         for service, label in self._service_labels.items():
             label.update(self._service_label(service, config_manager._login_data.get(service)))
+
+    def _update_service_title(self, service: str, fields, active_login: str | None = None) -> None:
+        ready = bool(active_login) or service_is_set_up(fields, service)
+        state = t("service_ready") if ready else t("service_empty")
+        parts = [service, f"[#71717a]·  {state}[/]"]
+        if active_login:
+            parts.append(f"[#86efac]·  {t('active_session', kind=_format_session_kind(active_login))}[/]")
+        self.query_one("#section-title", Static).update("  ".join(parts))
 
     def _load_service(self, service: str) -> None:
         """One service of login.toml on its own page, with its state in the title."""
         self._current_section = LOGIN
         self._shown_service = service
         fields = config_manager._login_data.get(service, {})
-        state = t("service_ready") if service_is_set_up(fields) else t("service_empty")
-        self.query_one("#section-title", Static).update(f"{service}  [#71717a]·  {state}[/]")
+        self._update_service_title(service, fields, disk_cache.get_active_login(service))
 
         form = self.query_one("#settings-form", VerticalScroll)
         form.remove_children()
         self._field_map.clear()
         self._mount_login_fields(form, service, fields)
         self._show_pair_button(None)
+        self._show_logout_button(None)
         self._check_pair_support(service)
 
     def _show_pair_button(self, site: str | None) -> None:
         self._pair_site = site
         self.query_one("#btn-pair", Button).display = site is not None
 
+    def _show_logout_button(self, site: str | None) -> None:
+        self._logout_site = site
+        self.query_one("#btn-logout", Button).display = site is not None
+
     @work(thread=True, exclusive=True, group="pair-check")
     def _check_pair_support(self, service: str) -> None:
-        """Show "Log in / pair device" only when the service can pair now: interactive_login() usable with its saved options."""
-        from VibraVid.services._base.site_extra_args import site_can_pair
+        """Show 'Log in / pair device' and 'Log out' based on interactive login support and cached session state."""
+        from VibraVid.services._base.site_extra_args import get_site_session_info, site_can_pair
         from VibraVid.tui.bridge import capture_stdio
 
         try:
             with capture_stdio():
                 supported = site_can_pair(service)
+                session = get_site_session_info(service)
         except Exception:
-            logger.debug("interactive_login lookup failed for %s", service, exc_info=True)
+            logger.debug(f"interactive_login lookup failed for {service}", exc_info=True)
             supported = False
-        self.app.call_from_thread(self._pair_checked, service, supported)
+            session = {"active_login": None, "has_session": False, "can_logout": False}
+        self.app.call_from_thread(self._pair_checked, service, supported, session)
 
-    def _pair_checked(self, service: str, supported: bool) -> None:
-        if supported and self._shown_service == service:
+    def _pair_checked(self, service: str, supported: bool, session: dict) -> None:
+        if self._shown_service != service:
+            return
+        if supported:
             self._show_pair_button(service)
+        if session.get("can_logout"):
+            self._show_logout_button(service)
+        active = session.get("active_login")
+        fields = config_manager._login_data.get(service, {})
+        self._update_service_title(service, fields, active)
+        if active and service in self._service_labels:
+            self._service_labels[service].update(f"[#86efac]✓[/] {service}")
 
     @on(Button.Pressed, "#btn-pair")
     def action_pair_device(self) -> None:
@@ -176,17 +210,50 @@ class SettingsScreen(Screen):
         if site is None:
             return
 
-        def _done(_ok: bool | None) -> None:  # the login may have saved login.toml (tokens, tv_login = true)
+        def _done(_ok: bool | None) -> None:  # the login may have saved cache / login.toml
             self._refresh_service_labels()
             if self._shown_service == site:
                 self._load_service(site)
 
         self.app.push_screen(ServiceLoginModal(site), _done)
 
+    @on(Button.Pressed, "#btn-logout")
+    def action_logout_device(self) -> None:
+        site = self._logout_site
+        if site is None:
+            return
+        self._run_logout(site)
+
+    @work(thread=True, exclusive=True, group="service-logout")
+    def _run_logout(self, site: str) -> None:
+        from VibraVid.services._base.site_extra_args import run_site_logout
+        from VibraVid.tui.bridge import capture_stdio
+
+        try:
+            with capture_stdio():
+                ok = run_site_logout(site)
+                config_manager.reload_login_only()
+            err = None if ok else "logout returned false"
+        except Exception as exc:
+            logger.debug(f"logout failed for {site}", exc_info=True)
+            err = str(exc)
+        self.app.call_from_thread(self._logout_done, site, err)
+
+    def _logout_done(self, site: str, err: str | None) -> None:
+        status = self.query_one("#settings-status", Static)
+        if err:
+            status.update(f"[red]{t('logout_failed', error=err)}[/]")
+        else:
+            status.update(f"[green]{t('logout_done')}[/]")
+        self._refresh_service_labels()
+        if self._shown_service == site:
+            self._load_service(site)
+
     def _load_section(self, section: str) -> None:
         self._current_section = section
         self._shown_service = None
         self._show_pair_button(None)
+        self._show_logout_button(None)
         sec_key = dict(SECTIONS).get(section, section)
         title_label = t(sec_key)
         self.query_one("#section-title", Static).update(f"{section} — {title_label}")

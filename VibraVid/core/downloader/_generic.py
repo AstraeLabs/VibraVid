@@ -30,6 +30,7 @@ from VibraVid.core.muxing.helper.video.ts import audio_editlist_args, is_mpegts_
 from VibraVid.core.muxing.streaming_mux import ChunkRelay, NamedPipeMuxer, StreamingMuxFeeder
 from VibraVid.core.ui.bar_manager import DownloadBarManager
 from VibraVid.core.ui.manual_tracks import manual_track_broker
+from VibraVid.core.ui.outcome import FILE_EXISTS, NO_TRACK_MATCHED, report_skipped
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.core.ui.ui import build_table
 from VibraVid.core.utils.codec import DV_CODEC_PREFIXES
@@ -1906,7 +1907,7 @@ class Generic_Downloader(BaseDownloader):
             return DownloadResult(None, True, rejected)
 
         if self.file_already_exists:
-            console.print("[yellow]File already exists.")
+            report_skipped(FILE_EXISTS, self.output_path)
             return DownloadResult(self.output_path, False, None)
 
         self._create_work_dirs()
@@ -1931,7 +1932,8 @@ class Generic_Downloader(BaseDownloader):
             return DownloadResult(None, True, "no tracks selected")
 
         if self._no_match:
-            console.print("[yellow]Skipping — no track matched the requested video/audio/subtitle filter (-sv/-sa/-ss).")
+            report_skipped(NO_TRACK_MATCHED, self.output_path)
+            download_tracker.discard(self.download_id)
             return DownloadResult(self.output_path, False, None)
 
         self._active = [

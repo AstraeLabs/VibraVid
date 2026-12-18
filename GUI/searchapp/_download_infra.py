@@ -245,7 +245,7 @@ def _submit_download_task(fn):
             download_executor = concurrent.futures.ThreadPoolExecutor(max_workers=10, thread_name_prefix="DownloadWorker")
             return download_executor.submit(fn)
         except Exception as exc:
-            logger.exception("Could not recreate download executor: %s", exc)
+            logger.exception(f"Could not recreate download executor: {exc}")
             raise
 
 

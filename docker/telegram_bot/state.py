@@ -82,7 +82,7 @@ class Config:
                 data = tomllib.load(fh)
             self._tg = data.get("TELEGRAM", {}) or {}
         except (OSError, ValueError):
-            log.exception("config.toml unreadable (%s), using env only", CONFIG_PATH)
+            log.exception(f"config.toml unreadable ({CONFIG_PATH}), using env only")
             self._tg = {}
 
     def _get(self, key: str, env: str, default):
@@ -119,7 +119,7 @@ class Config:
             try:
                 allowed.add(int(entry))
             except ValueError:
-                log.warning("Ignoring invalid TG_ALLOWED_USERS entry: %r", entry)
+                log.warning(f"Ignoring invalid TG_ALLOWED_USERS entry: {entry!r}")
         return allowed
 
     @property

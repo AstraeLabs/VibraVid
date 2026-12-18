@@ -59,6 +59,7 @@ def test_la7play_missing_drm_or_malformed_data_fails_closed():
 def test_protected_la7play_does_not_fetch_manifest():
     html = _html(drm=True)
     class Response:
+        status_code = 200
         text = html
         def raise_for_status(self):
             pass

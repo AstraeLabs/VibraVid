@@ -19,13 +19,15 @@ logger = logging.getLogger(__name__)
 VERSIONS_FILENAME = ".versions.json"
 LFS_TOOLS = {"ffmpeg"}
 MIN_BINARY_SIZE = {"ffmpeg": 64 * 1024}
+MIN_TOOL_VERSION = {"velora": (2, 2, 0)}  # an older Velora rejects the download plan (`http_version`, `max_speed_bytes_per_sec`)
 
 DOWNLOAD_CHUNK_SIZE = 256 * 1024
 _IDENTITY_PATTERNS = {
     "flux": re.compile(r"^flux \d+\.\d+\.\d+\s*$"),
     "velora": re.compile(r'"name"\s*:\s*"Velora"'),
 }
-_identity_cache: dict[tuple, bool] = {}
+_VERSION_NUMBER = re.compile(r"\d+(?:\.\d+)+")
+_identity_cache: dict[tuple, str | None] = {}  # (path, size, mtime) -> what `--version` printed
 
 
 def is_broken_binary(tool: str, path: str | None) -> bool:
@@ -37,29 +39,51 @@ def is_broken_binary(tool: str, path: str | None) -> bool:
         return False
 
 
-def is_genuine_binary(tool: str, path: str | None) -> bool:
-    """False if *path* is a different program that merely shares *tool*'s name (e.g. Flux CD's `flux`). Tools without a fingerprint always pass."""
-    pattern = _IDENTITY_PATTERNS.get(tool)
-    if pattern is None or not path:
-        return True
-
+def _version_output(path: str) -> str | None:
+    """What ``<path> --version`` prints, or None if the file is missing or does not run."""
     try:
         st = os.stat(path)
         key = (path, st.st_size, st.st_mtime_ns)  # a re-downloaded file at the same path is re-checked
     except OSError:
-        return False
+        return None
 
     if key in _identity_cache:
         return _identity_cache[key]
 
     try:
         out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=5)
-        genuine = bool(pattern.search((out.stdout or out.stderr).strip()))
+        output = (out.stdout or out.stderr).strip()
     except (OSError, subprocess.SubprocessError):
-        genuine = False
+        output = None
 
-    _identity_cache[key] = genuine
-    return genuine
+    _identity_cache[key] = output
+    return output
+
+
+def is_genuine_binary(tool: str, path: str | None) -> bool:
+    """False if *path* is a different program that merely shares *tool*'s name (e.g. Flux CD's `flux`). Tools without a fingerprint always pass."""
+    pattern = _IDENTITY_PATTERNS.get(tool)
+    if pattern is None or not path:
+        return True
+
+    output = _version_output(path)
+    return output is not None and bool(pattern.search(output))
+
+
+def reported_version(tool: str, path: str | None) -> str | None:
+    """The version *path* itself declares, or None for a tool without a fingerprint or a file that does not answer."""
+    if tool not in _IDENTITY_PATTERNS or not path or not is_genuine_binary(tool, path):
+        return None
+
+    match = _VERSION_NUMBER.search(_version_output(path) or "")
+    return match.group(0) if match else None
+
+
+def is_outdated_binary(tool: str, path: str | None) -> bool:
+    """True if *path* declares a version too old to work with this app (see MIN_TOOL_VERSION)."""
+    minimum = MIN_TOOL_VERSION.get(tool)
+    version = reported_version(tool, path) if minimum else None
+    return version is not None and tuple(map(int, version.split("."))) < minimum
 
 
 def _format_size(n: float) -> str:
@@ -322,6 +346,10 @@ class BinaryPaths:
         if not is_genuine_binary(tool, path):
             logger.warning(f"Ignoring {path}: reports no valid {tool} version (wrong program or corrupted download), it will be downloaded again")
             return False
+
+        if is_outdated_binary(tool, path):
+            logger.warning(f"Ignoring {path}: {tool} {reported_version(tool, path)} is too old for this app, it will be downloaded again")
+            return False
         
         return True
 
@@ -367,6 +395,11 @@ class BinaryPaths:
         """Return the version we last recorded as installed for *tool*, or None if never recorded."""
         with self._version_lock:
             return self._read_versions().get(tool) or None
+
+    def get_installed_tool_version(self, tool: str, binary_name: str) -> str | None:
+        """The version of *tool* really on disk: what the managed binary declares, else the recorded one (a record can outlive the file it described)."""
+        path = os.path.join(self.get_tools_directory(), binary_name)
+        return reported_version(tool, path) or self.get_local_tool_version(tool)
 
     def set_local_tool_version(self, tool: str, version: str) -> None:
         """Record the version currently installed for *tool*."""
