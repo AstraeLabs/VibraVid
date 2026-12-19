@@ -50,10 +50,10 @@ def _load_login() -> dict:
 
 
 def _tv_login_enabled() -> bool:
-    try:
-        return bool(config_manager.login.get("timvision", "tv_login", data_type=bool, default=False))
-    except Exception:
-        return False
+    if disk_cache.get_active_login("timvision") == "tv":
+        return True
+    session = disk_cache.load("timvision", "tv_session")
+    return isinstance(session, dict) and bool(session.get("passId"))
 
 
 def _rand_hex() -> str:
@@ -175,6 +175,7 @@ def save_tv_session(result: dict, device_id: str) -> dict:
     if profile_id is not None and str(profile_id).strip():
         session["profileId"] = str(profile_id)
     disk_cache.save("timvision", "tv_session", session)
+    disk_cache.set_active_login("timvision", "tv")
     if session["passToken"]:
         disk_cache.save("timvision", "pass_token", {"token": session["passToken"]}, ttl=_TV_PASS_TOKEN_TTL)
         Login.refresh_ok(time.time() + _TV_PASS_TOKEN_TTL, disk_cache.cache_path("timvision", "pass_token"))
@@ -343,11 +344,11 @@ class TimvisionClient:
         return False
 
     def login_with_tv_code(self) -> bool:
-        """Run the TV code pairing now (tv_login is enabled but no session is saved yet)."""
+        """Run the TV code pairing now (TV login is active but no session is saved yet)."""
         if not _tv_login_enabled():
             return False
         if not can_pair():
-            logger.warning("TIMvision: tv_login needs somebody to see the code (a console, or 'Log in / pair device' in the web GUI / TUI)")
+            logger.warning("TIMvision: TV login needs somebody to see the code (a console, or 'Log in / pair device' in the web GUI / TUI)")
             return False
         try:
             pairing = TvCodePairing()

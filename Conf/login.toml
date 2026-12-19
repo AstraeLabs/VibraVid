@@ -36,7 +36,6 @@ args = ""
 process = { live_mux = true, live_decrypt = true }
 
 [crunchyroll]
-tv_login = false
 cookies = '''[paste here]'''
 device_id = ""
 tv_client_id = ""
@@ -60,7 +59,8 @@ args = ""
 process = { live_mux = true, live_decrypt = true }
 
 [disney]
-token = '''[paste here]'''
+token = ""
+refresh_token = ""
 cdm = ""
 args = ""
 process = { live_mux = true, live_decrypt = true }
@@ -73,7 +73,6 @@ process = { live_mux = true, live_decrypt = true }
 
 [mediasetinfinity]
 rtilogin_acd = '''[paste here]'''
-tv_login = false
 cdm = ""
 args = ""
 process = { live_mux = true, live_decrypt = true }
@@ -94,11 +93,11 @@ args = ""
 process = { live_mux = true, live_decrypt = true }
 
 [paramountplus]
-tv_login = false
 email = ""
 password = ""
 region = ""
 cbs_com = ""
+st = ""
 cdm = ""
 args = ""
 process = { live_mux = true, live_decrypt = true }
@@ -124,7 +123,6 @@ args = ""
 process = { live_mux = true, live_decrypt = true }
 
 [timvision]
-tv_login = false
 cookies = '''[paste here]'''
 cdm = ""
 process = { live_mux = true, live_decrypt = true }
@@ -144,7 +142,6 @@ profile = ""
 process = { live_mux = true, live_decrypt = true }
 
 [justwatch]
-tv_login = false
 
 [deezer]
 arl = ""

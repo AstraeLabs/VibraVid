@@ -194,6 +194,8 @@ def has_login(site: str) -> bool:
 
     if service_is_set_up(config_manager.login.get_section(site, default={})):
         return True
+    if disk_cache.get_active_login(site):
+        return True
     if any(
         isinstance(cached, dict) and (cached.get("access_token") or cached.get("refresh_token"))
         for cached in (disk_cache.load(site, "token"), disk_cache.load(site, "token_tv"))
@@ -202,9 +204,6 @@ def has_login(site: str) -> bool:
     if site == "timvision":
         cached = disk_cache.load(site, "tv_session")
         return isinstance(cached, dict) and bool(cached.get("passId"))
-    if site == "paramountplus":
-        cached = disk_cache.load(site, "session")
-        return isinstance(cached, dict) and bool(cached.get("cookies"))
     return False
 
 
