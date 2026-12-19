@@ -26,54 +26,47 @@ def _is_included_in_subscription(availability: str, item: dict = None) -> bool:
     alt_logo = (item.get("altLogoChannel") or "").upper() if item else ""
     avail_upper = availability.upper()
     
-    # Explicitly excluded: ANY TVOD (pay-per-view) and Prime Video (deeplink)
+    # Reliable status from the Hapi playset (when available)
+    if avail_upper.startswith("INCLUDED"):
+        return True
+    if any(avail_upper.startswith(prefix) for prefix in ("PURCHASE/RENTAL", "EXTERNAL", "TRAILER", "UNAVAILABLE")):
+        return False
+
+    # Explicitly excluded: TVOD/pay-per-view and external deeplink players
     if is_tvod:
         return False
-    if "PRIME" in avail_upper:
+    if "TVOD" in alt_logo:
         return False
-    if "PRIME" in alt_logo:
+    if any(keyword in alt_logo for keyword in ("PRIME", "DISNEY", "HBO", "NETFLIX", "APPLE")):
         return False
-    
-    # For series, check the partner channel (altLogoChannel)
-    if item and availability == "Serie":
-        if "PRIME" in alt_logo:
-            return False
-        # Only include series from known partners that use TIMvision player
-        included_partners = (
-            "TIMVISION", 
-            "MEDIASET", 
-            "DISCOVERY", 
-            "KIDS", 
-            "PARAMOUNT",
-            "LA7",
-        )
-        for partner in included_partners:
-            if partner in alt_logo:
-                return True
-        # Unknown partner -> exclude (likely requires external player)
+    if any(keyword in avail_upper for keyword in ("PRIME", "PURCHASE/RENTAL")):
         return False
-    
+
     # Explicitly included providers (use TIMvision player)
     included_keywords = (
+        "TIMVISION",
         "PARAMOUNT",      # Paramount+ via TIMvision player
         "MEDIASET",       # Mediaset catch up / SVOD
         "DISCOVERY",      # Discovery+ via TIMvision
         "KIDS",           # TIMvision kids
         "LA7",            # la7svod
     )
-    for keyword in included_keywords:
-        if keyword in avail_upper:
-            return True
-    
+    if any(keyword in alt_logo for keyword in included_keywords):
+        return True
+    if any(keyword in avail_upper for keyword in included_keywords):
+        return True
+
     # TIMvision SVOD (but not TVOD) - check both old and new label formats
     if "SVOD (TIMVISION)" in avail_upper or "INCLUDED (TIMVISION)" in avail_upper:
         return True
-    
+
     # Series are typically included (fallback for items without partner info)
     if availability == "Serie":
         return True
-    
-    return False
+
+    # Missing offer metadata (the search API often omits it): keep the item,
+    # the playback check on the playset decides whether the account can play it
+    return not alt_logo and availability == "Unknown"
 
 
 def search_timvision(query: str, only_included: bool = True) -> list[dict]:
@@ -115,9 +108,16 @@ def search_timvision(query: str, only_included: bool = True) -> list[dict]:
                 # Default to movie if unsure
                 content_type = "movie"
             
-            # Get detailed availability label (like RakutenTV)
+            # Quick static check first: avoid a playset request for clearly external/TVOD items
+            if only_included:
+                quick_availability = client.get_availability_label(item, use_playset=False)
+                if not _is_included_in_subscription(quick_availability, item):
+                    logger.debug(f"Skipping excluded content: {item_id} - {title} ({quick_availability})")
+                    continue
+
+            # Reliable availability from the Hapi playset (falls back to search metadata)
             availability = client.get_availability_label(item)
-            
+
             # Filter by subscription inclusion (pass full item for partner check on series)
             if only_included and not _is_included_in_subscription(availability, item):
                 logger.debug(f"Skipping excluded content: {item_id} - {title} ({availability})")

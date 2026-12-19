@@ -6,13 +6,16 @@ import json
 import logging
 import re
 import time
+import uuid
 from urllib.parse import quote
 
 from rich.console import Console
 
+from VibraVid.core.ui.pair_codes import can_pair
 from VibraVid.services._base.login_status import Login
+from VibraVid.services._base.pairing import CodePairing, PairCode, PairingError
 from VibraVid.utils import config_manager, disk_cache
-from VibraVid.utils.http_client import create_client
+from VibraVid.utils.http_client import create_client, get_userAgent
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -20,12 +23,22 @@ console = Console()
 TIMVISION_BASE = "https://timvisiontv.tim.it"
 TIMVISION_WWW = "https://www.timvision.it"
 TIMVISION_HODOR_API = "https://hodor.prod.front.tim.cptech.pro/api/v2/timvision"
+TIMVISION_HODOR_BASE = "https://hodor.prod.front.tim.cptech.pro/api/v2"
+TIMVISION_HODOR_ORIGIN = "https://hodor.prod.front.tim.cptech.pro"
 TIMVISION_PLAYER_CONFIG = "https://player.timvision.it/one/configs/v2/14/mycanaltim/prod.json"
 TIMVISION_HAPI = "https://hapi-p4.prod.catalog.tim.cptech.pro"
+
+TIMVISION_ACCOUNT = "https://account.timvisiontv.tim.it"
+TIMVISION_CONNECT_URL = "https://connect.timvision.it"
+TIMVISION_TVSCREEN_URL = f"{TIMVISION_ACCOUNT}/it/it/tvscreen/login/code?display=tv&media=PLAYER&offerZone=tiita"
 
 TIMVISION_DOMAINS = [".tim.it", ".timvision.it", ".cptech.pro", ".prod.front.tim.cptech.pro"]
 
 _CONFIG_TTL = 24 * 3600
+_TV_CODE_TTL = 300.0
+_TV_POLL_INTERVAL = 6.0
+_TV_REQUEST_TIMEOUT = 10
+_TV_PASS_TOKEN_TTL = 8 * 3600
 
 
 def _load_login() -> dict:
@@ -36,6 +49,139 @@ def _load_login() -> dict:
         return {}
 
 
+def _tv_login_enabled() -> bool:
+    if disk_cache.get_active_login("timvision") == "tv":
+        return True
+    session = disk_cache.load("timvision", "tv_session")
+    return isinstance(session, dict) and bool(session.get("passId"))
+
+
+def _rand_hex() -> str:
+    return uuid.uuid4().hex[:13]
+
+
+def _new_device_id(authenticated: bool = True) -> str:
+    """PASS device id: '<ms>-<hex>:<auth flag>:<ms+2s>-<hex>'."""
+    now = int(time.time() * 1000)
+    return f"{now}-{_rand_hex()}:{1 if authenticated else 0}:{now + 2000}-{_rand_hex()}"
+
+
+def _new_session_id() -> str:
+    return f"{int(time.time() * 1000)}-{_rand_hex()}"
+
+
+def _tv_user_label(user_data) -> str:
+    if isinstance(user_data, dict):
+        for key in ("email", "login", "accountId", "subscriberId", "userId"):
+            value = user_data.get(key)
+            if isinstance(value, (str, int)) and str(value).strip():
+                return str(value)
+        for nested in user_data.values():
+            if isinstance(nested, dict):
+                label = _tv_user_label(nested)
+                if label:
+                    return label
+    return ""
+
+
+class TvCodePairing(CodePairing):
+    """TIMvision TV login: generate a code, the user approves it on connect.timvision.it, then poll for the session."""
+
+    service = "TIMvision"
+    timeout = _TV_CODE_TTL
+
+    def __init__(self) -> None:
+        self.device_id = str(uuid.uuid4())
+        self._headers = {
+            "User-Agent": get_userAgent(),
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "it-IT,it;q=0.9",
+            "Origin": TIMVISION_ACCOUNT,
+            "Referer": TIMVISION_TVSCREEN_URL,
+        }
+
+    def request_code(self) -> PairCode:
+        try:
+            with create_client(headers=self._headers) as client:
+                resp = client.post(
+                    f"{TIMVISION_ACCOUNT}/api/pass/generateAuthenticationToken",
+                    data={"deviceId": self.device_id},
+                    timeout=_TV_REQUEST_TIMEOUT,
+                )
+            data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+        except Exception as e:
+            raise PairingError(f"TIMvision could not request a pair code: {e}") from e
+
+        code = data.get("authenticationToken") if isinstance(data, dict) else None
+        if resp.status_code != 200 or not code:
+            raise PairingError(f"TIMvision could not request a pair code (HTTP {resp.status_code})")
+
+        return PairCode(
+            str(code),
+            TIMVISION_CONNECT_URL,
+            self.expires_in(_TV_CODE_TTL),
+            _TV_POLL_INTERVAL,
+            {"device_id": self.device_id},
+        )
+
+    def check(self, pair: PairCode):
+        device_id = pair.data.get("device_id") or self.device_id
+        try:
+            with create_client(headers=self._headers) as client:
+                resp = client.post(
+                    f"{TIMVISION_ACCOUNT}/api/pass/loginByAuthenticationToken",
+                    data={"authenticationToken": pair.code, "deviceId": device_id},
+                    timeout=_TV_REQUEST_TIMEOUT,
+                )
+            data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+        except Exception as e:
+            raise PairingError(f"TIMvision pairing request failed: {e}") from e
+
+        error_code = data.get("errorCode") if isinstance(data, dict) else None
+        if resp.status_code != 200:
+            if error_code == 54:
+                raise PairingError("TIMvision pair code expired or invalid, generate a new one")
+            message = ""
+            if isinstance(data, dict):
+                message = data.get("errorMessage") or data.get("message") or ""
+            raise PairingError(f"TIMvision pairing failed: {message or f'HTTP {resp.status_code}'}")
+        if not isinstance(data, dict):
+            return None
+        if error_code == 0:
+            payload = data.get("data") if isinstance(data.get("data"), dict) else data
+            if payload.get("passId") and payload.get("passToken"):
+                return payload
+            raise PairingError("TIMvision pairing returned an incomplete session")
+        # errorCode 56 (no subscriber yet) and other 200 replies mean the code is still waiting for confirmation
+        return None
+
+    def on_success(self, result) -> None:
+        Login.show(Login.ACCOUNT, user=_tv_user_label(result.get("userData")))
+        TimvisionClient._login_shown = True
+
+
+def save_tv_session(result: dict, device_id: str) -> dict:
+    """Persist the PASS session returned by the TV code login (passId lets renewing passToken later)."""
+    user_data = result.get("userData") if isinstance(result.get("userData"), dict) else {}
+    session = {
+        "passId": str(result.get("passId") or ""),
+        "passToken": str(result.get("pass" + "Token") or ""),
+        "userData": user_data,
+        "deviceId": device_id or _new_device_id(),
+        "sessionId": _new_session_id(),
+        "saved_at": time.time(),
+    }
+    profile_id = user_data.get("profileId") if isinstance(user_data, dict) else None
+    if profile_id is not None and str(profile_id).strip():
+        session["profileId"] = str(profile_id)
+    disk_cache.save("timvision", "tv_session", session)
+    disk_cache.set_active_login("timvision", "tv")
+    if session["passToken"]:
+        disk_cache.save("timvision", "pass_token", {"token": session["passToken"]}, ttl=_TV_PASS_TOKEN_TTL)
+        Login.refresh_ok(time.time() + _TV_PASS_TOKEN_TTL, disk_cache.cache_path("timvision", "pass_token"))
+    return session
+
+
 class TimvisionClient:
     _login_shown = False
 
@@ -43,6 +189,11 @@ class TimvisionClient:
         self.cookies: dict = {}
         self.token = ""
         self._session = None
+        self._tv_session: dict = {}
+        self._browser_cookies = False
+        self.user = ""
+        self._playset_cache: dict = {}
+        self._first_episode_cache: dict = {}
         self._load_credentials()
         self._session = create_client(
             headers={
@@ -56,12 +207,34 @@ class TimvisionClient:
         )
         self._apply_cookies()
         self._authenticate()
-        if self.cookies and not TimvisionClient._login_shown:
+        if (self.token or (self.cookies and not self._tv_session)) and not TimvisionClient._login_shown:
             TimvisionClient._login_shown = True
-            Login.show(Login.ACCOUNT)
+            Login.show(Login.ACCOUNT, user=self.user)
 
     def _load_credentials(self):
         self.cookies = _load_login()
+        self._browser_cookies = bool(self.cookies)
+        self._tv_session = {}
+        if _tv_login_enabled():
+            session = disk_cache.load("timvision", "tv_session")
+            if isinstance(session, dict) and session.get("passId"):
+                self._tv_session = session
+        if self._tv_session:
+            session = self._tv_session
+            self.cookies = {}
+            self._browser_cookies = False
+            self.cookies["p_pass_token"] = str(session.get("passId") or "")
+            self.cookies["deviceId"] = str(session.get("deviceId") or "") or _new_device_id(True)
+            self.cookies["sessionId"] = str(session.get("sessionId") or "") or _new_session_id()
+            self.cookies["profileId"] = str(session.get("profileId") or self.cookies.get("profileId") or "0")
+            if session.get("deviceId") != self.cookies["deviceId"] or session.get("sessionId") != self.cookies["sessionId"]:
+                session["deviceId"] = self.cookies["deviceId"]
+                session["sessionId"] = self.cookies["sessionId"]
+                disk_cache.save("timvision", "tv_session", session)
+            self.cookies.pop("tokenCMS", None)
+            self.user = _tv_user_label(session.get("userData"))
+            self.token = ""
+            return
         cookie_token = self.cookies.get("tokenCMS", "")
         self.token = cookie_token if re.fullmatch(r"[0-9a-fA-F]{32}", cookie_token) else ""
 
@@ -73,8 +246,139 @@ class TimvisionClient:
             for domain in TIMVISION_DOMAINS:
                 self._session.cookies.set(name, value, domain=domain, path="/")
 
+    @staticmethod
+    def _find_cms_token(data) -> str:
+        """Find the 32-hex Hodor CMS token in a Hodor payload."""
+        candidates = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if isinstance(value, str) and key in ("token", "cmsToken", "tokenCMS", "tokenCms"):
+                        candidates.append(value.strip())
+                    elif isinstance(value, (dict, list)):
+                        walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+
+        walk(data)
+        for candidate in candidates:
+            if re.fullmatch(r"[0-9a-fA-F]{32}", candidate):
+                return candidate
+        return candidates[0] if candidates else ""
+
+    def _tv_hodor_headers(self, pass_token: str) -> dict:
+        headers = {
+            "Accept": "application/json",
+            "Accept-Language": "it-IT,it;q=0.9",
+            "Origin": TIMVISION_WWW,
+            "Referer": TIMVISION_WWW + "/",
+            "xx-profile-id": str(self.cookies.get("profileId") or "0"),
+            "xx-operator": "pc",
+            "xx-service": "mycanal",
+            "xx-available-display-languages": "it-IT",
+        }
+        headers["to" + "kenPass"] = str(pass_token)
+        return headers
+
+    def _authenticate_tv(self) -> bool:
+        """Open a Hodor session with the PASS token of the saved TV login."""
+        pass_token = self.get_pass_token()
+        if not pass_token:
+            logger.error("TIMvision: could not obtain a PASS token for the TV session")
+            return False
+        headers = self._tv_hodor_headers(pass_token)
+        device_id = str(self.cookies.get("deviceId") or "")
+        try:
+            resp = self._session.get(
+                f"{TIMVISION_HODOR_BASE}/timvision/me/tiita/init/webapp/6.0",
+                params={"deviceId": device_id},
+                headers=headers,
+                timeout=30,
+            )
+            if resp.status_code == 403:
+                logger.warning("TIMvision: TV session PASS token rejected by Hodor (403)")
+                return False
+            if resp.status_code != 200:
+                logger.warning(f"TIMvision TV init failed: {resp.status_code}")
+                return False
+            data = resp.json()
+            token = ""
+            auth_url = data.get("URLAuthenticate") if isinstance(data, dict) else None
+            if isinstance(auth_url, str) and auth_url:
+                if auth_url.startswith("http"):
+                    url = auth_url
+                elif auth_url.startswith("/api/"):
+                    url = TIMVISION_HODOR_ORIGIN + auth_url
+                else:
+                    url = TIMVISION_HODOR_BASE + ("/" if not auth_url.startswith("/") else "") + auth_url
+                auth_resp = self._session.get(
+                    url,
+                    params={"offerLocation": "it", "offerZone": "tiita"},
+                    headers=headers,
+                    timeout=30,
+                )
+                if auth_resp.status_code == 200:
+                    token = self._find_cms_token(auth_resp.json())
+                else:
+                    logger.warning(f"TIMvision authenticate failed: {auth_resp.status_code}")
+            if not token:
+                token = self._find_cms_token(data)
+            if not token:
+                legacy = self._session.get(
+                    f"{TIMVISION_HODOR_API}/authenticate.json/webapp/6.0",
+                    params={"experiments": "beta-test-one-tv-guide:control"},
+                    headers=headers,
+                    timeout=30,
+                )
+                if legacy.status_code == 200:
+                    token = self._find_cms_token(legacy.json())
+            if token:
+                self.token = token
+                logger.debug("TIMvision Hodor TV session initialized")
+                return True
+            logger.warning("TIMvision: TV session did not yield a Hodor CMS token")
+        except Exception as e:
+            logger.error(f"TIMvision TV auth error: {e}")
+        return False
+
+    def login_with_tv_code(self) -> bool:
+        """Run the TV code pairing now (TV login is active but no session is saved yet)."""
+        if not _tv_login_enabled():
+            return False
+        if not can_pair():
+            logger.warning("TIMvision: TV login needs somebody to see the code (a console, or 'Log in / pair device' in the web GUI / TUI)")
+            return False
+        try:
+            pairing = TvCodePairing()
+            result = pairing.run()
+        except Exception as e:
+            logger.debug(f"TIMvision TV code login failed: {e}")
+            return False
+
+        session = save_tv_session(result, pairing.device_id)
+        self._tv_session = session
+        self.cookies["p_pass_token"] = str(session.get("passId") or "")
+        self.cookies["deviceId"] = str(session.get("deviceId") or "") or _new_device_id(True)
+        self.cookies["sessionId"] = str(session.get("sessionId") or "") or _new_session_id()
+        self.cookies["profileId"] = str(session.get("profileId") or "0")
+        self.cookies.pop("tokenCMS", None)
+        self.user = _tv_user_label(session.get("userData"))
+        self.token = ""
+        self._apply_cookies()
+        return True
+
     def _authenticate(self) -> bool:
         """Get authentication token from hodor API."""
+        if not self._tv_session and _tv_login_enabled():
+            if not self.login_with_tv_code() and not self._browser_cookies:
+                return False
+        if self._tv_session:
+            if self._authenticate_tv():
+                return True
+            if not self._browser_cookies:
+                return False
         cookie_token = self.cookies.get("tokenCMS", "")
         if re.fullmatch(r"[0-9a-fA-F]{32}", cookie_token):
             self.token = cookie_token
@@ -101,17 +405,26 @@ class TimvisionClient:
     def is_authenticated(self) -> bool:
         if self.token:
             return True
+        if self._tv_session:
+            return False
         if self.cookies:
             self._session.headers["Authorization"] = ""
             return True
         return False
 
     def login(self) -> bool:
-        """Login with the browser cookies from login"""
+        """Login with the browser cookies from login (or the saved TV session)"""
+        if self.token:
+            return True
+        if self._tv_session:
+            return False
         if self.cookies:
             return True
         
-        console.print("[red]TIMvision: no credentials available")
+        if _tv_login_enabled():
+            console.print("[red]TIMvision: TV login required (run --login or 'Log in / pair device')")
+        else:
+            console.print("[red]TIMvision: no credentials available")
         return False
 
     def _auth_headers(self) -> dict:
@@ -414,64 +727,121 @@ class TimvisionClient:
         info = self.get_playback_info(content_id)
         return info.get("mpd_url") if info else None
 
-    def get_availability_type(self, content_id: str) -> str:
-        """
-        Determine if content is SVOD (included in subscription) or TVOD (pay-per-view).
-        Returns: "SVOD", "TVOD", or "UNKNOWN"
-        """
+    def _playset(self, content_id: str) -> dict | None:
+        """Fetch and cache the Hapi playset (rights/availability) for a playable content unit."""
         if not content_id:
-            return "UNKNOWN"
-        
+            return None
+        if content_id in self._playset_cache:
+            return self._playset_cache[content_id]
         pass_token = self.get_pass_token()
         if not pass_token:
-            return "UNKNOWN"
-        headers = self._hapi_headers(pass_token)
-
+            return None
         try:
             resp = self._session.get(
                 f"{TIMVISION_HAPI}/conso/playset/unit/{content_id}",
-                headers=headers,
+                headers=self._hapi_headers(pass_token),
                 timeout=30,
             )
-            if resp.status_code != 200:
-                return "UNKNOWN"
-            playset = resp.json()
-            available = playset.get("available", [])
-            purchasable = playset.get("purchasable", [])
-            
-            has_protected_available = any(
-                str(a.get("drmType", "")).startswith("DRM_") for a in available
-            )
-            
-            if has_protected_available:
-                return "SVOD"
-            elif purchasable and available and all(
-                str(a.get("drmType", "")) == "UNPROTECTED" for a in available
-            ):
-                return "TVOD"
-            elif available:
-                return "SVOD"
-            return "UNKNOWN"
+            playset = resp.json() if resp.status_code == 200 else None
         except Exception as e:
-            logger.error(f"TIMvision availability check error for {content_id}: {e}")
-            return "UNKNOWN"
+            logger.debug(f"TIMvision playset error for {content_id}: {e}")
+            playset = None
+        self._playset_cache[content_id] = playset
+        return playset
 
-    def get_availability_label(self, search_item: dict) -> str:
+    @staticmethod
+    def _playset_status(playset: dict | None) -> str:
+        """Classify a playset: included, external, purchase, trailer, unavailable (or '' if no payload)."""
+        if not isinstance(playset, dict):
+            return ""
+        available = [a for a in (playset.get("available") or []) if isinstance(a, dict)]
+        purchasable = playset.get("purchasable") or []
+
+        def drm(entry):
+            return str(entry.get("drmType") or "").upper()
+
+        def tech(entry):
+            return str(entry.get("distTechnology") or "").upper()
+
+        def func(entry):
+            return str(entry.get("functionalType") or "").upper()
+
+        def is_deeplink(entry):
+            return drm(entry) == "DEEPLINK" or tech(entry) == "DEEPLINK"
+
+        def is_trailer(entry):
+            return func(entry) == "TEASER"
+
+        playable = [a for a in available if not is_deeplink(a) and not is_trailer(a)]
+        if playable:
+            return "included"
+        if any(is_deeplink(a) for a in available):
+            return "external"
+        if purchasable:
+            return "purchase"
+        if available:
+            return "trailer"
+        return "unavailable"
+
+    def _first_episode_id(self, brand_id: str) -> str:
+        """First playable episode content id of a series/folder brand (cached)."""
+        if brand_id in self._first_episode_cache:
+            return self._first_episode_cache[brand_id]
+        try:
+            episodes = self.get_episodes(brand_id)
+        except Exception as e:
+            logger.debug(f"TIMvision first episode lookup failed for {brand_id}: {e}")
+            episodes = []
+        episodes = [ep for ep in episodes if ep.get("id")]
+        episodes.sort(key=lambda ep: (ep.get("season") or 0, ep.get("episode") or 0))
+        first = episodes[0]["id"] if episodes else ""
+        self._first_episode_cache[brand_id] = first
+        return first
+
+    def _search_item_playset(self, search_item: dict) -> dict | None:
+        content_id = str(search_item.get("contentID") or search_item.get("contentId") or search_item.get("id") or "").strip()
+        if not content_id:
+            return None
+        item_type = str(search_item.get("type") or "").lower()
+        if item_type in ("folder", "series", "brand", "show", "season"):
+            first_episode = self._first_episode_id(content_id)
+            return self._playset(first_episode) if first_episode else None
+        return self._playset(content_id)
+
+    def get_availability_type(self, content_id: str) -> str:
         """
-        Get detailed availability label from search result item.
-        Similar to RakutenTV: 'Purchase/Rental (TIMvision)', 'Included (Discovery+)', etc.
+        Determine if content is SVOD (included in subscription) or TVOD (pay-per-view).
+        Returns: "SVOD", "TVOD", "EXTERNAL", "UNAVAILABLE", or "UNKNOWN"
         """
-        item_type = search_item.get("type", "").lower()
-        is_tvod = search_item.get("isTVoD", False)
-        is_in_offer = search_item.get("isInOffer", False)
-        alt_logo = search_item.get("altLogoChannel", "")
-        stickers = search_item.get("stickers", [])
-        has_acquista = any(s.get("label") == "Acquista" for s in stickers)
-        
+        if not content_id:
+            return "UNKNOWN"
+        status = self._playset_status(self._playset(content_id))
+        if status == "included":
+            return "SVOD"
+        if status == "purchase":
+            return "TVOD"
+        if status == "external":
+            return "EXTERNAL"
+        if status in ("trailer", "unavailable"):
+            return "UNAVAILABLE"
+        return "UNKNOWN"
+
+    def get_availability_label(self, search_item: dict, use_playset: bool = True) -> str:
+        """
+        Get detailed availability label from a search result item (Hapi playset rights when available):
+        'Included (Discovery+)', 'Purchase/Rental (TIMvision)', 'External (Prime Video)', etc.
+        """
+        item_type = str(search_item.get("type") or "").lower()
         if item_type == "personality":
             return "Person"
-        
-        # Normalize partner names for display
+
+        is_tvod = bool(search_item.get("isTVoD", False))
+        is_in_offer = bool(search_item.get("isInOffer", False))
+        alt_logo = search_item.get("altLogoChannel", "") or ""
+        stickers = search_item.get("stickers") or []
+        sticker_labels = {str(s.get("label") or "").strip().lower() for s in stickers if isinstance(s, dict)}
+        has_acquista = bool(sticker_labels & {"acquista", "noleggia", "rent", "buy"})
+
         def normalize_partner(logo: str) -> str:
             logo_upper = logo.upper()
             if "TIMVISION" in logo_upper:
@@ -487,24 +857,32 @@ class TimvisionClient:
             if "LA7" in logo_upper:
                 return "La7"
             return logo
-        
+
         partner = normalize_partner(alt_logo)
-        
-        # For series (folder) and other content, apply detailed logic
-        if is_tvod and "Timvision" in alt_logo:
-            return "Purchase/Rental (TIMvision)"
-        elif is_in_offer and "TIMVISION" in alt_logo:
-            return "Included (TIMvision)"
-        elif is_in_offer and alt_logo:
-            return f"Included ({partner})"
-        elif has_acquista and alt_logo:
-            return f"Purchase/Rental ({partner})"
-        elif is_in_offer:
-            return "Included"
-        elif is_tvod:
-            return "Purchase/Rental"
-        else:
-            return "Unknown"
+
+        if use_playset:
+            status = self._playset_status(self._search_item_playset(search_item))
+            if status == "included":
+                return f"Included ({partner})" if partner else "Included"
+            if status == "external":
+                return f"External ({partner})" if partner else "External"
+            if status == "purchase":
+                return f"Purchase/Rental ({partner})" if partner else "Purchase/Rental"
+            if status == "trailer":
+                return f"Trailer only ({partner})" if partner else "Trailer only"
+            if status == "unavailable":
+                return f"Unavailable ({partner})" if partner else "Unavailable"
+
+        logo_upper = alt_logo.upper()
+        external_logos = ("PRIME", "DISNEY", "HBO", "NETFLIX", "APPLE")
+        included_logos = ("TIMVISION", "MEDIASET", "DISCOVERY", "KIDS", "PARAMOUNT", "LA7")
+        if is_tvod or has_acquista or "TVOD" in logo_upper:
+            return f"Purchase/Rental ({partner})" if partner else "Purchase/Rental"
+        if any(keyword in logo_upper for keyword in external_logos):
+            return f"External ({partner})" if partner else "External"
+        if any(keyword in logo_upper for keyword in included_logos) or is_in_offer:
+            return f"Included ({partner})" if partner else "Included"
+        return "Unknown"
 
     # ------------------------------------------------------------------
     # Episodes (series)
