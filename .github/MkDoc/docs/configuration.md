@@ -587,7 +587,7 @@ secret = "CDRM"
 | `secret` | x | x | Authentication secret |
 | `device_name` | x | x | Device registered on the remote service |
 
-The system (Widevine/PlayReady) is inferred: `device_type` or a hosted client (`decryptlabs`, `analchrome`, see below) = Widevine, a `device_name` starting with `SL` = PlayReady, no `device_type` = PlayReady. Set `system = "widevine"` / `"playready"` to force it.
+The system (Widevine/PlayReady/FairPlay) is inferred: `device_type` or a hosted client (`decryptlabs`, `prism`, see below) = Widevine, a `device_name` starting with `SL` or `scheme = "sl2k"` = PlayReady, no `device_type` = PlayReady, and `prism` with `backend = "mac"` / `scheme = "fr"` (or `prism_safari`) = FairPlay. Set `system = "widevine"` / `"playready"` / `"fairplay"` to force it.
 
 ### In-memory local CDMs (`DRM.local_cdm`)
 

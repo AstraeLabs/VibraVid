@@ -36,8 +36,8 @@ def validate_local_cdm(cfg: dict) -> str | None:
         return "the block is empty"
 
     system = str(cfg.get("system", "playready")).lower()
-    if system not in ("playready", "widevine"):
-        return f"system '{system}' is not supported (local_cdm is Widevine or PlayReady only)"
+    if system not in ("playready", "widevine", "fairplay"):
+        return f"system '{system}' is not supported (local_cdm supports Widevine, PlayReady, or FairPlay)"
 
     path, loader = _expand(cfg.get("path")), _expand(cfg.get("loader"))
     if loader:
@@ -46,6 +46,9 @@ def validate_local_cdm(cfg: dict) -> str | None:
         if path and not os.path.exists(path):
             return f"path '{path}' does not exist"
         return None
+
+    if system == "fairplay":
+        return "'loader' is required for a FairPlay local CDM (a Python module defining load_device())"
 
     if not path:
         return "'path' is required (a .wvd/.prd file, or a folder with the raw identity files)"
@@ -133,6 +136,12 @@ def describe_local_cdm(cfg: dict) -> dict:
     """Name and security level of a local CDM block, read from the device itself (``{"error": ...}`` when it does not load)."""
     try:
         device = build_local_device(cfg)
+        system = str(cfg.get("system", "playready")).lower()
+        if system == "fairplay":
+            name = getattr(device, "name", None) or cfg.get("id") or "FairPlay"
+            level = getattr(device, "security_level", None)
+            return {"name": str(name), "type": "FPS", "security_level": int(level) if level is not None else None}
+        
         name = device.get_name() if hasattr(device, "get_name") else getattr(getattr(device, "type", None), "name", None)
         return {"name": str(name or cfg.get("id") or ""), "type": None, "security_level": int(device.security_level)}
     except Exception as e:

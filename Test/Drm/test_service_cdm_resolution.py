@@ -390,3 +390,20 @@ def test_a_key_of_an_unused_kid_is_shown_without_the_star(capsys):
     assert out.count("*cdm") == 1
     assert out.index(used) < out.index("*cdm") < out.index(extra)
     assert out.count("cdm") == 2
+
+
+def test_fairplay_remote_cdm_resolution_and_manager_spec(manager_env):
+    fp_cfg = {"host": "https://prism.example.com", "secret": "", "backend": "mac", "scheme": "fr"}
+    manager_env("prism_safari", registry={**REGISTRY, "prism_safari": fp_cfg})
+    resolved = resolve_cdm("mysite")
+    assert resolved.fairplay_remote == {**fp_cfg, "id": "prism_safari"}
+    assert resolved.fairplay_origin == "login.toml 'mysite'"
+    assert resolved.widevine_remote is None and resolved.playready_remote is None
+
+    mgr = DRMManager.for_site("mysite")
+    assert mgr.fairplay_remote_cdm_api == {**fp_cfg, "id": "prism_safari"}
+    assert mgr.cdm_label("fairplay") == "prism_safari FR"
+    _, fp_spec = mgr.cdm_spec("fairplay")
+    assert fp_spec["cdm_remote_api"] == {**fp_cfg, "id": "prism_safari"}
+    assert fp_spec["cdm_origin"] == "login.toml 'mysite'"
+

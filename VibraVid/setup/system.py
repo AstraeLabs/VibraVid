@@ -295,4 +295,5 @@ def resolve_service_cdm_info(site_name: str | None, height: int | None = None) -
     return {
         "widevine": describe("widevine", chosen.wvd_path, chosen.widevine_remote, read_device_wvd, chosen.widevine_local),
         "playready": describe("playready", chosen.prd_path, chosen.playready_remote, read_device_prd, chosen.playready_local),
+        "fairplay": describe("fairplay", None, chosen.fairplay_remote, None, chosen.fairplay_local),
     }

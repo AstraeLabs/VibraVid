@@ -146,3 +146,12 @@ process = { live_mux = true, live_decrypt = true }
 [deezer]
 arl = ""
 args = ""
+
+[applemusic]
+media_user_token = ""
+mz_at_ssl = ""
+dsid = ""
+guid = ""
+store_front = ""
+cdm = ""
+args = ""

@@ -15,7 +15,7 @@ from ..drm.system import _DRMSystems
 
 logger = logging.getLogger(__name__)
 
-_KNOWN_SCHEMES = {"cenc", "cens", "cbcs", "cbc1"}
+_KNOWN_SCHEMES = {"cenc", "cens", "cbcs", "cbc1", "cbc2"}
 _EMPTY_MEDIA_INFO: dict = {
     "quality": "",
     "height": 0,

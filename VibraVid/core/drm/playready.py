@@ -8,8 +8,8 @@ import os
 from rich.console import Console
 
 from VibraVid.core.decryptor import KeysManager
-from VibraVid.core.drm.cdm.remote.analchrome import AnalChromeCdm
 from VibraVid.core.drm.cdm.remote.decryptlabs import DecryptLabsCdm
+from VibraVid.core.drm.cdm.remote.prism import PrismCdm
 from VibraVid.core.drm.cdm.remote.remote_cdm_api import build_remote_cdm, remote_label
 from VibraVid.core.drm.system import _DRMSystems, accumulate_content_key, cdm_load_line, normalize_kid
 from VibraVid.setup import binary_paths, read_device_prd
@@ -183,15 +183,15 @@ def _get_playready_keys_local_cdm(
                 cdm.set_pssh_b64(pssh, session_id)
                 if kid_info and kid_info != "n/a":
                     cdm.set_required_kids([kid_info], session_id)
-            elif isinstance(cdm, AnalChromeCdm):
+            elif isinstance(cdm, PrismCdm):
                 cdm.set_pssh_b64(pssh, session_id)
             challenge = cdm.get_license_challenge(
                 session_id,
                 pssh_obj.wrm_headers[0],
-                **({"ask_cache": False} if fresh_license and isinstance(cdm, (DecryptLabsCdm, AnalChromeCdm)) else {}),
+                **({"ask_cache": False} if fresh_license and isinstance(cdm, (DecryptLabsCdm, PrismCdm)) else {}),
             )
 
-            if not challenge and isinstance(cdm, (DecryptLabsCdm, AnalChromeCdm)):
+            if not challenge and isinstance(cdm, (DecryptLabsCdm, PrismCdm)):
                 for key_obj in cdm.get_keys(session_id):
                     accumulate_content_key(all_content_keys, extracted_kids, key_obj.key_id.hex, key_obj.key.hex())
                 continue

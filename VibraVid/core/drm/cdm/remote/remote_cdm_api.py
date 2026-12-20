@@ -6,7 +6,12 @@ import re
 from uuid import UUID
 
 DEFAULT_AUTH_HEADER = "x-api-key"
-_KIND_ALIASES = {"custom_api_1": "decryptlabs", "anal_chrome": "analchrome"}
+_KIND_ALIASES = {
+    "custom_api_1": "decryptlabs",
+    "prism_chrome": "prism",
+    "prism_edge": "prism",
+    "prism_safari": "prism",
+}
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _RESERVED_KINDS = {"remote_cdm_api"}
 
@@ -77,6 +82,9 @@ def build_remote_cdm(cfg: dict, system: str):
 
     if client is not None:
         return client.build(cfg, system)
+
+    if system == "fairplay":
+        raise ValueError("FairPlay remote CDM requires a prism remote_cdm block (e.g. id='prism_safari' or type='prism' with scheme='fr')")
 
     if system == "widevine":
         from pywidevine.device import DeviceTypes

@@ -150,13 +150,24 @@ class KeysManager:
 
     @classmethod
     def resolve_fixed_key(
-        cls, encrypted_path: str, detected_kid: str | None, normalized_keys: list[tuple[str, str]]
+        cls,
+        encrypted_path: str,
+        detected_kid: str | None,
+        normalized_keys: list[tuple[str, str]],
+        scheme: str | None = None,
     ) -> list[tuple[str, str]]:
         """For fixed-key streams (all-zero KID) with multiple candidates, refuse to guess.
 
-        `detected_kid` already comes from `flux -d -j`'s `default_kid`.
+        Exception: FairPlay ``cbcs`` / ``cbc2`` streams carry per-``stsd`` ``default_constant_iv``
+        values with an all-zero ``default_kid`` and pass ``IV:KEY`` pairs so ``flux`` matches each
+        segment by IV.
         """
         if not cls.is_zero_kid(detected_kid) or len(normalized_keys) <= 1:
+            return normalized_keys
+
+        if (scheme or "").lower() in ("cbcs", "cbc2") and all(
+            cls._HEX32_RE.match(k) and not cls.is_zero_kid(k) for k, _ in normalized_keys
+        ):
             return normalized_keys
 
         logger.error(f"Fixed-key stream ({encrypted_path}) with multiple candidate keys but no resolvable KID (flux found no matching PSSH either); refusing to guess a key")

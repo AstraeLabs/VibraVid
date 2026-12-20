@@ -158,12 +158,14 @@ class SystemScreen(Screen):
 
         wvd_status = status(chosen and chosen.wvd_path, chosen and chosen.widevine_remote)
         prd_status = status(chosen and chosen.prd_path, chosen and chosen.playready_remote)
+        fps_status = status(None, chosen and chosen.fairplay_remote)
 
         use_cdm = config_manager.config.get_bool("DRM", "use_cdm", default=True)
         vault_url = config_manager.config.get_dict("DRM", "vault", default={}).get("supa", {}).get("url", "")
 
         box.mount(Static(f"[bold cyan]Widevine (WVD):[/] {wvd_status}"))
         box.mount(Static(f"[bold cyan]PlayReady (PRD):[/] {prd_status}"))
+        box.mount(Static(f"[bold cyan]FairPlay (FPS):[/] {fps_status}"))
         box.mount(Static(f"[bold cyan]Local CDM Enabled:[/] {use_cdm}"))
         box.mount(Static(f"[bold cyan]DRM Vault URL:[/] {vault_url or 'None'}"))
 

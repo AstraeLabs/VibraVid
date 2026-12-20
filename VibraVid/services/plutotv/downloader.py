@@ -6,6 +6,7 @@ import os
 from rich.console import Console
 
 from VibraVid.core.downloader import DASH_Downloader, HLS_Downloader
+from VibraVid.core.downloader.drm_keys import resolve_service_drm
 from VibraVid.core.drm.system import DRMType
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.services._base import (
@@ -17,7 +18,6 @@ from VibraVid.services._base import (
 )
 from VibraVid.services._base.tv_display_manager import map_episode_path, map_movie_path
 from VibraVid.services._base.tv_download_manager import process_episode_download, process_season_selection
-from VibraVid.setup import resolve_cdm
 from VibraVid.utils import config_manager, start_message
 from VibraVid.utils.http_client import create_client, get_headers
 
@@ -37,15 +37,12 @@ extension_output = config_manager.config.get("PROCESS", "extension")
 
 
 def _pick_drm() -> str:
-    """PlayReady by default; Widevine when only the Widevine CDM was chosen on purpose (``--cdm`` / login.toml / config.toml, not ``search``)."""
-    chosen = resolve_cdm(context_tracker.site_name)
-
-    def explicit(origin: str | None) -> bool:
-        return bool(origin) and origin != "search"
-
-    if explicit(chosen.widevine_origin) and not explicit(chosen.playready_origin):
-        return DRMType.WIDEVINE
-    return DRMType.PLAYREADY
+    """PlayReady by default; Widevine when only the Widevine CDM was chosen on purpose."""
+    return resolve_service_drm(
+        context_tracker.site_name,
+        supported=(DRMType.PLAYREADY, DRMType.WIDEVINE),
+        default=DRMType.PLAYREADY,
+    )
 
 
 def _download(content_id: str, content_ids: dict, output_path: str):

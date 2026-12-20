@@ -172,10 +172,13 @@ class ServiceCdm:
     prd_path: str | None = None
     widevine_remote: dict | None = None
     playready_remote: dict | None = None
+    fairplay_remote: dict | None = None
     playready_local: dict | None = None
     widevine_local: dict | None = None
+    fairplay_local: dict | None = None
     widevine_origin: str | None = None
     playready_origin: str | None = None
+    fairplay_origin: str | None = None
 
 
 def get_remote_cdm_registry() -> dict:
@@ -197,7 +200,7 @@ def get_local_cdm_registry() -> dict:
 def remote_cdm_system(cfg: dict) -> str:
     """Which DRM system a remote CDM block serves: an explicit ``system`` key wins, otherwise it is inferred."""
     explicit = str(cfg.get("system", "")).lower()
-    if explicit in ("widevine", "playready"):
+    if explicit in ("widevine", "playready", "fairplay"):
         return explicit
 
     device_type = str(cfg.get("device_type", cfg.get("Device Type", ""))).upper()
@@ -341,7 +344,12 @@ def _apply_cdm_entry(entry: str, origin: str, short: str, registry: dict, result
             raise FileNotFoundError(message)
         system = str(local_cfg.get("system", "playready")).lower()
         if system not in filled:
-            fill(system, "playready_local" if system == "playready" else "widevine_local", {**local_cfg, "id": entry})
+            local_field = {
+                "widevine": "widevine_local",
+                "playready": "playready_local",
+                "fairplay": "fairplay_local",
+            }[system]
+            fill(system, local_field, {**local_cfg, "id": entry})
         return
 
     remote_cfg = registry.get(entry)
@@ -359,7 +367,12 @@ def _apply_cdm_entry(entry: str, origin: str, short: str, registry: dict, result
         return
 
     remote_cfg = {**{k: v for k, v in remote_cfg.items() if k != "system"}, "id": entry}
-    fill(system, "widevine_remote" if system == "widevine" else "playready_remote", remote_cfg)
+    remote_field = {
+        "widevine": "widevine_remote",
+        "playready": "playready_remote",
+        "fairplay": "fairplay_remote",
+    }[system]
+    fill(system, remote_field, remote_cfg)
 
 
 def _cdm_levels(site_name: str | None) -> list[tuple[str, str, object]]:

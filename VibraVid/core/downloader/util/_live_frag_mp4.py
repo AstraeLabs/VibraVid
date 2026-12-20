@@ -95,6 +95,11 @@ class LiveFragMp4Decryptor:
             self._decided = "abandon"
             return
 
+        if (scheme or "").lower() in ("cbcs", "cbc2") and (not kid or KeysManager.is_zero_kid(kid)):
+            # FairPlay zero-KID streams rely on progressive flux decryption (external IV / per-stsd constant IV).
+            self._decided = "abandon"
+            return
+
         resolved_key = None
         if kid and not KeysManager.is_zero_kid(kid):
             from VibraVid.core.drm.key_fallback import KeyFallback

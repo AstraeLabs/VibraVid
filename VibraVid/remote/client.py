@@ -231,7 +231,12 @@ def make_license_request_fn(client: RemoteClient, session_id: str, index: int, d
     """The ``license_request_fn`` the downloaders call instead of POSTing to the license server themselves."""
     def request(challenge: bytes, item: dict):
         kind = f"{(item or {}).get('type', '')} {default_drm or ''}".lower()
-        drm = "PR" if ("playready" in kind or " pr" in f" {kind}") else "WV"
+        if "playready" in kind or " pr" in f" {kind}":
+            drm = "PR"
+        elif "fairplay" in kind or " fp" in f" {kind}":
+            drm = "FP"
+        else:
+            drm = "WV"
         return client.license(session_id, index, drm, challenge, item)
 
     return request

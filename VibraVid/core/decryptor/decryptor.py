@@ -591,7 +591,7 @@ class Decryptor:
                     shutil.copy(encrypted_path, output_path)
                     return True
 
-            norm_keys = KeysManager.resolve_fixed_key(encrypted_path, kid, norm_keys)
+            norm_keys = KeysManager.resolve_fixed_key(encrypted_path, kid, norm_keys, scheme=scheme)
             if not norm_keys:
                 logger.error("No valid keys available for decryption")
                 return False
@@ -669,7 +669,7 @@ class Decryptor:
                 )
                 return False
 
-            norm_keys = KeysManager.resolve_fixed_key(first_chunk, kid, norm_keys)
+            norm_keys = KeysManager.resolve_fixed_key(first_chunk, kid, norm_keys, scheme=scheme)
             if not norm_keys:
                 logger.info(f"no usable key after resolve_fixed_key for KID {(kid or '-')[:16]}...; using the regular merge + decrypt")
                 return False

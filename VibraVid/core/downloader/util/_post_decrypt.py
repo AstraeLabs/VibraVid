@@ -58,16 +58,15 @@ class PostDownloadDecryptor:
             logger.info(f"PostDownloadDecryptor: encryption found (scheme={scheme}, kid={kid}) — starting decryption.")
 
             key_fallback = None
-            if kid:
-                if not KeysManager.is_zero_kid(kid):
-                    from VibraVid.core.drm.key_fallback import KeyFallback
-                    from VibraVid.core.drm.manager import DRMManager
+            if kid and not KeysManager.is_zero_kid(kid):
+                from VibraVid.core.drm.key_fallback import KeyFallback
+                from VibraVid.core.drm.manager import DRMManager
 
-                    mgr = DRMManager()
-                    resolved = mgr.resolve_flat_key(kid, pssh, key, drm_type=scheme or "mp4")
-                    if resolved:
-                        key = resolved[0]
-                    key_fallback = KeyFallback.for_flat(kid, pssh, scheme or "mp4", drm_manager=mgr)
+                mgr = DRMManager()
+                resolved = mgr.resolve_flat_key(kid, pssh, key, drm_type=scheme or "mp4")
+                if resolved:
+                    key = resolved[0]
+                key_fallback = KeyFallback.for_flat(kid, pssh, scheme or "mp4", drm_manager=mgr)
                 self._warn_if_kid_missing(kid, key)
 
             ok = decryptor.decrypt(

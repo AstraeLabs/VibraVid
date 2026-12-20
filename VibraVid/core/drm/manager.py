@@ -21,6 +21,7 @@ from VibraVid.utils.vault import (
 from VibraVid.utils.vault._url_utils import clean_license_url
 from VibraVid.utils.vault.universal import CUSTOM_PROTOCOL, resolve_vault_protocol
 
+from .fairplay import get_fairplay_keys
 from .playready import get_playready_keys
 from .system import normalize_kid
 from .widevine import get_widevine_keys
@@ -81,16 +82,20 @@ class DRMManager:
         playready_device_path: str = None,
         widevine_remote_cdm_api: dict = None,
         playready_remote_cdm_api: dict = None,
+        fairplay_remote_cdm_api: dict = None,
     ):
         """Initialize DRM Manager with CDM paths and database connections."""
         self.widevine_device_path = widevine_device_path
         self.playready_device_path = playready_device_path
         self.widevine_remote_cdm_api = widevine_remote_cdm_api
         self.playready_remote_cdm_api = playready_remote_cdm_api
+        self.fairplay_remote_cdm_api = fairplay_remote_cdm_api
         self.widevine_cdm_origin: str | None = None  # why this CDM was picked, printed with the key request
         self.playready_cdm_origin: str | None = None
+        self.fairplay_cdm_origin: str | None = None
         self.widevine_local_cdm: dict | None = None  # a DRM.local_cdm block: built in memory instead of widevine_device_path
         self.playready_local_cdm: dict | None = None
+        self.fairplay_local_cdm: dict | None = None
         self._cdm_site: str | None = None
         self._cdm_auto = False  # True when built by for_site(): select_cdm() may swap the CDM
         self._vaults: list[object] = self._build_vaults()
@@ -115,14 +120,24 @@ class DRMManager:
         self.playready_device_path = chosen.prd_path
         self.widevine_remote_cdm_api = chosen.widevine_remote
         self.playready_remote_cdm_api = chosen.playready_remote
+        self.fairplay_remote_cdm_api = chosen.fairplay_remote
         self.widevine_cdm_origin = chosen.widevine_origin
         self.playready_cdm_origin = chosen.playready_origin
+        self.fairplay_cdm_origin = chosen.fairplay_origin
         self.widevine_local_cdm = chosen.widevine_local
         self.playready_local_cdm = chosen.playready_local
+        self.fairplay_local_cdm = chosen.fairplay_local
 
     def cdm_label(self, system: str) -> str | None:
-        """Short name of the CDM picked for *system* ("widevine" / "playready"): remote id, ``local:<id>`` or device file name."""
+        """Short name of the CDM picked for *system* ("widevine" / "playready" / "fairplay"): remote id, ``local:<id>`` or device file name."""
         from VibraVid.core.drm.cdm.remote.remote_cdm_api import remote_label
+
+        if system == "fairplay":
+            if self.fairplay_remote_cdm_api:
+                return remote_label(self.fairplay_remote_cdm_api)
+            if self.fairplay_local_cdm:
+                return f"local:{self.fairplay_local_cdm.get('id', '?')}"
+            return None
 
         prefix = "widevine" if system == "widevine" else "playready"
         path = self.widevine_device_path if prefix == "widevine" else self.playready_device_path
@@ -209,13 +224,18 @@ class DRMManager:
     def _announce_bypass(self, all_kids: list[str], base_license_url: str, pssh_val: str, drm_type: str) -> dict[str, list[str]]:
         """When the cache is bypassed, query every configured vault only to report which cached keys would have been used, without actually using them."""
         bypassed: dict[str, list[str]] = {}
-        if not all_kids or not self._vaults:
+        if not self._vaults or (not all_kids and not pssh_val):
             return bypassed
 
         for vdb in self._vaults:
             name = vdb.name
             try:
-                keys = list(vdb.get_keys_by_kids(base_license_url or None, all_kids, pssh_val) or [])
+                if all_kids:
+                    keys = list(vdb.get_keys_by_kids(base_license_url or None, all_kids, pssh_val) or [])
+                elif pssh_val:
+                    keys = list(vdb.get_keys_by_pssh(base_license_url or "generic", pssh_val) or [])
+                else:
+                    keys = []
             except Exception as e:
                 logger.debug(f"Bypass announce lookup failed for {name} vault (non-fatal): {e}")
                 continue
@@ -226,6 +246,39 @@ class DRMManager:
                 bypassed.setdefault(name, []).append(k)
 
         return bypassed
+
+    def _db_lookup_by_pssh(
+        self, pssh_val: str, base_license_url: str, drm_type: str
+    ) -> tuple[list[str], str | None, dict[str, str]]:
+        """Query vaults in priority order by PSSH/URI when KIDs are not declared upfront (e.g. FairPlay skd://)."""
+        found_keys: list[str] = []
+        source = None
+        kid_flags: dict[str, str] = {}
+
+        if not pssh_val or not base_license_url or not self._vaults:
+            return found_keys, source, kid_flags
+
+        for vdb in self._vaults:
+            name = vdb.name
+            logger.info(f"Querying {name} DB for {drm_type} PSSH={pssh_val}")
+            try:
+                keys = list(vdb.get_keys_by_pssh(base_license_url, pssh_val) or [])
+            except Exception as e:
+                logger.debug(f"PSSH lookup failed for {name} vault (non-fatal): {e}")
+                continue
+
+            kid_flags.update(getattr(vdb, "last_key_flags", None) or {})
+            bad = [k for k in keys if set(k.split(":", 1)[1] if ":" in k else "") <= {"0"}]
+            if bad:
+                logger.warning(f"{name} DB returned {len(bad)} all-zero (unusable) {drm_type} key(s) — ignoring")
+                keys = [k for k in keys if k not in bad]
+
+            if keys:
+                found_keys.extend(keys)
+                source = name
+                break
+
+        return found_keys, source, kid_flags
 
     def _missing_kids(self, all_kids: list[str], found_keys: list[str]) -> list[str]:
         """Return list of KIDs that are in all_kids but not yet covered by found_keys."""
@@ -288,14 +341,17 @@ class DRMManager:
     def _cdm_extract(self, pssh_list: list[dict], license_url: str, kids: list[str], cdm_fn, cdm_kwargs: dict, drm_type: str, extras_out: list[str] | None = None) -> list[str]:
         """Call the CDM backend to extract keys for the given KID(s) from the PSSH(s); the keys of other KIDs are not returned (so never stored), only appended to *extras_out* to be shown."""
         missing_pssh_list = [item for item in pssh_list if normalize_kid(item.get("kid", "")) in kids] or pssh_list  # safety: if filtering gives empty, use full list
-        logger.info(f"{drm_type} CDM extraction for {len(kids)} missing KID(s): {kids}")
+        logger.info(f"{drm_type} CDM extraction for {len(kids)} missing KID(s): {kids}" if kids else f"{drm_type} CDM extraction for {len(missing_pssh_list)} PSSH/URI item(s)")
         cdm_result = cdm_fn(missing_pssh_list, license_url, **cdm_kwargs)
         if not cdm_result:
             return []
 
-        # Keep only the KID(s) we actually asked the CDM to resolve for this PSSH.
+        # Keep only the KID(s) we actually asked the CDM to resolve for this PSSH (or all when KIDs were not known upfront, e.g. FairPlay).
         cdm_keys = cdm_result.get_keys_list()
         requested_kids = set(kids)
+        if not requested_kids:
+            return cdm_keys
+        
         filtered_cdm_keys = [k for k in cdm_keys if k.split(":", 1)[0].strip().lower() in requested_kids]
         dropped = len(cdm_keys) - len(filtered_cdm_keys)
         
@@ -478,19 +534,31 @@ class DRMManager:
                 logger.warning(msg)
                 console.print(f"[bold yellow]WARNING: {msg}[/bold yellow]")
 
-        # Step 1: vault lookup with license_url
+        # Step 1: vault lookup with license_url (by KIDs when known, or by PSSH/URI when KIDs are unknown e.g. FairPlay)
         vault_keys: list[str] = []
         vault_source = None
+        kid_flags: dict[str, str] = {}
 
-        if self._vaults and base_license_url and resolve_kids and not bypass:
-            found_keys, vault_source, kid_flags = self._db_lookup(resolve_kids, base_license_url, drm_type, pssh_val)
+        if self._vaults and base_license_url and not bypass:
+            if resolve_kids:
+                found_keys, vault_source, kid_flags = self._db_lookup(resolve_kids, base_license_url, drm_type, pssh_val)
+            elif pssh_val:
+                found_keys, vault_source, kid_flags = self._db_lookup_by_pssh(pssh_val, base_license_url, drm_type)
+            else:
+                found_keys = []
             vault_keys = list(set(found_keys))
 
             if vault_keys:
                 self._store_keys(vault_keys, drm_type, base_license_url, pssh_val, kid_to_label, source=vault_source)
 
-            if set(resolve_kids).issubset({k.split(":")[0].strip().lower() for k in vault_keys}):
+            all_covered = (
+                set(resolve_kids).issubset({k.split(":")[0].strip().lower() for k in vault_keys})
+                if resolve_kids
+                else bool(vault_keys)
+            )
+            if all_covered:
                 logger.info(f"{drm_type} keys found in vault(s): {len(vault_keys)} key(s)")
+                req_kids = set(all_kids) or {k.split(":")[0].strip().lower() for k in vault_keys}
                 self._display_keys(
                     vault_keys,
                     vault_keys,
@@ -498,19 +566,29 @@ class DRMManager:
                     pssh_val,
                     vault_source,
                     header=not manual_keys,
-                    required_kids=set(all_kids),
+                    required_kids=req_kids,
                     kid_flags=kid_flags,
                 )
                 return KeysManager(self._merge_manual(manual_keys, vault_keys))
 
         # Step 2: If no license_url but DRM detected → try generic lookup in database
-        if not license_url and resolve_kids and self._vaults and not bypass:
-            logger.warning(f"DRM detected but missing license_url. Searching database for {len(resolve_kids)} {drm_type} KID(s) using 'generic' lookup")
-            found_keys, vault_source, kid_flags = self._db_lookup(resolve_kids, "generic", drm_type, pssh_val)
+        if not license_url and self._vaults and not bypass and (resolve_kids or pssh_val):
+            if resolve_kids:
+                logger.warning(f"DRM detected but missing license_url. Searching database for {len(resolve_kids)} {drm_type} KID(s) using 'generic' lookup")
+                found_keys, vault_source, kid_flags = self._db_lookup(resolve_kids, "generic", drm_type, pssh_val)
+            else:
+                logger.warning(f"DRM detected but missing license_url. Searching database for {drm_type} PSSH using 'generic' lookup")
+                found_keys, vault_source, kid_flags = self._db_lookup_by_pssh(pssh_val, "generic", drm_type)
             vault_keys = list(set(found_keys))
 
-            if vault_keys and set(resolve_kids).issubset({k.split(":")[0].strip().lower() for k in vault_keys}):
+            all_covered = (
+                set(resolve_kids).issubset({k.split(":")[0].strip().lower() for k in vault_keys})
+                if resolve_kids
+                else bool(vault_keys)
+            )
+            if vault_keys and all_covered:
                 logger.info(f"{drm_type} keys found in vault(s) via generic lookup: {len(vault_keys)} key(s)")
+                req_kids = set(all_kids) or {k.split(":")[0].strip().lower() for k in vault_keys}
                 self._display_keys(
                     vault_keys,
                     vault_keys,
@@ -518,7 +596,7 @@ class DRMManager:
                     pssh_val,
                     vault_source,
                     header=not manual_keys,
-                    required_kids=set(all_kids),
+                    required_kids=req_kids,
                     kid_flags=kid_flags,
                 )
                 return KeysManager(self._merge_manual(manual_keys, vault_keys))
@@ -526,15 +604,16 @@ class DRMManager:
             elif vault_keys:
                 logger.warning(f"Found {len(vault_keys)} {drm_type} key(s) but not all KIDs covered. Partial match: {vault_keys}")
 
-        # Step 3: CDM extraction — only for KIDs not already covered by vault
+        # Step 3: CDM extraction — only for KIDs not already covered by vault (or PSSH-only flows like FairPlay)
         if USE_CDM:
             try:
                 vault_covered = {k.split(":")[0].strip().lower() for k in vault_keys}
                 missing_kids = [kid for kid in resolve_kids if kid not in vault_covered]
+                needs_pssh_cdm = not resolve_kids and bool(pssh_list) and not vault_keys
 
                 cdm_keys: list[str] = []
                 extra_keys: list[str] = []
-                if missing_kids:
+                if missing_kids or needs_pssh_cdm:
                     cdm_kwargs = {**cdm_kwargs, "key": None} if manual_keys else cdm_kwargs
                     cdm_keys = self._cdm_extract(pssh_list, license_url, missing_kids, cdm_fn, cdm_kwargs, drm_type, extras_out=extra_keys)
 
@@ -545,7 +624,8 @@ class DRMManager:
                     # Merge: vault keys + CDM keys
                     all_keys = list({k.split(":")[0]: k for k in vault_keys + cdm_keys}.values())
                     logger.info(f"{drm_type} CDM extraction successful: {len(cdm_keys)} new key(s), {len(all_keys)} total")
-                    self._store_keys(all_keys, drm_type, base_license_url, pssh_val, kid_to_label, source=None)
+                    self._store_keys(all_keys, drm_type, base_license_url or "generic", pssh_val, kid_to_label, source=None)
+                    req_kids = set(all_kids) or {k.split(":")[0].strip().lower() for k in all_keys}
                     self._display_keys(
                         all_keys,
                         vault_keys,
@@ -554,7 +634,7 @@ class DRMManager:
                         vault_source,
                         header=False,
                         default_label="cdm",
-                        required_kids=set(all_kids),
+                        required_kids=req_kids,
                     )
                     show_extra_keys()
 
@@ -566,7 +646,7 @@ class DRMManager:
                             pssh_val,
                             vault_name,
                             header=False,
-                            required_kids=set(all_kids),
+                            required_kids=req_kids,
                             tag_suffix=BYPASS_TAG_SUFFIX,
                         )
                     
@@ -654,7 +734,7 @@ class DRMManager:
         license_certificate: str = None,
         license_request_fn=None,
     ):
-        """(cdm_fn, cdm_kwargs) for *drm_type*; FairPlay has no CDM backend, so its cdm_fn returns nothing."""
+        """(cdm_fn, cdm_kwargs) for *drm_type* ("widevine", "playready", or "fairplay")."""
         if drm_type == "widevine":
             return get_widevine_keys, dict(
                 cdm_device_path=self.widevine_device_path,
@@ -680,16 +760,39 @@ class DRMManager:
                 cdm_origin=self.playready_cdm_origin,
                 fresh_license=self._bypass_cache(),
             )
+        if drm_type == "fairplay":
+            return get_fairplay_keys, dict(
+                cdm_remote_api=self.fairplay_remote_cdm_api,
+                cdm_local=self.fairplay_local_cdm,
+                headers=headers,
+                key=key,
+                license_data=license_data,
+                license_certificate=license_certificate,
+                license_request_fn=license_request_fn,
+                cdm_origin=self.fairplay_cdm_origin,
+                fresh_license=self._bypass_cache(),
+            )
         return (lambda *args, **kwargs: None), {}
 
     def get_fp_keys(
         self,
         pssh_list: list[dict],
         license_url: str,
+        headers: dict = None,
         key: str = None,
+        license_data: dict = None,
+        license_certificate: bytes | str = None,
+        license_request_fn=None,
     ):
-        """Get FairPlay keys — vault lookup only, no CDM (there is no FairPlay CDM backend)."""
-        cdm_fn, cdm_kwargs = self.cdm_spec("fairplay")
+        """Get FairPlay keys (vault lookup + configured FairPlay remote CDM)."""
+        cdm_fn, cdm_kwargs = self.cdm_spec(
+            "fairplay",
+            headers=headers,
+            key=key,
+            license_data=license_data,
+            license_certificate=license_certificate,
+            license_request_fn=license_request_fn,
+        )
         return self._resolve_keys(pssh_list, license_url, "fairplay", cdm_fn=cdm_fn, cdm_kwargs=cdm_kwargs, key=key)
 
     def get_pr_keys(

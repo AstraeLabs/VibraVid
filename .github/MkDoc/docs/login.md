@@ -118,6 +118,24 @@ refresh_token = "<refresh_token>"
 ```toml
 [deezer]
 arl = "<arl cookie value>"
+```
+
+---
+
+## Apple Music
+
+```toml
+[applemusic]
+media_user_token = "<media-user-token cookie value>"
+mz_at_ssl = "<mz_at_ssl-<dsid> cookie value>"
+dsid = "<x-dsid>"
+guid = "<device guid>"
+store_front = "143450-7,42"
+cdm = "prism_safari"
+args = ""   # optional, e.g. "--quality atmos" or "--quality lossless" (default)
+```
+
+Requires a FairPlay remote CDM block (e.g. `[DRM.remote_cdm.prism_safari]` in `Conf/config.toml`) selected via `cdm = "prism_safari"` (or `--cdm prism_safari`).
 
 ---
 

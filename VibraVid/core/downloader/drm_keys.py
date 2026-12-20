@@ -11,6 +11,86 @@ from VibraVid.core.utils.resolution import stream_height
 
 logger = logging.getLogger(__name__)
 _DRM_TYPE_NAMES = {DRMType.WIDEVINE: "widevine", DRMType.PLAYREADY: "playready", DRMType.FAIRPLAY: "fairplay"}
+_DRM_ALIASES = {
+    "wv": DRMType.WIDEVINE,
+    "widevine": DRMType.WIDEVINE,
+    "pr": DRMType.PLAYREADY,
+    "playready": DRMType.PLAYREADY,
+    "fr": DRMType.FAIRPLAY,
+    "fp": DRMType.FAIRPLAY,
+    "fairplay": DRMType.FAIRPLAY,
+}
+
+
+def normalize_drm_choice(value: str | None) -> str | None:
+    """Normalize a DRM selector ('wv'/'widevine'/'pr'/'playready'/'fr'/'fp'/'fairplay') to a DRMType constant."""
+    if not value:
+        return None
+    s = str(value).strip().lower()
+    if s in _DRM_ALIASES:
+        return _DRM_ALIASES[s]
+    upper = s.upper()
+    if upper in _DRM_TYPE_NAMES:
+        return upper
+    return None
+
+
+def resolve_service_drm(
+    site_name: str | None = None,
+    *,
+    supported: tuple[str, ...] = (DRMType.PLAYREADY, DRMType.WIDEVINE),
+    default: str | None = None,
+    explicit: str | None = None,
+    option_keys: tuple[str, ...] = ("drm_type", "drm"),
+) -> str:
+    """Pick the DRMType for a service in one place.
+
+    Precedence:
+      1. *explicit* value or CLI option from ``context_tracker.site_options`` (when in *supported*).
+      2. Sole explicitly configured CDM system (``--cdm`` / ``login.toml`` / ``config.toml``, ignoring ``search``) in *supported*.
+      3. *default* (or the first entry of *supported*).
+    """
+    if not supported:
+        return default or DRMType.PLAYREADY
+
+    fallback = default if default in supported else supported[0]
+
+    raw = explicit
+    if not raw or site_name is None:
+        from VibraVid.core.ui.tracker import context_tracker
+
+        if not raw:
+            opts = getattr(context_tracker, "site_options", None) or {}
+            for key in option_keys:
+                if opts.get(key):
+                    raw = opts[key]
+                    break
+        if site_name is None:
+            site_name = getattr(context_tracker, "site_name", None)
+
+    chosen_explicit = normalize_drm_choice(raw)
+    if chosen_explicit and chosen_explicit in supported:
+        return chosen_explicit
+
+    try:
+        from VibraVid.setup.device_install import resolve_cdm
+
+        chosen = resolve_cdm(site_name)
+        explicit_systems = [
+            drm_code
+            for drm_code, origin in (
+                (DRMType.WIDEVINE, getattr(chosen, "widevine_origin", None)),
+                (DRMType.PLAYREADY, getattr(chosen, "playready_origin", None)),
+                (DRMType.FAIRPLAY, getattr(chosen, "fairplay_origin", None)),
+            )
+            if drm_code in supported and origin and origin != "search"
+        ]
+        if len(explicit_systems) == 1:
+            return explicit_systems[0]
+    except Exception:
+        pass
+
+    return fallback
 
 
 def effective_manual_key(key: Any) -> Any:
@@ -113,7 +193,18 @@ def fetch_drm_keys(
         )
 
     if fairplay and effective_pref == DRMType.FAIRPLAY and drm_psshs.get(DRMType.FAIRPLAY):
-        keys = _resolve("FairPlay", lambda: drm_manager.get_fp_keys(drm_psshs[DRMType.FAIRPLAY], license_url, key=key))
+        keys = _resolve(
+            "FairPlay",
+            lambda: drm_manager.get_fp_keys(
+                drm_psshs[DRMType.FAIRPLAY],
+                license_url,
+                headers=license_headers,
+                key=key,
+                license_data=license_data,
+                license_certificate=license_certificate,
+                license_request_fn=license_request_fn,
+            ),
+        )
 
     if manual_key_fallback and not keys and key:
         keys = manual_keys(key)
@@ -121,20 +212,34 @@ def fetch_drm_keys(
     return keys or []
 
 def warn_unused_cli_cdm(drm_manager, drm_type: str) -> None:
-    """Say so when ``--cdm`` only picked a CDM for the other DRM system than the one this download uses (e.g. a Widevine-only CDM on a PlayReady service)."""
+    """Say so when ``--cdm`` only picked a CDM for another DRM system than the one this download uses (e.g. a Widevine-only CDM on a PlayReady service)."""
     from VibraVid.setup import CLI_ORIGIN
 
-    names = {DRMType.WIDEVINE: ("widevine", "Widevine"), DRMType.PLAYREADY: ("playready", "PlayReady")}
+    names = {
+        DRMType.WIDEVINE: ("widevine", "Widevine"),
+        DRMType.PLAYREADY: ("playready", "PlayReady"),
+        DRMType.FAIRPLAY: ("fairplay", "FairPlay"),
+    }
     if drm_manager is None or drm_type not in names or getattr(drm_manager, "_cli_cdm_warned", False):
         return
 
     used, used_name = names[drm_type]
-    other, other_name = names[DRMType.PLAYREADY if drm_type == DRMType.WIDEVINE else DRMType.WIDEVINE]
     used_origin = str(getattr(drm_manager, f"{used}_cdm_origin", None) or "")
-    other_origin = str(getattr(drm_manager, f"{other}_cdm_origin", None) or "")
-    if used_origin.startswith(CLI_ORIGIN) or not other_origin.startswith(CLI_ORIGIN):
+    if used_origin.startswith(CLI_ORIGIN):
         return
 
+    other_match = next(
+        (
+            (sys_key, sys_name)
+            for code, (sys_key, sys_name) in names.items()
+            if code != drm_type and str(getattr(drm_manager, f"{sys_key}_cdm_origin", None) or "").startswith(CLI_ORIGIN)
+        ),
+        None,
+    )
+    if other_match is None:
+        return
+
+    other, other_name = other_match
     drm_manager._cli_cdm_warned = True
     label_fn = getattr(drm_manager, "cdm_label", None)
     forced = label_fn(other) if label_fn else None

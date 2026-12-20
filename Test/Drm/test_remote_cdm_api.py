@@ -158,13 +158,13 @@ def test_remote_cdm_wins_over_local_device_and_empty_challenge_skips_license(mon
     assert keys.get_keys_list() == [f"{KID_A}:{KEY_A}"]
 
 
-def test_analchrome_remote_cdm_factory_and_endpoints(monkeypatch):
-    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+def test_prism_remote_cdm_factory_and_endpoints(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import prism as prism_cdm
     from VibraVid.setup.device_install import remote_cdm_system
 
-    assert remote_cdm_system({"id": "analchrome"}) == "widevine"
-    assert not hasattr(analchrome_cdm, "DEFAULT_BRIDGE_URL")
-    assert not hasattr(analchrome_cdm, "DOCKER_CONTAINER_NAME")
+    assert remote_cdm_system({"id": "prism"}) == "widevine"
+    assert not hasattr(prism_cdm, "DEFAULT_BRIDGE_URL")
+    assert not hasattr(prism_cdm, "DOCKER_CONTAINER_NAME")
 
     calls = []
 
@@ -180,14 +180,14 @@ def test_analchrome_remote_cdm_factory_and_endpoints(monkeypatch):
                 return FakeResponse({"status": "ok", "keys": [{"kid": KID_A, "key": KEY_A}]}, 200)
             return FakeResponse({"error": "Not found"}, 404)
 
-    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeSession)
+    monkeypatch.setattr(prism_cdm.requests, "Session", FakeSession)
 
-    cfg = {"id": "analchrome", "host": "https://cdm.example.com/", "secret": "tok"}
+    cfg = {"id": "prism", "host": "https://cdm.example.com/", "secret": "tok"}
     cdm = build_remote_cdm(cfg, "widevine")
-    assert isinstance(cdm, analchrome_cdm.AnalChromeCdm)
+    assert isinstance(cdm, prism_cdm.PrismCdm)
     assert cdm.host == "https://cdm.example.com"
     assert cdm.secret == "tok"
-    assert cfg == {"id": "analchrome", "host": "https://cdm.example.com/", "secret": "tok"}
+    assert cfg == {"id": "prism", "host": "https://cdm.example.com/", "secret": "tok"}
 
     sid = cdm.open()
     cdm.set_service_certificate(sid, None)
@@ -204,20 +204,20 @@ def test_analchrome_remote_cdm_factory_and_endpoints(monkeypatch):
     assert calls[1][1]["session_id"] == "srv-1"
 
     with pytest.raises(ValueError, match="host"):
-        build_remote_cdm({"id": "analchrome", "secret": "tok"}, "widevine")
+        build_remote_cdm({"id": "prism", "secret": "tok"}, "widevine")
 
     with pytest.raises(ValueError, match="does not support system"):
-        build_remote_cdm({"id": "analchrome", "host": "https://cdm.example.com"}, "fairplay")
+        build_remote_cdm({"id": "prism", "host": "https://cdm.example.com"}, "clearkey")
 
 
-def test_analchrome_playready_sl2k_challenge_and_license(monkeypatch):
-    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+def test_prism_playready_sl2k_challenge_and_license(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import prism as prism_cdm
     from VibraVid.setup.device_install import remote_cdm_system
 
-    assert remote_cdm_system({"id": "analchrome_sl2k", "type": "analchrome", "scheme": "sl2k"}) == "playready"
-    assert remote_cdm_system({"id": "analchrome", "backend": "win", "scheme": "l2"}) == "widevine"
-    assert analchrome_cdm.label({"id": "analchrome_sl2k", "scheme": "sl2k"}) == "analchrome_sl2k SL2K"
-    assert analchrome_cdm.label({"id": "analchrome"}) == "analchrome"
+    assert remote_cdm_system({"id": "prism_edge", "type": "prism", "scheme": "sl2k"}) == "playready"
+    assert remote_cdm_system({"id": "prism_chrome", "backend": "win", "scheme": "l2"}) == "widevine"
+    assert prism_cdm.label({"id": "prism_edge", "scheme": "sl2k"}) == "prism_edge SL2K"
+    assert prism_cdm.label({"id": "prism"}) == "prism"
 
     calls = []
 
@@ -231,9 +231,9 @@ def test_analchrome_playready_sl2k_challenge_and_license(monkeypatch):
                 return FakeResponse({"session_id": "srv-1", "challenge": "Q0hBTA=="}, 200)
             return FakeResponse({"status": "ok", "keys": [{"kid": KID_A, "key": KEY_A}]}, 200)
 
-    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeSession)
+    monkeypatch.setattr(prism_cdm.requests, "Session", FakeSession)
 
-    cfg = {"id": "analchrome_sl2k", "type": "analchrome", "host": "https://cdm.example.com", "secret": "tok", "backend": "win", "scheme": "sl2k"}
+    cfg = {"id": "prism_edge", "type": "prism", "host": "https://cdm.example.com", "secret": "tok", "backend": "win", "scheme": "sl2k"}
     cdm = build_remote_cdm(cfg, "playready")
     wrm = '<WRMHEADER version="4.2.0.0"></WRMHEADER>'
 
@@ -251,12 +251,12 @@ def test_analchrome_playready_sl2k_challenge_and_license(monkeypatch):
     cdm.close(sid)
 
     # without backend/scheme in the block a PlayReady build still targets the SL2000 device
-    bare = build_remote_cdm({"id": "analchrome", "host": "https://cdm.example.com"}, "playready")
+    bare = build_remote_cdm({"id": "prism", "host": "https://cdm.example.com"}, "playready")
     assert (bare._backend, bare._scheme) == ("win", "sl2k")
 
 
-def test_analchrome_server_cache_is_asked_for_and_can_be_refused(monkeypatch):
-    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+def test_prism_server_cache_is_asked_for_and_can_be_refused(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import prism as prism_cdm
 
     calls = []
 
@@ -268,8 +268,8 @@ def test_analchrome_server_cache_is_asked_for_and_can_be_refused(monkeypatch):
             calls.append((url, json))
             return FakeResponse({"from_cache_db": True, "keys": [{"kid": KID_A, "key": KEY_A}, {"kid": KID_B, "key": ""}]}, 200)
 
-    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeSession)
-    cfg = {"id": "analchrome", "host": "https://cdm.example.com"}
+    monkeypatch.setattr(prism_cdm.requests, "Session", FakeSession)
+    cfg = {"id": "prism", "host": "https://cdm.example.com"}
 
     cdm = build_remote_cdm(cfg, "widevine")
     sid = cdm.open()
@@ -290,12 +290,12 @@ def test_analchrome_server_cache_is_asked_for_and_can_be_refused(monkeypatch):
 
     # a server that does not answer from cache and a session never asked for a challenge
     fresh = build_remote_cdm(cfg, "widevine")
-    with pytest.raises(analchrome_cdm.InvalidSession):
+    with pytest.raises(prism_cdm.InvalidSession):
         fresh.parse_license(fresh.open(), b"LIC")
 
 
-def test_analchrome_playready_uses_the_pssh_set_for_the_session(monkeypatch):
-    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+def test_prism_playready_uses_the_pssh_set_for_the_session(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import prism as prism_cdm
 
     calls = []
 
@@ -307,14 +307,14 @@ def test_analchrome_playready_uses_the_pssh_set_for_the_session(monkeypatch):
             calls.append(json)
             return FakeResponse({"session_id": "srv-1", "challenge": "Q0hBTA=="}, 200)
 
-    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeSession)
-    pr = build_remote_cdm({"id": "analchrome_sl2k", "type": "analchrome", "host": "https://cdm.example.com", "scheme": "sl2k"}, "playready")
+    monkeypatch.setattr(prism_cdm.requests, "Session", FakeSession)
+    pr = build_remote_cdm({"id": "prism_edge", "type": "prism", "host": "https://cdm.example.com", "scheme": "sl2k"}, "playready")
     sid = pr.open()
     pr.set_pssh_b64("UFNTSA==", sid)
     pr.get_license_challenge(sid, '<WRMHEADER version="4.2.0.0"></WRMHEADER>')
     assert calls[0]["pssh"] == "UFNTSA=="  # the whole PSSH box, which the server needs to know the key ids
 
-    with pytest.raises(analchrome_cdm.InvalidSession):
+    with pytest.raises(prism_cdm.InvalidSession):
         pr.set_pssh_b64("UFNTSA==", b"unknown-session")
 
 
@@ -323,7 +323,10 @@ def test_remote_client_is_picked_from_the_block_id():
     from VibraVid.setup.device_install import remote_cdm_system
 
     assert load_remote_client({"id": "decryptlabs"}).__name__.endswith(".decryptlabs")
-    assert load_remote_client({"id": "AnalChrome"}).__name__.endswith(".analchrome")
+    assert load_remote_client({"id": "Prism"}).__name__.endswith(".prism")
+    assert load_remote_client({"id": "prism_chrome"}).__name__.endswith(".prism")
+    assert load_remote_client({"id": "prism_edge"}).__name__.endswith(".prism")
+    assert load_remote_client({"id": "prism_safari"}).__name__.endswith(".prism")
     assert load_remote_client({"id": "second_account", "type": "decryptlabs"}).__name__.endswith(".decryptlabs")
     assert load_remote_client({"type": "custom_api_1"}).__name__.endswith(".decryptlabs")  # old alias
     assert load_remote_client({"id": "my_widevine"}) is None
@@ -365,22 +368,22 @@ def test_identity_helpers_use_id_and_scheme_not_device_name():
     from VibraVid.setup.device_install import describe_remote_cdm, remote_cdm_system
 
     assert remote_label({"id": "decryptlabs", "scheme": "L3"}) == "decryptlabs L3"
-    assert remote_label({"id": "analchrome"}) == "analchrome"
+    assert remote_label({"id": "prism"}) == "prism"
     assert remote_label({"device_name": "legacy"}) == "legacy"
     assert remote_label({}) == "?"
 
     assert remote_cdm_system({"id": "decryptlabs", "scheme": "SL3"}) == "playready"
     assert remote_cdm_system({"id": "decryptlabs", "scheme": "L1"}) == "widevine"
-    assert remote_cdm_system({"id": "analchrome"}) == "widevine"  # no device_name needed
+    assert remote_cdm_system({"id": "prism"}) == "widevine"  # no device_name needed
 
-    assert describe_remote_cdm({"id": "analchrome"}) == {"name": "analchrome", "type": "CHROME", "security_level": None}
+    assert describe_remote_cdm({"id": "prism"}) == {"name": "prism", "type": "CHROME", "security_level": None}
     assert describe_remote_cdm({"id": "decryptlabs", "scheme": "L1"}) == {"name": "L1", "type": "ANDROID", "security_level": 1}
     assert describe_remote_cdm({"id": "decryptlabs", "scheme": "ChromeCDM"})["type"] == "CHROME"
     assert describe_remote_cdm({"id": "decryptlabs", "scheme": "SL3"})["security_level"] == 3000
 
 
-def test_analchrome_live_service_cert_negotiation_over_license_url(monkeypatch):
-    from VibraVid.core.drm.cdm.remote import analchrome as analchrome_cdm
+def test_prism_live_service_cert_negotiation_over_license_url(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import prism as prism_cdm
 
     cdm_calls = []
     lic_posts = []
@@ -413,16 +416,124 @@ def test_analchrome_live_service_cert_negotiation_over_license_url(monkeypatch):
                 return type("R", (), {"status_code": 200, "headers": {}, "content": b"NAGRA-CERT"})()
             return type("R", (), {"status_code": 200, "headers": {}, "content": b"NAGRA-LIC"})()
 
-    monkeypatch.setattr(analchrome_cdm.requests, "Session", FakeCdmSession)
+    monkeypatch.setattr(prism_cdm.requests, "Session", FakeCdmSession)
     monkeypatch.setattr(widevine, "create_client", lambda headers=None: FakeLicenseClient())
 
     keys = widevine.get_widevine_keys(
         [{"pssh": WV_PSSH, "kid": KID_A, "type": "video"}],
         "https://license.test/nagra",
-        cdm_remote_api={"id": "analchrome", "host": "https://cdm.example.com", "secret": "tok"},
+        cdm_remote_api={"id": "prism", "host": "https://cdm.example.com", "secret": "tok"},
     )
     assert keys is not None and keys.get_keys_list() == [f"{KID_A}:{KEY_A}"]
     assert lic_posts == [("https://license.test/nagra", b"\x08\x04"), ("https://license.test/nagra", b"ENC-CHAL")]
     # the certificate probe is sent to the license server only: the CDM gets the real challenge and the license
     assert [url.rsplit("/", 1)[-1] for url, _ in cdm_calls] == ["challenge", "parse"]
     assert cdm_calls[0][1]["certificate"] == base64.b64encode(b"NAGRA-CERT").decode()
+
+
+def test_prism_fairplay_remote_cdm_factory_and_endpoints(monkeypatch):
+    from VibraVid.core.drm.cdm.remote import prism as prism_cdm
+    from VibraVid.core.drm.cdm.remote.remote_cdm_api import load_remote_client, remote_label
+    from VibraVid.setup.device_install import describe_remote_cdm, remote_cdm_system
+
+    cfg = {
+        "id": "prism_safari",
+        "host": "https://prism.example.com/",
+        "secret": "fp-tok",
+        "backend": "mac",
+        "scheme": "fr",
+    }
+    assert load_remote_client(cfg).__name__.endswith(".prism")
+    assert load_remote_client({"id": "my_fp", "type": "prism", "scheme": "fr"}).__name__.endswith(".prism")
+    assert remote_cdm_system(cfg) == "fairplay"
+    assert remote_cdm_system({"id": "my_fp", "type": "prism", "scheme": "fr"}) == "fairplay"
+    assert remote_label(cfg) == "prism_safari FR"
+    assert describe_remote_cdm(cfg) == {"name": "prism", "type": "FAIRPLAY", "security_level": None}
+
+    calls = []
+
+    class FakeSession:
+        def __init__(self):
+            self.headers = {}
+
+        def post(self, url, json=None, timeout=None):  # noqa: ARG002
+            calls.append(("POST", url, json, dict(self.headers)))
+            if url.endswith("/spc"):
+                return FakeResponse({"status": "ok", "session_id": "fp-1", "spc": base64.b64encode(b"SPC").decode()}, 200)
+            if url.endswith("/ckc"):
+                return FakeResponse({"status": "ok", "key": KEY_A, "iv": KEY_B, "verified": True}, 200)
+            return FakeResponse({"detail": "Not found"}, 404)
+
+        def delete(self, url, timeout=None):  # noqa: ARG002
+            calls.append(("DELETE", url, None, dict(self.headers)))
+            return FakeResponse({"status": "ok", "released": True}, 200)
+
+    monkeypatch.setattr(prism_cdm.requests, "Session", FakeSession)
+
+    cdm = build_remote_cdm(cfg, "fairplay")
+    assert isinstance(cdm, prism_cdm.PrismFairPlayCdm)
+    assert cdm.host == "https://prism.example.com"
+
+    sid = cdm.open()
+    cdm.set_certificate(sid, b"CERT")
+    spc = cdm.get_spc(sid, b"skd://asset")
+    assert spc == b"SPC"
+    key_b, iv_b = cdm.unpack_ckc(sid, b"CKC", kid=KID_A)
+    assert key_b.hex() == KEY_A and iv_b.hex() == KEY_B
+    [fp_key] = cdm.get_keys(sid)
+    assert fp_key.kid.hex == KID_A and fp_key.key.hex() == KEY_A and fp_key.iv.hex() == KEY_B
+    cdm.close(sid)
+
+    assert calls[0][0] == "POST" and calls[0][1] == "https://prism.example.com/spc"
+    assert calls[0][3]["X-API-Key"] == "fp-tok"
+    assert calls[1][0] == "POST" and calls[1][1] == "https://prism.example.com/ckc"
+    assert calls[1][2]["session_id"] == "fp-1"
+
+    p_wv = {"id": "prism_chrome", "host": "https://prism.example.com", "secret": "tok", "backend": "win", "scheme": "l2"}
+    p_pr = {"id": "prism_edge", "host": "https://prism.example.com", "secret": "tok", "backend": "win", "scheme": "sl2k"}
+    assert remote_cdm_system(p_wv) == "widevine" and remote_label(p_wv) == "prism_chrome"
+    assert remote_cdm_system(p_pr) == "playready" and remote_label(p_pr) == "prism_edge SL2K"
+    assert isinstance(build_remote_cdm(p_wv, "widevine"), prism_cdm.PrismCdm)
+    assert isinstance(build_remote_cdm(p_pr, "playready"), prism_cdm.PrismCdm)
+
+
+def test_fairplay_pssh_synthesis_and_tenc_iv_extraction():
+    from VibraVid.core.drm.system import DRMType, _DRMSystems
+    from VibraVid.core.manifest.stream import DRMInfo
+
+    skd = "skd://itunes.apple.com/p1279078304/c6"
+    kid = "43fa5568966e9c41f2ba30995bb28c6e"
+
+    # v1 FairPlay PSSH box carries KID + skd URI and parses cleanly in pywidevine & DRMInfo
+    pssh_v1 = _DRMSystems.build_fairplay_pssh(skd, kid)
+    assert _DRMSystems.extract_skd_from_fairplay_pssh(pssh_v1) == skd
+    parsed = PSSH(pssh_v1)
+    assert parsed.version == 1
+    assert parsed.system_id == UUID(hex=_DRMSystems.FAIRPLAY)
+    assert [k.hex for k in parsed.key_ids] == [kid]
+    assert parsed.init_data == skd.encode("utf-8")
+
+    info = DRMInfo()
+    info.set_pssh(pssh_v1)
+    assert info.get_pssh_for(DRMType.FAIRPLAY) == pssh_v1
+
+    # v0 fallback when KID is absent
+    pssh_v0 = _DRMSystems.build_fairplay_pssh(skd)
+    assert _DRMSystems.extract_skd_from_fairplay_pssh(pssh_v0) == skd
+    assert PSSH(pssh_v0).version == 0
+
+    # MP4 tenc default_constant_IV extraction (cbcs multi-stsd)
+    def _box(fourcc: bytes, payload: bytes) -> bytes:
+        return (8 + len(payload)).to_bytes(4, "big") + fourcc + payload
+
+    iv1 = bytes.fromhex("01fd9a7b55fb7021ec2a7421e38a21f7")
+    iv2 = bytes.fromhex(kid)
+    tenc1 = _box(b"tenc", b"\x01\x00\x00\x00\x00\x00\x01\x00" + b"\x00" * 16 + b"\x10" + iv1)
+    tenc2 = _box(b"tenc", b"\x01\x00\x00\x00\x00\x00\x01\x00" + b"\x00" * 16 + b"\x10" + iv2)
+    enca1 = _box(b"enca", b"\x00" * 28 + _box(b"sinf", _box(b"schi", tenc1)))
+    enca2 = _box(b"enca", b"\x00" * 28 + _box(b"sinf", _box(b"schi", tenc2)))
+    stsd = _box(b"stsd", b"\x00\x00\x00\x00\x00\x00\x00\x02" + enca1 + enca2)
+    moov = _box(b"moov", _box(b"trak", _box(b"mdia", _box(b"minf", _box(b"stbl", stsd)))))
+    assert _DRMSystems.extract_tenc_constant_ivs(moov) == [iv1.hex(), iv2.hex()]
+
+

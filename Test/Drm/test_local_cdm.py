@@ -35,7 +35,104 @@ def test_validate_accepts_widevine(tmp_path):
 
 
 def test_validate_rejects_unknown_system():
-    assert "not supported" in local_cdm.validate_local_cdm({"system": "fairplay", "path": "x"})
+    assert "not supported" in local_cdm.validate_local_cdm({"system": "clearkey", "path": "x"})
+
+
+def test_validate_fairplay_requires_loader_and_accepts_loader(tmp_path):
+    assert "'loader' is required" in local_cdm.validate_local_cdm({"system": "fairplay", "path": "x"})
+    loader = tmp_path / "fp_loader.py"
+    loader.write_text("class _FP:\n    name = 'my_fp'\n    security_level = 1\ndef load_device(path=None):\n    return _FP()\n")
+    assert local_cdm.validate_local_cdm({"system": "fairplay", "loader": str(loader)}) is None
+    desc = local_cdm.describe_local_cdm({"id": "fp_local", "system": "fairplay", "loader": str(loader)})
+    assert desc["name"] == "my_fp" and desc["type"] == "FPS" and desc["security_level"] == 1
+
+
+def test_resolve_picks_named_local_cdm_fairplay(registries, tmp_path):
+    loader = tmp_path / "fp_loader.py"
+    loader.write_text("def load_device(path=None):\n    return object()\n")
+    registries["local"]["fp_local"] = {"system": "fairplay", "loader": str(loader)}
+
+    from VibraVid.core.ui.tracker import context_tracker
+
+    context_tracker.cdm_override = ["fp_local"]
+    try:
+        chosen = resolve_cdm(None)
+    finally:
+        context_tracker.cdm_override = None
+    assert chosen.fairplay_local["id"] == "fp_local" and chosen.fairplay_remote is None
+
+
+def test_keys_manager_resolve_fixed_key_allows_fairplay_cbcs_multi_iv():
+    from VibraVid.core.decryptor import KeysManager
+
+    zero_kid = "0" * 32
+    pairs = [("01" * 16, "aa" * 16), ("02" * 16, "bb" * 16)]
+    assert KeysManager.resolve_fixed_key("track.m4a", zero_kid, pairs, scheme="cbcs") == pairs
+    assert KeysManager.resolve_fixed_key("track.m4a", zero_kid, pairs, scheme="cbc2") == pairs
+    assert KeysManager.resolve_fixed_key("track.m4a", zero_kid, pairs, scheme="cenc") == []
+    assert KeysManager.resolve_fixed_key("track.m4a", zero_kid, pairs) == []
+
+
+def test_drm_manager_get_fp_keys_uses_pssh_vault_before_cdm(monkeypatch):
+    from VibraVid.core.drm import manager as drm_mod
+
+    iv_key = f"{'11' * 16}:{'22' * 16}"
+    skd_uri = "skd://itunes.apple.com/test_track_123"
+    stored: list[tuple[list[str], str, str]] = []
+    cdm_calls = []
+
+    class FakeVault:
+        name = "claudio"
+        position = 1
+        is_connected = True
+        is_writable = True
+        last_key_flags = {}
+
+        def __init__(self, cached):
+            self._cached = cached
+
+        def get_keys_by_pssh(self, license_url, pssh):
+            return list(self._cached) if pssh == skd_uri else []
+
+        def get_keys_by_kids(self, license_url, kids, pssh=None):
+            return []
+
+        def set_keys(self, keys_list, license_url, pssh=None, kid_to_label=None):
+            stored.append((list(keys_list), license_url, pssh))
+            return len(keys_list)
+
+    # 1) Cache hit via get_keys_by_pssh -> CDM is NOT invoked
+    mgr = drm_mod.DRMManager()
+    mgr._vaults = [FakeVault([iv_key])]
+    monkeypatch.setattr(drm_mod, "BYPASS_VAULT_CACHE", False)
+    monkeypatch.setattr(mgr, "cdm_spec", lambda *a, **kw: (lambda *x, **y: cdm_calls.append(1), {}))
+    res = mgr.get_fp_keys(
+        [{"pssh": skd_uri, "uri": skd_uri, "kid": "N/A", "type": "FairPlay"}],
+        license_url="https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/fps",
+        license_certificate=b"cert",
+    )
+    assert res and res.get_keys_list() == [iv_key]
+    assert cdm_calls == []
+
+    # 2) Cache miss -> CDM runs and saves key to vault under (clean license_url, skd_uri)
+    from VibraVid.core.decryptor import KeysManager
+
+    mgr2 = drm_mod.DRMManager()
+    mgr2._vaults = [FakeVault([])]
+    monkeypatch.setattr(drm_mod, "USE_CDM", True)
+    monkeypatch.setattr(
+        mgr2,
+        "cdm_spec",
+        lambda *a, **kw: (lambda *x, **y: (cdm_calls.append(2), KeysManager([iv_key]))[1], {}),
+    )
+    res2 = mgr2.get_fp_keys(
+        [{"pssh": skd_uri, "uri": skd_uri, "kid": "N/A", "type": "FairPlay"}],
+        license_url="https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/fps",
+        license_certificate=b"cert",
+    )
+    assert res2 and res2.get_keys_list() == [iv_key]
+    assert cdm_calls == [2]
+    assert stored == [([iv_key], "https://play.itunes.apple.com", skd_uri)]
 
 
 def test_validate_folder_lists_missing_files(tmp_path):

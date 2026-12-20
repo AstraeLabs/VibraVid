@@ -222,14 +222,26 @@ class HLS_Downloader(BaseDownloader):
                         if label not in labels:
                             labels.append(label)
 
-                    entry = {
-                        "pssh" if dt != DRMType.FAIRPLAY else "uri": entry_pssh,
-                        "kid": kid,
-                        "type": "Widevine"
-                        if dt == DRMType.WIDEVINE
-                        else ("PlayReady" if dt == DRMType.PLAYREADY else "FairPlay"),
-                        "label": label,
-                    }
+                    if dt == DRMType.FAIRPLAY:
+                        fp_pssh = (
+                            _DRMSystems.build_fairplay_pssh(entry_pssh, kid if kid and kid != "N/A" else None)
+                            if str(entry_pssh).lower().startswith("skd:")
+                            else entry_pssh
+                        )
+                        entry = {
+                            "pssh": fp_pssh,
+                            "uri": entry_pssh,
+                            "kid": kid,
+                            "type": "FairPlay",
+                            "label": label,
+                        }
+                    else:
+                        entry = {
+                            "pssh": entry_pssh,
+                            "kid": kid,
+                            "type": "Widevine" if dt == DRMType.WIDEVINE else "PlayReady",
+                            "label": label,
+                        }
 
                     # Services whose license server demands the manifest's own key URI read this in their license_request_fn
                     key_uri = drm.get_key_uri(dt, entry_pssh)
@@ -288,10 +300,18 @@ class HLS_Downloader(BaseDownloader):
                     }
                 )
             for entry in drm_info.get("fairplay", []):
+                uri_val = entry["uri"]
+                kid_val = entry.get("kid", "N/A")
+                fp_pssh = (
+                    _DRMSystems.build_fairplay_pssh(uri_val, kid_val if kid_val and kid_val != "N/A" else None)
+                    if str(uri_val).lower().startswith("skd:")
+                    else uri_val
+                )
                 result[DRMType.FAIRPLAY].append(
                     {
-                        "uri": entry["uri"],
-                        "kid": entry.get("kid", "N/A"),
+                        "pssh": fp_pssh,
+                        "uri": uri_val,
+                        "kid": kid_val,
                         "type": "FairPlay",
                         "key_uri": entry.get("key_uri"),
                     }

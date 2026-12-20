@@ -241,6 +241,101 @@ class _DRMSystems(dict):
         pssh = PSSH.new(system_id=PSSH.SystemId.Widevine, key_ids=[UUID(bytes=bytes.fromhex(kid))])
         return pssh.dumps()
 
+    @staticmethod
+    def build_fairplay_pssh(skd_uri: str, kid_hex: str | None = None) -> str:
+        """Build a standard ISO BMFF FairPlay PSSH box (SystemID 94ce86fb-07ff-4f43-adb8-93d2fa968ca2)."""
+        uri_bytes = str(skd_uri or "").strip().encode("utf-8")
+        system_id = bytes.fromhex(_DRMSystems.FAIRPLAY)
+        kid = normalize_kid(kid_hex) if kid_hex else ""
+        has_kid = len(kid) == 32 and set(kid) <= set("0123456789abcdef") and set(kid) != {"0"}
+
+        if has_kid:
+            version_flags = b"\x01\x00\x00\x00"
+            kid_section = (1).to_bytes(4, "big") + bytes.fromhex(kid)
+        else:
+            version_flags = b"\x00\x00\x00\x00"
+            kid_section = b""
+
+        payload = version_flags + system_id + kid_section + len(uri_bytes).to_bytes(4, "big") + uri_bytes
+        box = (8 + len(payload)).to_bytes(4, "big") + b"pssh" + payload
+        return base64.b64encode(box).decode("ascii")
+
+    @staticmethod
+    def extract_skd_from_fairplay_pssh(pssh_or_uri: str) -> str | None:
+        """Extract the UTF-8 skd:// URI from a FairPlay PSSH box (or return a raw skd:// URI unchanged)."""
+        raw_str = str(pssh_or_uri or "").strip()
+        if not raw_str:
+            return None
+        if raw_str.lower().startswith("skd:"):
+            return raw_str
+        try:
+            data = base64.b64decode(raw_str)
+        except Exception:
+            return None
+        if len(data) < 32 or data[4:8] != b"pssh" or data[12:28].hex() != _DRMSystems.FAIRPLAY:
+            return None
+        version = data[8]
+        offset = 28
+        if version == 1:
+            if offset + 4 > len(data):
+                return None
+            kid_count = int.from_bytes(data[offset : offset + 4], "big")
+            offset += 4 + 16 * kid_count
+        if offset + 4 > len(data):
+            return None
+        data_size = int.from_bytes(data[offset : offset + 4], "big")
+        offset += 4
+        if data_size <= 0 or offset + data_size > len(data):
+            return None
+        try:
+            uri = data[offset : offset + data_size].decode("utf-8").strip()
+            return uri or None
+        except UnicodeDecodeError:
+            return None
+
+    @staticmethod
+    def extract_tenc_constant_ivs(mp4_bytes: bytes) -> list[str]:
+        """Extract 16-byte default_constant_IV values (lowercase 32-hex) from MP4 tenc boxes in stsd order."""
+        if not mp4_bytes:
+            return []
+        ivs: list[str] = []
+        containers = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"sinf", b"schi"}
+        audio_entries = {b"enca", b"mp4a", b"alac", b"ec-3", b"ac-3"}
+
+        def _walk(start: int, end: int) -> None:
+            pos = start
+            while pos + 8 <= end:
+                size = int.from_bytes(mp4_bytes[pos : pos + 4], "big")
+                typ = mp4_bytes[pos + 4 : pos + 8]
+                if size == 1 and pos + 16 <= end:
+                    size = int.from_bytes(mp4_bytes[pos + 8 : pos + 16], "big")
+                    hdr = 16
+                else:
+                    hdr = 8
+                if size < hdr or pos + size > end:
+                    break
+                box_end = pos + size
+                if typ == b"tenc":
+                    payload = mp4_bytes[pos + hdr : box_end]
+                    if len(payload) >= 25 and payload[6] == 1 and payload[7] == 0:
+                        iv_size = payload[24]
+                        if iv_size == 16 and len(payload) >= 41:
+                            iv_hex = payload[25:41].hex()
+                            if iv_hex not in ivs:
+                                ivs.append(iv_hex)
+                elif typ in containers:
+                    _walk(pos + hdr, box_end)
+                elif typ == b"stsd" and pos + hdr + 8 < box_end:
+                    _walk(pos + hdr + 8, box_end)
+                elif typ in audio_entries and pos + hdr + 28 < box_end:
+                    _walk(pos + hdr + 28, box_end)
+                elif typ == b"encv" and pos + hdr + 78 < box_end:
+                    _walk(pos + hdr + 78, box_end)
+                pos = box_end
+
+        _walk(0, len(mp4_bytes))
+        return ivs
+
 
 class DRMType:
     WIDEVINE = "WV"

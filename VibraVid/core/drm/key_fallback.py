@@ -72,7 +72,7 @@ class KeyFallback:
         """CDM fallback needs the CDM enabled, a real DRM type and a way to request a license."""
         return bool(
             _manager.USE_CDM
-            and self.drm_type in ("widevine", "playready")
+            and self.drm_type in ("widevine", "playready", "fairplay")
             and self.pssh_list
             and (self.license_url or self.license_request_fn)
         )

@@ -230,7 +230,7 @@ class MP4FileDownloader:
             report_skipped(DOWNLOADS_OFF, self.path)
             return False
 
-        if (not getattr(self, "raw_file", False) and context_tracker.audio_filter and context_tracker.audio_filter != "all"
+        if (not getattr(self, "raw_file", False) and getattr(self, "media_type", None) != "Song" and context_tracker.audio_filter and context_tracker.audio_filter != "all"
                 and not self._expected_language and self.close_tracking and not context_tracker.manual_tracks):
             raise ValueError("This source provides a combined file without selectable audio tracks. Choose Automatic to download its original audio.")
 
@@ -465,9 +465,11 @@ class MP4FileDownloader:
         self._probe_encrypted = True
         drm_label = "Widevine" if is_widevine else (scheme or "unknown DRM")
 
-        if not kid:
+        from VibraVid.core.decryptor import KeysManager
+
+        if not kid or KeysManager.is_zero_kid(kid):
             if PostDownloadDecryptor.has_keys(self.key):
-                logger.info(f"Probe: encrypted ({scheme or 'unknown'}, DRM=[{drm_label}]) — no KID found yet, keys present, will decrypt after download.")
+                logger.info(f"Probe: encrypted ({scheme or 'unknown'}, DRM=[{drm_label}]) — zero/absent KID, keys present, will decrypt after download.")
             else:
                 console.print(f"[yellow]Stream appears [red]encrypted[/red] ([cyan]{drm_label}[/cyan]), no KID found yet and no key provided.")
                 logger.info(f"Probe: encrypted ({scheme or 'unknown'}, DRM=[{drm_label}]) — no KID, no manual key.")
