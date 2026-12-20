@@ -357,8 +357,9 @@ class Decryptor:
         progress_cb: Callable[[dict[str, Any]], None] | None = None,
         status: str | None = None,
         stream_type: str = "video",
+        scheme: str | None = None,
     ) -> tuple[bool, str | None]:
-        """Decrypt a non-live (static) encrypted file using `flux` (`-f progressive`) — subprocess only. Returns (ok, error_message)."""
+        """Decrypt a non-live (static) encrypted file using `flux` (`-f progressive` or `--sample-aes-ts`) — subprocess only."""
         if not self.flux_path:
             return False, "flux not available"
 
@@ -368,18 +369,28 @@ class Decryptor:
                 return False, "no usable keys"
 
             with _AnsiSafePathGuard(encrypted_path, output_path) as guard:
-                cmd = [
-                    self.flux_path,
-                    "-i",
-                    guard.safe_encrypted_path,
-                    "-o",
-                    guard.safe_output_path,
-                    "-f",
-                    "progressive"
-                ]
-                ffmpeg_path = get_ffmpeg_path()
-                if ffmpeg_path and os.path.exists(ffmpeg_path):
-                    cmd.extend(["--ffmpeg-path", ffmpeg_path])
+                if (scheme or "").lower() == "sample-aes-ts":
+                    cmd = [
+                        self.flux_path,
+                        "--sample-aes-ts",
+                        "-i",
+                        guard.safe_encrypted_path,
+                        "-o",
+                        guard.safe_output_path,
+                    ]
+                else:
+                    cmd = [
+                        self.flux_path,
+                        "-i",
+                        guard.safe_encrypted_path,
+                        "-o",
+                        guard.safe_output_path,
+                        "-f",
+                        "progressive"
+                    ]
+                    ffmpeg_path = get_ffmpeg_path()
+                    if ffmpeg_path and os.path.exists(ffmpeg_path):
+                        cmd.extend(["--ffmpeg-path", ffmpeg_path])
                 
                 for kid, key in pairs:
                     cmd.extend(["--key", f"{kid.lower()}:{key.lower()}"])
@@ -616,7 +627,7 @@ class Decryptor:
             def _run(pairs: list[tuple[str, str]]) -> tuple[bool, str | None]:
                 return self._decrypt_flux_nonlive(
                     encrypted_path, pairs, output_path, label,
-                    progress_cb=progress_cb, status=method_display, stream_type=stream_type,
+                    progress_cb=progress_cb, status=method_display, stream_type=stream_type, scheme=scheme,
                 )
 
             ok, err = _run(norm_keys)

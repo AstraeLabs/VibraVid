@@ -155,3 +155,10 @@ guid = ""
 store_front = ""
 cdm = ""
 args = ""
+
+[moviesanywhere]
+cookies = '''[paste here]'''
+access_token = ""
+cdm = ""
+args = ""
+process = { live_mux = true, live_decrypt = true }

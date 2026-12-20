@@ -30,10 +30,20 @@ class WorkerMixin:
         # HLS's DRM state lives per-segment (#EXT-X-KEY METHOD), not on
         # stream.drm the way DASH/ISM's manifest-level DRM does -- check dl_segs
         # directly, same as needs_hls_decrypt (AES-128) already does.
+        # Live per-segment fMP4 decrypt requires an init/fMP4 stream; MPEG-TS
+        # SAMPLE-AES (.ts without init segment) is decrypted post-merge via
+        # `flux --sample-aes-ts`.
+        _has_hls_init = any(seg.get("seg_type") == "init" for seg in ctx.dl_segs)
+        _hls_looks_ts = not _has_hls_init and any(
+            str(seg.get("url") or "").split("?", 1)[0].lower().endswith(".ts")
+            for seg in ctx.dl_segs
+            if seg.get("seg_type") != "init"
+        )
         ctx.needs_hls_live = (
             ctx.protocol_lower == "hls"
             and live_decryption
             and bool(self.key)
+            and not _hls_looks_ts
             and any(str((seg.get("enc") or {}).get("method") or "NONE").upper().startswith("SAMPLE-AES") for seg in ctx.dl_segs)
         )
 

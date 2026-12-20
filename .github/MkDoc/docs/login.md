@@ -124,6 +124,8 @@ arl = "<arl cookie value>"
 
 ## Apple Music
 
+Run `python manual.py -i applemusic --login app` to import the session directly from the Windows Apple Music app
+
 ```toml
 [applemusic]
 media_user_token = "<media-user-token cookie value>"
@@ -137,6 +139,18 @@ args = ""   # optional, e.g. "--quality atmos" or "--quality lossless" (default)
 
 Requires a FairPlay remote CDM block (e.g. `[DRM.remote_cdm.prism_safari]` in `Conf/config.toml`) selected via `cdm = "prism_safari"` (or `--cdm prism_safari`).
 
+---
+
+## Movies Anywhere
+
+1. Open [Movies Anywhere](https://moviesanywhere.com/) in the browser and sign in.
+2. Export cookies with **CookieInspector** (needs `secure_access_token` and `secure_refresh_token` for automatic session refresh) and either run `python manual.py -i moviesanywhere --login` or paste them into `Conf/login.toml`:
+
+```toml
+[moviesanywhere]
+cookies = '''{"secure_access_token":"...","secure_refresh_token":"...","install_id":"...","token_type":"bearer"}'''
+args = ""   # optional, e.g. "--drm_type fr --range dv" or "--drm_type pr"
+```
 ---
 
 ## Tubi TV: plain credentials

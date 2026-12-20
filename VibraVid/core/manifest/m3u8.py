@@ -758,14 +758,27 @@ class HLSParser:
         return info
 
     def _probe_init_segment(self, variant_content: str | None, playlist_url: str):
-        """Read a media playlist's #EXT-X-MAP init segment and let flux report the truth."""
+        """Read a media playlist's #EXT-X-MAP init segment (respecting BYTERANGE) and let flux report the truth."""
         if not variant_content or not playlist_url:
             return None
 
-        m = re.search(r'#EXT-X-MAP:[^\r\n]*?URI="([^"]+)"', variant_content, re.IGNORECASE)
-        if not m:
+        line_m = re.search(r"#EXT-X-MAP:([^\r\n]+)", variant_content, re.IGNORECASE)
+        if not line_m:
             return None
-        init_url = urljoin(calc_base_url(playlist_url), m.group(1))
+        
+        map_attrs = line_m.group(1)
+        uri_m = re.search(r'URI="([^"]+)"', map_attrs, re.IGNORECASE)
+        if not uri_m:
+            return None
+        init_url = urljoin(calc_base_url(playlist_url), uri_m.group(1))
+
+        range_header = None
+        br_m = re.search(r'BYTERANGE="(\d+)(?:@(\d+))?"', map_attrs, re.IGNORECASE)
+        if br_m:
+            br_len = int(br_m.group(1))
+            br_off = int(br_m.group(2) or 0)
+            if br_len > 0:
+                range_header = f"bytes={br_off}-{br_off + br_len - 1}"
 
         tmp_path = None
         try:
@@ -773,6 +786,8 @@ class HLSParser:
 
             hdrs = dict(self.headers)
             hdrs.setdefault("User-Agent", get_headers().get("User-Agent", ""))
+            if range_header:
+                hdrs["Range"] = range_header
             with create_client(headers=hdrs, timeout=_request_timeout(), follow_redirects=True) as c:
                 data = get_with_retry(c, init_url).content
             if not data:

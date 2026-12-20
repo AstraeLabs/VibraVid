@@ -15,7 +15,8 @@ from ..drm.system import _DRMSystems
 
 logger = logging.getLogger(__name__)
 
-_KNOWN_SCHEMES = {"cenc", "cens", "cbcs", "cbc1", "cbc2"}
+_KNOWN_SCHEMES = {"cenc", "cens", "cbcs", "cbc1", "cbc2", "sample-aes-ts"}
+_SAMPLE_AES_TS_STREAM_TYPES = {0xDB, 0xCF}  # H.264 / AAC SAMPLE-AES elementary stream types in MPEG-TS PMT
 _EMPTY_MEDIA_INFO: dict = {
     "quality": "",
     "height": 0,
@@ -225,18 +226,91 @@ def _detect_cache_key(file_path: str) -> tuple[str, int, int] | None:
         return None
 
 
+def _detect_mpegts_sample_aes(file_path: str) -> EncryptionInfo | None:
+    """Detect HLS SAMPLE-AES inside an MPEG-TS file by checking PAT/PMT for stream_type 0xDB (H.264) or 0xCF (AAC)."""
+    try:
+        with open(file_path, "rb") as fh:
+            head = fh.read(188 * 64)
+    except OSError:
+        return None
+
+    if len(head) < 376 or head[0] != 0x47 or head[188] != 0x47:
+        return None
+
+    pmt_pids: set[int] = set()
+    
+    # Pass 1: find PMT PIDs from PAT (PID 0)
+    for off in range(0, len(head) - 187, 188):
+        if head[off] != 0x47:
+            break
+        pid = ((head[off + 1] & 0x1F) << 8) | head[off + 2]
+        if pid != 0:
+            continue
+        pusi = (head[off + 1] & 0x40) != 0
+        afc = (head[off + 3] >> 4) & 0x03
+        if afc not in (1, 3):
+            continue
+        pos = off + 4 + (1 + head[off + 4] if afc == 3 else 0)
+        if pusi and pos < off + 188:
+            pos += 1 + head[pos]
+        if pos + 8 > off + 188 or head[pos] != 0x00:
+            continue
+        sec_len = ((head[pos + 1] & 0x0F) << 8) | head[pos + 2]
+        end = min(off + 188, pos + 3 + sec_len - 4)
+        cur = pos + 8
+        while cur + 4 <= end:
+            prog = (head[cur] << 8) | head[cur + 1]
+            p_pid = ((head[cur + 2] & 0x1F) << 8) | head[cur + 3]
+            if prog != 0:
+                pmt_pids.add(p_pid)
+            cur += 4
+
+    # Pass 2: inspect PMT elementary stream types
+    for off in range(0, len(head) - 187, 188):
+        if head[off] != 0x47:
+            break
+        pid = ((head[off + 1] & 0x1F) << 8) | head[off + 2]
+        if pid not in pmt_pids:
+            continue
+        pusi = (head[off + 1] & 0x40) != 0
+        afc = (head[off + 3] >> 4) & 0x03
+        if afc not in (1, 3):
+            continue
+        pos = off + 4 + (1 + head[off + 4] if afc == 3 else 0)
+        if pusi and pos < off + 188:
+            pos += 1 + head[pos]
+        if pos + 12 > off + 188 or head[pos] != 0x02:
+            continue
+        sec_len = ((head[pos + 1] & 0x0F) << 8) | head[pos + 2]
+        prog_info_len = ((head[pos + 10] & 0x0F) << 8) | head[pos + 11]
+        end = min(off + 188, pos + 3 + sec_len - 4)
+        cur = pos + 12 + prog_info_len
+        while cur + 5 <= end:
+            stream_type = head[cur]
+            if stream_type in _SAMPLE_AES_TS_STREAM_TYPES:
+                return EncryptionInfo(encrypted=True, scheme="sample-aes-ts")
+            es_info_len = ((head[cur + 3] & 0x0F) << 8) | head[cur + 4]
+            cur += 5 + es_info_len
+
+    return EncryptionInfo(encrypted=False)
+
+
 def detect_encryption_info(file_path: str) -> EncryptionInfo:
-    """Detect encryption metadata via `flux -d -j`."""
+    """Detect encryption metadata via `flux -d -j` (or MPEG-TS PMT scan for HLS SAMPLE-AES)."""
     cache_key = _detect_cache_key(file_path)
     if cache_key is not None and cache_key in _detect_cache:
         _detect_cache.move_to_end(cache_key)
         return _detect_cache[cache_key]
 
-    report = _run_flux_dump(file_path)
-    if report is None or not report.get("streams"):
-        info = EncryptionInfo()
+    ts_info = _detect_mpegts_sample_aes(file_path)
+    if ts_info is not None:
+        info = ts_info
     else:
-        info = _parse_flux_json(report)
+        report = _run_flux_dump(file_path)
+        if report is None or not report.get("streams"):
+            info = EncryptionInfo()
+        else:
+            info = _parse_flux_json(report)
 
     if cache_key is not None:
         _detect_cache[cache_key] = info

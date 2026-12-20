@@ -310,7 +310,8 @@ Native `key=value` filters combine constraints with `:`: `r=` resolution, `c=` c
 |-------|-------------|--------------|
 | `"best"` / `"worst"` | Best / worst bitrate per language | Best / worst across all |
 | `"all"` | All tracks | Downloads all |
-| `"default"` / `"non-default"` | Streams marked / not marked default | DROP |
+| `"default"` / `"non-default"` | Streams marked / not marked default (original language) | DROP |
+| `"default\|eng"`, `"1default\|2eng"` | Default (original) audio + English, or exclusive priority (`1default` first, `2eng` fallback) | DROP / skips download (slotted) |
 | `"ita"` | Italian | DROP |
 | `"ita\|it"` | Pipe-separated languages | DROP if none |
 | `"ita,MP4A"` | Language + codec | DROP |
@@ -318,10 +319,11 @@ Native `key=value` filters combine constraints with `:`: `r=` resolution, `c=` c
 | `"b=64-192:f=best"` | Bitrate range (kbps) | Ignores range |
 | `"1ita\|2eng"` | Numbered slots, exclusive priority | Skips the whole download |
 | `"ita\|eng,AAC;ger,EAC3"` | Several filters separated by `;`, each one with its own codec: Italian and English in AAC, German in E-AC-3 | Per group: see below |
-| `"ita_ad"` | The audio description (narration for the visually impaired) of that language | Falls back to best (nothing in strict mode) |
+| `"ita_ad"`, `"default_ad"` | The audio description (narration for the visually impaired) of that language (or of the default/original language) | Falls back to best (nothing in strict mode) |
+| `"ita\|ita_ad"`, `"default\|default_ad"` | Both the main audio and the audio description of that language (`"ita\|eng_ad"` takes Italian main + English AD only) | What matches |
 | `"ad"` | The audio description of every language | Falls back to best (nothing in strict mode) |
 | `"normal"` | The main audio of every language, never a description, even for a language that only has one | Falls back to best (nothing in strict mode) |
-| `"ita_normal"` | The Italian main audio, never its description | Falls back to best (nothing in strict mode) |
+| `"ita_normal"`, `"default_normal"` | The Italian (or default/original) main audio, never its description | Falls back to best (nothing in strict mode) |
 | `"ita;ad"` | The Italian main audio plus every audio description (`;` applies each filter on its own) | Per group |
 | `"false"` | Skip audio | n/a |
 
@@ -342,11 +344,12 @@ If a group's language is in the title but not in its codec, the best track of th
 
 An audio description is detected the same way in HLS (`CHARACTERISTICS="public.accessibility.describes-video"` or a name such as "Audio Description"), DASH (`Role` or `Accessibility` `description` / AudioPurpose 1), ISM (name) and custom manifests. A plain language request (`"ita"`) always takes the main audio, even when the description has a higher bitrate, and the description goes after the main audio in the output file so it never becomes the default track. It is titled `Italian [AD]` and saved as `<name>.ita_ad.m4a`.
 
-**Subtitle**: `"all"`, `"default"`, `"non-default"`, `"ita|eng"` (languages), `"ita_forced"` (flags `forced`, `cc`, `sdh`, `hi`), `"ita_forced|eng_cc"`, `"forced"` / `"sdh"` / `"cc"` / `"normal"` (that kind in every language), `"false"`.
+**Subtitle**: `"all"`, `"default"`, `"non-default"`, `"default|eng"`, `"ita|eng"` (languages), `"ita_forced"` / `"default_cc"` (flags `forced`, `cc`, `sdh`, `hi`), `"ita_forced|eng_cc"`, `"forced"` / `"sdh"` / `"cc"` / `"normal"` (that kind in every language), `"false"`.
 
 | Value | Selects | If the flag is missing |
 |---|---|---|
 | `"ita"` | One track per variant: plain, forced, cc, sdh and hi, if present | Skips Italian |
+| `"default\|eng"`, `"default_normal\|eng_cc"` | Subtitles in the default/original language combined with another language and/or flags (`default_forced`, `default_cc`, `default_sdh`, `default_normal`) | What matches |
 | `"ita_forced"` | Only the forced Italian track | Skips Italian (no fallback to the plain track) |
 | `"eng_cc"` | Only the closed captions (CC) | Skips English |
 | `"eng_sdh"` or `"eng_hi"` | Subtitles for the deaf and hard of hearing: the track spelled as asked first, otherwise the other one | Skips English |

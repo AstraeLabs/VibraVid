@@ -165,3 +165,77 @@ def test_audio_no_slot_prefix_keeps_legacy_multi_select_behavior():
     sel = _selected_audio(streams)
     langs = {s.language for s in sel}
     assert langs == {"ita", "eng"}
+
+
+def test_audio_default_combined_with_language():
+    # "default|eng" selects both the stream flagged default=True (original language) and eng,
+    # while never selecting an Audio Description track even if marked default.
+    streams = create_audio_streams_example1()
+    for s in streams:
+        s.default = (s.language == "fra")
+        s.is_ad = False
+
+    StreamSelector("false", "default|eng", "false").apply(streams)
+    sel = _selected_audio(streams)
+    assert {s.language for s in sel} == {"fra", "eng"}
+
+    # Slotted priority "1default|2eng" picks default first when present.
+    streams2 = create_audio_streams_example1()
+    for s in streams2:
+        s.default = (s.language == "fra")
+        s.is_ad = False
+    StreamSelector("false", "1default|2eng", "false").apply(streams2)
+    assert {s.language for s in _selected_audio(streams2)} == {"fra"}
+
+
+def test_audio_ad_combined_and_default_ad_and_subtitle_default():
+    from types import SimpleNamespace
+
+    def _mk_audio(sid, lang, br, *, default=False, is_ad=False):
+        return SimpleNamespace(
+            type="audio", id=sid, language=lang, resolved_language=lang,
+            codecs="ec-3", bitrate=br, channels="5.1", default=default, is_ad=is_ad, selected=False,
+        )
+
+    def _mk_sub(sid, lang, *, default=False, forced=False, cc=False):
+        return SimpleNamespace(
+            type="subtitle", id=sid, language=lang, resolved_language=lang,
+            codecs="ttml", format="ttml", default=default, forced=forced,
+            is_cc=cc, is_sdh=cc, is_hi=False, segments=[{"url": "u"}], playlist_url=None, selected=False,
+        )
+
+    def _run_audio(filt):
+        tracks = [
+            _mk_audio("a1", "it", 640000),
+            _mk_audio("a2", "it", 640000, is_ad=True),
+            _mk_audio("a3", "es-419", 640000, default=True),
+            _mk_audio("a4", "es-419", 640000, default=True, is_ad=True),
+            _mk_audio("a5", "en", 640000),
+            _mk_audio("a6", "en", 640000, is_ad=True),
+        ]
+        StreamSelector("false", filt, "false").apply(tracks)
+        return {(s.language, s.is_ad) for s in tracks if s.selected}
+
+    # Plain "ita|eng" and "default|eng" never pick AD
+    assert _run_audio("ita|eng") == {("it", False), ("en", False)}
+    assert _run_audio("default|eng") == {("es-419", False), ("en", False)}
+    # Combined normal + AD on same language or different language
+    assert _run_audio("ita|ita_ad") == {("it", False), ("it", True)}
+    assert _run_audio("ita|eng_ad") == {("it", False), ("en", True)}
+    assert _run_audio("default|default_ad") == {("es-419", False), ("es-419", True)}
+    assert _run_audio("default_ad") == {("es-419", True)}
+
+    # Subtitles: default|eng, default_cc, eng_normal, eng_cc
+    def _run_sub(filt):
+        subs = [
+            _mk_sub("s1", "es-419", default=True),
+            _mk_sub("s2", "es-419", default=True, cc=True),
+            _mk_sub("s3", "en"),
+            _mk_sub("s4", "en", cc=True),
+            _mk_sub("s5", "it", forced=True),
+        ]
+        StreamSelector("false", "false", filt).apply(subs)
+        return {(s.language, s.is_cc, s.forced) for s in subs if s.selected}
+
+    assert _run_sub("default_normal|eng_cc") == {("es-419", False, False), ("en", True, False)}
+    assert _run_sub("default_cc|ita_forced") == {("es-419", True, False), ("it", False, True)}

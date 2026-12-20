@@ -196,6 +196,7 @@ class CustomParser:
                 hi=bool(track.get("is_hi") or track.get("hi")),
             )
             s.forced, s.is_cc, s.is_sdh, s.is_hi = flags.forced, flags.cc, flags.sdh, flags.hi
+            s.default = bool(track.get("default"))
             s.time_origin = float(track.get("time_origin") or 0.0)
 
         drm = track.get("drm")

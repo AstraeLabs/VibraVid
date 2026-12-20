@@ -65,18 +65,21 @@ select_video = "best"
 # grabs the highest the source offers regardless of this value.
 max_quality = 1080
 # Examples:
-#   "ita|eng"          languages in order of preference
-#   "1ita|2eng"        numbered slots, exclusive priority (skips the download if none is found)
-#   "ita|best"         language with fallback to the best track
-#   "ita,MP4A"         language + codec
+#   "ita|eng"            languages in order of preference
+#   "default|eng"        original/default audio + English ("1default|2eng" for exclusive priority)
+#   "ita|ita_ad"         Italian main audio + Italian audio description ("default_ad" for original AD)
+#   "1ita|2eng"          numbered slots, exclusive priority (skips the download if none is found)
+#   "ita|best"           language with fallback to the best track
+#   "ita,MP4A"           language + codec
 #   "ita|eng,AAC;ger,EAC3"  groups separated by ";", each with its own codec (ita+eng in AAC, ger in E-AC-3)
-#   "b=64-192:f=best"  bitrate range (kbps)
+#   "b=64-192:f=best"    bitrate range (kbps)
 #   "best", "worst", "all", "default", "non-default", "false" (no audio)
 select_audio = "ita|eng"
 # Examples:
-#   "ita|eng"            languages in order of preference
-#   "ita_forced|eng_cc"  language with flag (forced, cc, sdh, hi), flags can be combined: "ita_forced_sdh"
-#                        sdh and hi are interchangeable when matching; cc and forced match only themselves
+#   "ita|eng"                languages in order of preference
+#   "default|eng"            subtitles in the original/default language + English ("default_normal|eng_cc")
+#   "ita_forced|eng_cc"      language with flag (forced, cc, sdh, hi), flags can be combined: "ita_forced_sdh"
+#                            sdh and hi are interchangeable when matching; cc and forced match only themselves
 #   "all", "default", "non-default", "false" (no subtitles)
 select_subtitle = "ita|eng"
 extract_embedded_cc = false

@@ -65,7 +65,7 @@ def split_filter_groups(raw) -> list[str]:
 
 
 def _audio_language_tokens(langs: str) -> str:
-    """The languages of an audio filter's tokens: "ita_normal|ad" -> "ita". "ad" and "normal" alone name no language, "_normal" only narrows one."""
+    """The languages of an audio filter's tokens: "ita_normal|ad" -> "ita". "ad", "normal", "default" and "non-default" alone name no language, "_normal" / "_ad" only narrow one."""
     kept: list[str] = []
     for token in re.split(r"[|\s]+", langs or ""):
         lowered = token.lower()
@@ -73,8 +73,24 @@ def _audio_language_tokens(langs: str) -> str:
             continue
         if lowered.endswith(f"_{NORMAL}"):
             token = token[: -len(NORMAL) - 1]
+            lowered = token.lower()
+        elif lowered.endswith(f"_{AD}"):
+            token = token[: -len(AD) - 1]
+            lowered = token.lower()
+        if lowered in ("default", "non-default"):
+            continue
         kept.append(token)
     return "|".join(kept)
+
+
+def _filter_wants_ad(langs: str | None) -> bool:
+    """True when an audio filter explicitly asks for Audio Description tracks (e.g. ``ad``, ``ita_ad``, ``default_ad``)."""
+    if not langs:
+        return False
+    return any(
+        t == AD or t.endswith(f"_{AD}")
+        for t in (tok.strip().lower() for tok in re.split(r"[|\s]+", langs) if tok.strip())
+    )
 
 
 def filter_language_groups(raw: str, stream_type: str, keep_words: bool = False) -> list[str]:
@@ -700,6 +716,9 @@ def _matches_lang(s, langs: str) -> bool:
     - ISO 639-1 (it, en), ISO 639-2 (ita, eng), BCP-47/region tags (it-IT, en-US) and full language names (Italiano, English) on either side
     """
     tokens = [t.strip().lower() for t in re.split(r"[|\s]+", langs) if t.strip()]
+    explicit_ad_mode = any(tok == AD or tok.endswith(f"_{AD}") for tok in tokens)
+    is_ad = bool(getattr(s, "is_ad", False))
+    is_def = bool(getattr(s, "default", False))
     sl = _language(s)
     rl = _resolved_language(s)
     sl_base = _strip_lang_flag_affixes(sl)
@@ -708,23 +727,41 @@ def _matches_lang(s, langs: str) -> bool:
     rl_iso = canonical_iso639_2(rl_base) if rl_base else "und"
 
     for t in tokens:
+        if t in ("default", f"default_{NORMAL}"):
+            if is_def and not is_ad:
+                return True
+            continue
+        if t == f"default_{AD}":
+            if is_def and is_ad:
+                return True
+            continue
+        if t in ("non-default", f"non-default_{NORMAL}"):
+            if not is_def and not is_ad:
+                return True
+            continue
+        if t == f"non-default_{AD}":
+            if not is_def and is_ad:
+                return True
+            continue
+
         if t in AUDIO_WORDS:
             # "ad" / "normal" alone: the audio description / the main audio of every language
-            if bool(getattr(s, "is_ad", False)) == (t == AD):
+            if is_ad == (t == AD):
                 return True
             continue
 
         if t.endswith(f"_{NORMAL}"):
             # "<lang>_normal" asks for the main audio of that language, never its description
-            if getattr(s, "is_ad", False):
+            if is_ad:
                 continue
             t = t[: -len(NORMAL) - 1]
-
-        if t.endswith("_ad"):
+        elif t.endswith("_ad"):
             # "<lang>_ad" asks for the audio description of that language
-            if not getattr(s, "is_ad", False):
+            if not is_ad:
                 continue
             t = t[:-3]
+        elif explicit_ad_mode and is_ad:
+            continue
         
         if t == sl or t == rl:
             return True
@@ -804,6 +841,9 @@ def _canon_lang_token(token: str) -> str:
     t = (token or "").strip().lower().replace("_", "-")
     if not t:
         return ""
+    
+    if t in ("default", "non-default"):
+        return t
     
     t = _strip_lang_flag_affixes(t) or t
     base = t.split("-", 1)[0]
@@ -1359,7 +1399,7 @@ class StreamSelector:
         if spec.langs and spec.codec:
             pool = [s for s in audios if _matches_lang(s, spec.langs) and _matches_codec(s, spec.codec)]
             if pool:
-                self._mark_best_per_lang(pool, spec.select_best)
+                self._mark_best_per_lang(pool, spec.select_best, keep_ad_separate=_filter_wants_ad(spec.langs))
                 selected = [s for s in pool if s.selected]
                 result.streams = self._apply_default_filter(selected, spec)
                 result.matched_langs = _actual_langs(result.streams) or spec.langs
@@ -1404,7 +1444,7 @@ class StreamSelector:
         if spec.langs:
             pool = [s for s in audios if _matches_lang(s, spec.langs)]
             if pool:
-                self._mark_best_per_lang(pool, spec.select_best)
+                self._mark_best_per_lang(pool, spec.select_best, keep_ad_separate=_filter_wants_ad(spec.langs))
                 selected = [s for s in pool if s.selected]
                 result.streams = self._apply_default_filter(selected, spec)
                 result.matched_langs = _actual_langs(result.streams) or spec.langs
@@ -1462,7 +1502,7 @@ class StreamSelector:
             if langs and not result.streams and not self._strict_no_match:
                 # The language is there, only not in the requested codec: keep the language
                 logger.info(f"StreamSelector audio group {group!r}: no match, taking the best track of lang={langs!r}")
-                self._mark_best_per_lang(pool, True)
+                self._mark_best_per_lang(pool, True, keep_ad_separate=_filter_wants_ad(langs))
                 result = SelectionResult(streams=[s for s in pool if s.selected])
 
             no_match = no_match or result.no_match
@@ -1657,13 +1697,15 @@ class StreamSelector:
         return result
 
     @staticmethod
-    def _mark_best_per_lang(streams: list, best: bool = True) -> None:
+    def _mark_best_per_lang(streams: list, best: bool = True, *, keep_ad_separate: bool = False) -> None:
         by_lang: dict = {}
         for s in streams:
-            by_lang.setdefault(_language(s) or "und", []).append(s)
-        
+            lang_key = _language(s) or "und"
+            key = (lang_key, bool(getattr(s, "is_ad", False))) if keep_ad_separate else lang_key
+            by_lang.setdefault(key, []).append(s)
+
         for pool in by_lang.values():
-            main = [s for s in pool if not getattr(s, "is_ad", False)] or pool
+            main = pool if keep_ad_separate else ([s for s in pool if not getattr(s, "is_ad", False)] or pool)
             (max if best else min)(main, key=_bitrate).selected = True
 
     @staticmethod

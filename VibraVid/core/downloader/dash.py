@@ -267,8 +267,8 @@ class DASH_Downloader(BaseDownloader):
                 DRMType.PLAYREADY: [{'pssh': ..., 'kid': ..., 'type': 'PlayReady', 'label': ...}, ...],
             }
         """
-        result: dict[str, list[dict]] = {DRMType.WIDEVINE: [], DRMType.PLAYREADY: []}
-        seen: dict[str, set] = {DRMType.WIDEVINE: set(), DRMType.PLAYREADY: set()}
+        result: dict[str, list[dict]] = {DRMType.WIDEVINE: [], DRMType.PLAYREADY: [], DRMType.FAIRPLAY: []}
+        seen: dict[str, set] = {DRMType.WIDEVINE: set(), DRMType.PLAYREADY: set(), DRMType.FAIRPLAY: set()}
         kid_labels: dict[str, list] = {}
 
         for s in streams:
@@ -340,14 +340,30 @@ class DASH_Downloader(BaseDownloader):
                             collected_dts.append(str(dt))
                             dt_added = True
 
-                        result[dt].append(
-                            {
-                                "pssh": pssh,
-                                "kid": kid,
-                                "type": "Widevine" if dt == DRMType.WIDEVINE else "PlayReady",
-                                "label": label,
-                            }
-                        )
+                        if dt == DRMType.FAIRPLAY:
+                            fp_pssh = (
+                                pssh
+                                if not str(pssh).lower().startswith("skd:")
+                                else _DRMSystems.build_fairplay_pssh(pssh, kid if kid and kid != "N/A" else None)
+                            )
+                            result[dt].append(
+                                {
+                                    "pssh": fp_pssh,
+                                    "uri": pssh,
+                                    "kid": kid,
+                                    "type": "FairPlay",
+                                    "label": label,
+                                }
+                            )
+                        else:
+                            result[dt].append(
+                                {
+                                    "pssh": pssh,
+                                    "kid": kid,
+                                    "type": "Widevine" if dt == DRMType.WIDEVINE else "PlayReady",
+                                    "label": label,
+                                }
+                            )
 
         # Merge every selected track's label onto each surviving entry so a key
         # shared across tracks is stored with the full quality it unlocks
@@ -460,6 +476,7 @@ class DASH_Downloader(BaseDownloader):
             license_data=self.license_data,
             license_certificate=self.license_certificate,
             license_request_fn=self.license_request_fn,
+            fairplay=True,
             cross_drm_fallback=True,
             height=None if streams is None else selected_video_height(streams),
         )
@@ -511,6 +528,7 @@ class DASH_Downloader(BaseDownloader):
             license_data=self.license_data,
             license_certificate=self.license_certificate,
             license_request_fn=self.license_request_fn,
+            fairplay=True,
             cross_drm_fallback=True,
             widevine_license_data=False,
             manual_key_fallback=False,
@@ -748,18 +766,18 @@ class DASH_Downloader(BaseDownloader):
 
         # ── DRM
         drm_psshs = self._collect_drm_from_streams(streams)
-        is_protected = bool(drm_psshs.get(DRMType.WIDEVINE) or drm_psshs.get(DRMType.PLAYREADY))
+        is_protected = bool(drm_psshs.get(DRMType.WIDEVINE) or drm_psshs.get(DRMType.PLAYREADY) or drm_psshs.get(DRMType.FAIRPLAY))
 
         if not is_protected and raw_mpd:
             logger.info("No PSSH in Stream objects — falling back to MPDParser")
             drm_psshs = self._collect_drm_from_mpd(raw_mpd)
-            is_protected = bool(drm_psshs.get(DRMType.WIDEVINE) or drm_psshs.get(DRMType.PLAYREADY))
+            is_protected = bool(drm_psshs.get(DRMType.WIDEVINE) or drm_psshs.get(DRMType.PLAYREADY) or drm_psshs.get(DRMType.FAIRPLAY))
 
         # Last resort: a <ContentProtection> tag can be present with no pssh/default_KID anywhere
         if not is_protected:
             logger.info("Still no PSSH after Stream/MPD checks — probing init segments as last resort")
             drm_psshs = self._collect_drm_from_init_segments(streams)
-            is_protected = bool(drm_psshs.get(DRMType.WIDEVINE) or drm_psshs.get(DRMType.PLAYREADY))
+            is_protected = bool(drm_psshs.get(DRMType.WIDEVINE) or drm_psshs.get(DRMType.PLAYREADY) or drm_psshs.get(DRMType.FAIRPLAY))
 
         # Raw-key / Clear-key manifests
         if not is_protected and self.key:
