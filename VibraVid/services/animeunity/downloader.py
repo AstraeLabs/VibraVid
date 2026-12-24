@@ -51,7 +51,12 @@ def download_episode(obj_episode, index_select, scrape_serie, video_source, seas
 
     # Every dub is its own video: the first requested language gives the video, the others add only their audio
     videos = scrape_serie.get_episode_videos(index_select) if hasattr(scrape_serie, "get_episode_videos") else {}
-    primary, extras = plan_audio(list(videos), wanted_audio_languages())
+    wanted = wanted_audio_languages()
+    primary, extras = plan_audio(list(videos), wanted)
+    if videos and primary is None:
+        console.print("[yellow]No requested audio language is available for this episode; skipped.")
+        return None
+    
     if context_tracker.manual_tracks:
         extras = []
 
