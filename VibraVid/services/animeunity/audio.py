@@ -38,9 +38,6 @@ def plan_audio(languages: list[str], wanted: list[str] | None) -> tuple[str | No
         chosen = [lang for code in wanted for lang in languages if matches_audio_language([language_code(lang)], code)]
         chosen = list(dict.fromkeys(chosen))
     if not chosen:
-        if wanted is not None:
-            return None, []
-        
         fallback = _DEFAULT_VIDEO_LANGUAGE if _DEFAULT_VIDEO_LANGUAGE in languages else languages[0]
         return fallback, []
     if wanted is None and _DEFAULT_VIDEO_LANGUAGE in chosen:
