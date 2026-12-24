@@ -1152,6 +1152,35 @@ def _spotify_bar_context(download_id: str):
         _bm.console = saved_console
 
 
+def _pretty_provider_name(name: str) -> str:
+    text = str(name or "").strip()
+    if text.startswith("ext:"):
+        text = text[4:]
+    return text.replace("-web", "").replace("_", " ").title()
+
+
+class _ProviderAttemptHandler(logging.FileHandler):
+    """Show each provider SpotiFLAC tries before moving to the next one.
+
+    Subclasses FileHandler so `_quiet_spotiflac_console` lets the record through:
+    its filter drops every non-file handler while a download runs.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(os.devnull, mode="w", encoding="utf-8", delay=True)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            msg = record.getMessage()
+        except Exception:
+            return
+        if "Trying:" not in msg:
+            return
+        match = re.search(r"\[([^\]]+)\]\s+Trying:", msg)
+        if match:
+            spotify_print(f"[yellow]Try[/yellow] {_pretty_provider_name(match.group(1))}")
+
+
 class SpotiflacDownloader:
     """SpotiFLAC wrapper driving the shared Download bar and hiding native output."""
 
@@ -1255,8 +1284,10 @@ class SpotiflacDownloader:
         session_status = _cached_session_status()
         if session_status:
             logger.info(f"[spotiflac] signed sessions in cache: {session_status}")
-        label = f"{self.artist} - {self.title}" if self.artist else self.title
-        spotify_print(f"[yellow]Title:[/yellow] {label}")
+        sources = " -> ".join(
+            s.replace("ext:", "").replace("-web", "").replace("_", " ").title() for s in self.services
+        ) or "YouTube Music"
+        spotify_print(f"[yellow]Source:[/yellow] [cyan]{self.quality.title()}[/cyan] [dim]· {sources} · fallback YouTube Music[/dim]")
         os.environ["SPOTIFLAC_PROGRESS_BARS"] = "0"
 
         try:
@@ -1306,6 +1337,16 @@ class SpotiflacDownloader:
 
                     def _sink(line: str) -> None:
                         captured.append(line)
+                        text = _ANSI_RE.sub("", str(line)).strip()
+                        if "✗" in text:
+                            try:
+                                after = text.rsplit("]", 1)[1].strip()
+                                pname, err = after.split("·", 1)
+                                spotify_print(
+                                    f"[yellow]{_pretty_provider_name(pname.strip())} failed:[/yellow] {err.strip()}"
+                                )
+                            except Exception:
+                                pass
 
                     real_out = sys.stdout
                     state = {"pct": 0.0, "real": False, "done": False}
@@ -1339,18 +1380,29 @@ class SpotiflacDownloader:
                         animator = threading.Thread(target=_animate, daemon=True)
                         animator.start()
                         try:
-                            with _quiet_spotiflac_console():
-                                SpotiFLAC(
-                                    self.url,
-                                    temp_dir,
-                                    services=self.services,
-                                    quality=self.quality,
-                                    embed_lyrics=False,
-                                    enrich_metadata=False,
-                                    sync_extensions=False,
-                                    allow_fallback=True,
-                                    log_level=_spotiflac_run_level(),
-                                )
+                            _engine_logger = logging.getLogger("SpotiFLAC.application.download_engine")
+                            _old_level, _old_prop = _engine_logger.level, _engine_logger.propagate
+                            _attempt_handler = _ProviderAttemptHandler()
+                            _engine_logger.addHandler(_attempt_handler)
+                            _engine_logger.setLevel(logging.INFO)
+                            _engine_logger.propagate = False
+                            try:
+                                with _quiet_spotiflac_console():
+                                    SpotiFLAC(
+                                        self.url,
+                                        temp_dir,
+                                        services=self.services,
+                                        quality=self.quality,
+                                        embed_lyrics=False,
+                                        enrich_metadata=False,
+                                        sync_extensions=False,
+                                        allow_fallback=True,
+                                        log_level=_spotiflac_run_level(),
+                                    )
+                            finally:
+                                _engine_logger.removeHandler(_attempt_handler)
+                                _engine_logger.setLevel(_old_level)
+                                _engine_logger.propagate = _old_prop
                         finally:
                             state["done"] = True
                             animator.join(timeout=1)
@@ -1361,10 +1413,10 @@ class SpotiflacDownloader:
                                 else:
                                     self.result_provider, self.result_format = detail, ""
                                 self.result_size = detail_size
-                                state["eta"] = 0.0
-                                bar_manager.handle_progress_line(_bar_line(100.0))
-                            else:
-                                bar_manager.handle_progress_line(_bar_line(state["pct"], speed="error"))
+                            # The transfer is over either way: close the bar at 100% so it never stays
+                            # frozen at the last tracked byte when the provider line is missing.
+                            state["eta"] = 0.0
+                            bar_manager.handle_progress_line(_bar_line(100.0))
                             time.sleep(0.3)
 
                     with (

@@ -8,7 +8,8 @@ import shutil
 from rich.console import Console
 
 from VibraVid.core.ui.tracker import context_tracker
-from VibraVid.services._base import Entries, site_constants
+from VibraVid.services._base import Entries, print_download_header, site_constants
+from VibraVid.utils import start_message
 from VibraVid.setup import get_ffmpeg_path, get_ffprobe_path
 from VibraVid.setup.binary_paths import binary_paths
 
@@ -226,6 +227,8 @@ def _download_via_youtube(select_title, title: str) -> str | None:
 
 def download_song(select_title) -> str | None:
     """Download a single track resolved via Spotiflac, routed through SpotiflacDownloader."""
+    start_message()
+    print_download_header(select_title)
     title = getattr(select_title, "title", "") or getattr(select_title, "name", "")
     url = getattr(select_title, "url", "") or ""
     if not url:
