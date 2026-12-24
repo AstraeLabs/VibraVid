@@ -65,7 +65,7 @@ def split_filter_groups(raw) -> list[str]:
 
 
 def _audio_language_tokens(langs: str) -> str:
-    """The languages of an audio filter's tokens: "ita_normal|ad" -> "ita". "ad", "normal", "default" and "non-default" alone name no language, "_normal" / "_ad" only narrow one."""
+    """The languages of an audio filter's tokens: "ita_normal|ad" -> "ita". "ad", "normal", "default" and "non-default" alone name no language, "_normal" only narrows one ("ita_ad" stays a language token)."""
     kept: list[str] = []
     for token in re.split(r"[|\s]+", langs or ""):
         lowered = token.lower()
@@ -73,9 +73,6 @@ def _audio_language_tokens(langs: str) -> str:
             continue
         if lowered.endswith(f"_{NORMAL}"):
             token = token[: -len(NORMAL) - 1]
-            lowered = token.lower()
-        elif lowered.endswith(f"_{AD}"):
-            token = token[: -len(AD) - 1]
             lowered = token.lower()
         if lowered in ("default", "non-default"):
             continue

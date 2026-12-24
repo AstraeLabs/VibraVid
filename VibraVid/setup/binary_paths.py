@@ -155,7 +155,11 @@ class BinaryPaths:
         self.libc = self._detect_libc()
         self.is_termux = self._detect_termux()
         self.home_dir = os.path.expanduser("~")
-        self.binary_dir_override = os.environ.get("VIBRAVID_BINARY_DIR") or os.environ.get("BINARY_DIR")
+        self.binary_dir_override = (
+            os.environ.get("VIBRAVID_BINARY_DIR")
+            or os.environ.get("BINARY_DIR")
+            or self._configured_binary_dir()
+        )
         self.github_repo = "https://raw.githubusercontent.com/AstraeLabs/Binary/main"
         self.github_repo_lfs = "https://media.githubusercontent.com/media/AstraeLabs/Binary/main"
         self._paths_json_cache: dict | None = None
@@ -251,8 +255,25 @@ class BinaryPaths:
             return os.path.join(self.home_dir, ".local", "bin", "binary", "VibraVid")
 
     @staticmethod
-    def _configured_dir(key: str) -> str | None:
-        """Folder set in ``[DEFAULT] <key>`` of config.toml ("" = default). ``~`` and ``$VAR`` are expanded, a relative path starts from the program folder."""
+    def _configured_binary_dir() -> str | None:
+        """Binary folder from ``[DEFAULT] VIBRAVID_BINARY_DIR`` of config.toml, if set."""
+        try:
+            from VibraVid.utils import config_manager
+
+            value = str(config_manager.config.get("DEFAULT", "VIBRAVID_BINARY_DIR", default="") or "").strip()
+            if not value:
+                return None
+
+            value = os.path.expanduser(os.path.expandvars(value))
+            if not os.path.isabs(value):
+                value = os.path.join(config_manager.base_path, value)
+            return os.path.normpath(value)
+        except Exception as e:
+            logger.debug(f"Could not read 'VIBRAVID_BINARY_DIR' from config: {e}")
+            return None
+
+    def _configured_dir(self, key: str) -> str | None:
+        """Folder set in ``[DEFAULT] <key>`` of config.toml ("" = default)."""
         try:
             from VibraVid.utils import config_manager
 
@@ -260,7 +281,10 @@ class BinaryPaths:
             if not value:
                 return None
 
-            value = os.path.expanduser(os.path.expandvars(value))
+            value = os.path.expanduser(value)
+            binary_dir = self.get_binary_directory()
+            value = value.replace("${VIBRAVID_BINARY_DIR}", binary_dir).replace("$VIBRAVID_BINARY_DIR", binary_dir)
+            value = os.path.expandvars(value)
             if not os.path.isabs(value):
                 value = os.path.join(config_manager.base_path, value)
             return os.path.normpath(value)
