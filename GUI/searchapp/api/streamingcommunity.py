@@ -1,7 +1,6 @@
 # 06.06.25
 
 
-from VibraVid.core.utils.audio_selection import matches_audio_language, requested_audio_languages
 from VibraVid.services.streamingcommunity import _effective_languages
 from VibraVid.services.streamingcommunity.scrapper import GetSerieInfo
 from VibraVid.utils import config_manager
@@ -145,48 +144,40 @@ class StreamingCommunityAPI(BaseStreamingAPI):
         return seasons if seasons else None
 
     def _inspection_streams(self, media_item: Entries, season=None, episode=None) -> list:
-        from VibraVid.player.vixcloud import VideoSource
+        from VibraVid.player.vidxgo import VidXGoSource
         from VibraVid.services.streamingcommunity.audio import inspect_manifest
 
-        key = (media_item.id, season, episode, tuple(requested_audio_languages()))
+        key = (media_item.id, season, episode)
         if getattr(self, "_inspection_key", None) == key:
             return self._inspection_tracks
-        language = media_item.provider_language or "it"
-        requested = requested_audio_languages()
-        available_catalogs = media_item.catalog_languages or [language]
-        language = next((lang for wanted in requested for lang in available_catalogs
-                         if matches_audio_language([lang], wanted)), language)
-        base = f"{self.base_url.rstrip('/')}/{language}"
-        video_id = media_item.id
+
+        season_number = None
+        episode_number = None
         if not media_item.is_movie:
             scraper = self.get_cached_scraper(media_item)
             if not scraper:
-                scraper = GetSerieInfo(base, media_item.id, media_item.slug, media_item.year, language, series_display_name=media_item.name, languages=_effective_languages())
+                scraper = GetSerieInfo(
+                    self.base_url, media_item.id, media_item.slug, media_item.year, media_item.provider_language,
+                    series_display_name=media_item.name, languages=_effective_languages(),
+                )
                 self.set_cached_scraper(media_item, scraper)
-            
+
             scraper.getNumberSeason()
             episodes = scraper.getEpisodeSeasons(int(season)) or []
             selected = next((ep for index, ep in enumerate(episodes, 1)
                              if int(getattr(ep, "number", None) or index) == int(episode)), None)
             if selected is None:
                 return []
-            video_id = selected.id
-            language = getattr(selected, "provider_language", None) or language
-            variants = getattr(selected, "catalog_episodes", {})
-            available_catalogs = list(variants) or [language]
-            language = next((lang for wanted in requested for lang in variants
-                             if matches_audio_language([lang], wanted)), language)
-            video_id = variants.get(language, video_id)
-            base = f"{self.base_url.rstrip('/')}/{language}"
-        source = VideoSource(base, not media_item.is_movie, media_item.id)
-        source.get_iframe(video_id)
-        source.get_content()
-        playlist = source.get_playlist()
+            season_number = int(season)
+            episode_number = selected.number
+
+        source = VidXGoSource(self.base_url, media_item.id)
+        playlist, headers = source.resolve(season=season_number, episode=episode_number)
         if not playlist:
             raise ValueError("The provider did not return a video manifest")
-        self._inspection_info = inspect_manifest(playlist, source.headers, language)
+        self._inspection_info = inspect_manifest(playlist, headers, "it")
         self._inspection_tracks = self._inspection_info["streams"]
-        self._inspection_catalogs = available_catalogs
+        self._inspection_catalogs = ["it"]
         self._inspection_key = key
         return self._inspection_tracks
 
