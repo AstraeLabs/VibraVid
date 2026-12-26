@@ -288,6 +288,7 @@ def _run_download_in_thread(
     _batch_id: str | None = None, quality: str | None = None,
     manual_tracks: bool = False, audio_language: str | None = None,
     strict_audio: bool = False, strm: bool = False, tell_skipped: bool = True,
+    preselected_tracks: tuple[list, list] | None = None,
 ) -> concurrent.futures.Future | Callable[[], bool]:
     """Register a job, then submit it or return its worker for a sequential batch.
 
@@ -317,6 +318,10 @@ def _run_download_in_thread(
 
     poster = poster or item_payload.get('poster')
     download_id = f"{site}_{uuid.uuid4().hex}"
+    if preselected_tracks:
+        tracks_meta, selected_indices = preselected_tracks
+        if manual_track_broker.preselect(download_id, tracks_meta, selected_indices):
+            manual_tracks = True
     run_plan = RunPlan.from_mapping({
         "audio_filter": audio_filter,
         "video_quality": None if manual_tracks else quality,

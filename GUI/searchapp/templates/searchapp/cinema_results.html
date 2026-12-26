@@ -109,9 +109,6 @@
 						</div>
 
 						<div class="cn-pick">
-                            {% if result.media_kind == "movie" or result.media_kind == "series" %}
-                            {% include "searchapp/quality_picker.html" %}
-                            {% endif %}
                             <div class="cn-pick-row">
 							{% comment %}
 								`media_kind` e non `is_song`: il dizionario dei risultati
@@ -164,7 +161,7 @@
 									<input type="hidden" name="item_payload" value="{{ result.payload_json }}">
 									<input type="hidden" name="search_query" value="{{ query }}">
 									<input type="hidden" name="search_site" value="{{ result.source_alias }}">
-									<button class="cn-mini is-mark" type="submit" title="Add to watchlist">＋</button>
+									<button class="cn-mini is-mark" type="submit" title="Add to watchlist">+ Watchlist</button>
 								</form>
 							{% endif %}
 						</div></div>
@@ -182,7 +179,7 @@
 			No results of this type.
 		</p>
 		<dialog id="cn-movie-audio-dialog" class="cn-audio-dialog" aria-labelledby="cn-audio-dialog-title" aria-describedby="cn-audio-dialog-movie">
-			<h2 id="cn-audio-dialog-title">Choose download audio</h2>
+			<h2 id="cn-audio-dialog-title">Download options</h2>
 			<p id="cn-audio-dialog-movie" class="cn-cap"></p>
 			{% include "searchapp/audio_picker.html" %}
 			<div class="cn-audio-dialog-actions">

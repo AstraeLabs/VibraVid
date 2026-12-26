@@ -37,9 +37,14 @@ def _watchlist_tiles(limit: int | None = None) -> list[dict]:
     """Return a list of watchlist items with their status for display in the cinema view."""
     rows: list[dict] = []
     try:
+        import json as _json
         query = WatchlistItem.objects.all()
         for item in (query[:limit] if limit else query):
             p1, p2 = _duotone(item.name)
+            try:
+                audio_lang = (_json.loads(item.item_payload or "{}").get("_audio_language") or "auto")
+            except (ValueError, TypeError, AttributeError):
+                audio_lang = "auto"
             rows.append({
                 "id": item.id,
                 "name": titleize_name(item.name),
@@ -53,6 +58,7 @@ def _watchlist_tiles(limit: int | None = None) -> list[dict]:
                 "auto_season": item.auto_season,
                 "auto_all_seasons": item.auto_all_seasons,
                 "quality": item.preferred_quality,
+                "audio_language": audio_lang,
                 "auto_status": item.auto_status,
                 "item_payload": item.item_payload,
                 "last_checked": item.auto_last_checked_at or item.last_checked_at,

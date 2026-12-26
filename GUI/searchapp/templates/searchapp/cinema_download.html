@@ -12,7 +12,7 @@
 	lo stato di riposo: non si nasconde, altrimenti la pagina "salta" quando un
 	download parte.
 {% endcomment %}
-<section class="cn-hero" id="cn-hero">
+<section class="cn-hero is-idle" id="cn-hero">
 	<div class="cn-hero-art" id="cn-hero-art"></div>
 	<div class="cn-hero-veil"></div>
 
@@ -73,6 +73,15 @@
 
 <section class="cn-strip">
 	<div class="cn-strip-hd">
+		<h2>Recent results</h2><span class="cn-n" id="cn-n-hist">0</span>
+		<button class="cn-cta is-ghost" type="button" id="cn-clear-history" hidden>Clear history</button>
+	</div>
+	<div class="cn-reel" id="cn-reel-hist"></div>
+	<p class="cn-empty" id="cn-empty-hist">No completed downloads yet.</p>
+</section>
+
+<section class="cn-strip cn-strip-secondary">
+	<div class="cn-strip-hd">
 		<h2>From your watchlist</h2><span class="cn-n">{{ watchlist_items|length }}</span>
 		<a class="cn-more" href="{% url 'watchlist' %}">Manage</a>
 	</div>
@@ -100,15 +109,6 @@
 	{% else %}
 		<p class="cn-empty">No shows being watched. Add one from search.</p>
 	{% endif %}
-</section>
-
-<section class="cn-strip">
-	<div class="cn-strip-hd">
-		<h2>Recent results</h2><span class="cn-n" id="cn-n-hist">0</span>
-		<button class="cn-cta is-ghost" type="button" id="cn-clear-history" hidden>Clear history</button>
-	</div>
-	<div class="cn-reel" id="cn-reel-hist"></div>
-	<p class="cn-empty" id="cn-empty-hist">No completed downloads yet.</p>
 </section>
 
 {% endblock %}
@@ -197,9 +197,13 @@
         return {episode: "Stop episode", season: "Stop season", seasons: "Stop seasons"}[item.stop_scope] || "Stop";
     }
 
+    function tr(text) {
+        return typeof window.t === "function" ? window.t(text) : text;
+    }
+
     function readableLanguage(value) {
         var raw = String(value || "").trim();
-        if (!raw || raw.toLowerCase() === "und") return "Unknown";
+        if (!raw || raw.toLowerCase() === "und") return tr("Unknown");
         var iso = raw.toLowerCase().split(/[-_]/)[0];
         var names = {
             it: "Italian", ita: "Italian", en: "English", eng: "English",
@@ -207,7 +211,45 @@
             ger: "German", es: "Spanish", spa: "Spanish", pt: "Portuguese",
             por: "Portuguese", ja: "Japanese", jpn: "Japanese",
         };
-        return names[iso] || raw;
+        return tr(names[iso] || raw);
+    }
+
+    function readableCodec(value) {
+        var raw = String(value || "").trim();
+        if (!raw) return "";
+        var low = raw.toLowerCase();
+        if (low.indexOf("avc1") === 0 || low.indexOf("avc3") === 0 || low === "h264" || low === "h.264") return "H.264";
+        if (low.indexOf("hev1") === 0 || low.indexOf("hvc1") === 0 || low === "hevc" || low === "h265" || low === "h.265") return "H.265 (HEVC)";
+        if (low.indexOf("dvh1") === 0 || low.indexOf("dvhe") === 0) return "Dolby Vision";
+        if (low.indexOf("av01") === 0 || low === "av1") return "AV1";
+        if (low.indexOf("vp09") === 0 || low === "vp9") return "VP9";
+        if (low.indexOf("vp08") === 0 || low === "vp8") return "VP8";
+        if (low === "mp4a.40.34" || low === "mp3") return "MP3";
+        if (low.indexOf("mp4a") === 0 || low === "aac") return "AAC";
+        if (low.indexOf("ec+3") === 0 || low.indexOf("joc") >= 0) return "Dolby Atmos";
+        if (low === "ec-3" || low === "eac3" || low === "ec3") return "Dolby Digital Plus";
+        if (low === "ac-3" || low === "ac3") return "Dolby Digital";
+        if (low === "ac-4" || low === "ac4") return "Dolby AC-4";
+        if (low === "opus") return "Opus";
+        if (low === "flac") return "FLAC";
+        if (low === "vorbis") return "Vorbis";
+        if (low.indexOf("dts") === 0) return "DTS";
+        if (low === "wvtt" || low === "vtt" || low === "webvtt") return "WebVTT";
+        if (low.indexOf("stpp") === 0 || low === "ttml") return "TTML";
+        if (low === "tx3g") return "MP4 Text";
+        if (low === "srt" || low === "subrip") return "SRT";
+        if (low === "ass" || low === "ssa") return "ASS";
+        return raw;
+    }
+
+    function readableChannels(value) {
+        var n = Number(value);
+        if (!n) return value ? String(value) + "ch" : "";
+        if (n === 1) return "Mono";
+        if (n === 2) return "Stereo (2.0)";
+        if (n === 6) return "5.1";
+        if (n === 8) return "7.1";
+        return n + "ch";
     }
 
     function selectedTrackFacts(item) {
@@ -417,10 +459,13 @@
 		return esc(titleize(base)) + esc(suffix);
 	}
 	function renderHero(active) {
+		var hero = document.getElementById("cn-hero");
 		var prog = document.getElementById("cn-hero-prog");
 		var stop = document.getElementById("cn-hero-stop");
 		var kick = document.getElementById("cn-hero-kicker");
 		var art  = document.getElementById("cn-hero-art");
+
+		if (hero) hero.classList.toggle("is-idle", !active.length);
 
 		if (!active.length) {
 			heroId = null;
@@ -566,30 +611,82 @@
             var header = document.createElement("strong");
             header.textContent = "Choose tracks for " + (request.title || request.download_id);
             container.appendChild(header);
-            var list = document.createElement("div");
-            list.className = "cn-manual-tracks-list";
-            request.tracks.forEach(function (track) {
-                var row = document.createElement("label");
-                row.className = "cn-manual-track-row";
-                var checkbox = document.createElement("input");
-                checkbox.type = "checkbox";
-                checkbox.value = String(track.index);
-                checkbox.checked = !!track.selected;
-                var resolution = track.height ? track.height + "p" : track.resolution;
-                var bitrate = track.bitrate ? (track.bitrate / 1000000).toFixed(2) + " Mbps" : "";
-                var details = [String(track.type || "").toUpperCase(),
-                    resolution, track.type !== "video" ? readableLanguage(track.language) : "",
-                    track.codecs, track.channels ? track.channels + "ch" : "", bitrate,
-                    track.forced ? "forced" : "", track.cc ? "CC" : "",
-                    track.sdh ? "SDH" : "", track.hi ? "HI" : "",
-                    track.ad ? "AD" : ""].filter(Boolean).join(" · ");
-                var caption = document.createElement("span");
-                caption.textContent = details || "Track " + (track.index + 1);
-                caption.title = track.language ? "Original language code: " + track.language : "";
-                row.append(checkbox, caption);
-                list.appendChild(row);
+            var groupsWrap = document.createElement("div");
+            groupsWrap.className = "cn-manual-groups";
+            var buckets = { video: [], audio: [], subtitle: [], other: [] };
+            (request.tracks || []).forEach(function (track) {
+                var kind = String(track.type || "").toLowerCase();
+                if (Object.prototype.hasOwnProperty.call(buckets, kind)) buckets[kind].push(track);
+                else buckets.other.push(track);
             });
-            container.appendChild(list);
+            [
+                ["video", "Video"],
+                ["audio", "Audio"],
+                ["subtitle", "Subtitles"],
+                ["other", "Other"],
+            ].forEach(function (entry) {
+                var kind = entry[0];
+                var items = buckets[kind];
+                if (!items.length) return;
+                var group = document.createElement("div");
+                group.className = "cn-manual-group";
+                var title = document.createElement("h3");
+                title.className = "cn-manual-group-title";
+                title.textContent = tr(entry[1]);
+                group.appendChild(title);
+                var list = document.createElement("div");
+                list.className = "cn-manual-tracks-list";
+                var videoChecked = false;
+                items.forEach(function (track, idx) {
+                    var row = document.createElement("label");
+                    row.className = "cn-manual-track-row";
+                    var checkbox = document.createElement("input");
+                    if (kind === "video") {
+                        checkbox.type = "radio";
+                        checkbox.name = "cn-manual-video-" + request.token;
+                        var shouldCheck = !!track.selected && !videoChecked;
+                        checkbox.checked = shouldCheck;
+                        if (shouldCheck) videoChecked = true;
+                    } else {
+                        checkbox.type = "checkbox";
+                        checkbox.checked = !!track.selected;
+                    }
+                    checkbox.value = String(track.index);
+                    var resolution = track.height ? track.height + "p" : track.resolution;
+                    var bitrate = track.bitrate ? (track.bitrate / 1000000).toFixed(2) + " Mbps" : "";
+                    var codec = readableCodec(track.codecs);
+                    var flags = [
+                        track.forced ? tr("Forced") : "",
+                        track.cc ? "CC" : "",
+                        track.sdh ? "SDH" : "",
+                        track.hi ? "HI" : "",
+                        track.ad ? tr("Audio description") : "",
+                    ].filter(Boolean);
+                    var parts;
+                    if (kind === "video") {
+                        parts = [resolution || tr("Video"), codec, track.video_range, bitrate];
+                    } else if (kind === "audio") {
+                        parts = [readableLanguage(track.language), codec, readableChannels(track.channels), bitrate].concat(flags);
+                    } else if (kind === "subtitle") {
+                        parts = [readableLanguage(track.language)].concat(flags, [codec]);
+                    } else {
+                        parts = [String(track.type || "").toUpperCase(), resolution, readableLanguage(track.language), codec, bitrate].concat(flags);
+                    }
+                    var details = parts.filter(Boolean).join(" · ");
+                    var caption = document.createElement("span");
+                    caption.textContent = details || tr("Track") + " " + (track.index + 1);
+                    var tooltip = [
+                        track.language ? tr("Original language code:") + " " + track.language : "",
+                        track.codecs && codec !== track.codecs ? "Codec: " + track.codecs : "",
+                    ].filter(Boolean).join(" · ");
+                    if (tooltip) caption.title = tooltip;
+                    row.append(checkbox, caption);
+                    list.appendChild(row);
+                });
+                group.appendChild(list);
+                groupsWrap.appendChild(group);
+            });
+            container.appendChild(groupsWrap);
             var note = document.createElement("p");
             note.className = "cn-manual-track-note";
             note.textContent = "Confirm to start downloading the selected tracks. Cancel with Stop.";
@@ -641,7 +738,7 @@
         var button = event.target.closest("[data-confirm-tracks]");
         if (!button) return;
         var container = button.closest(".cn-manual-request");
-        var selected = Array.from(container.querySelectorAll('input[type="checkbox"]:checked'))
+        var selected = Array.from(container.querySelectorAll('input:checked'))
             .map(function (input) { return Number(input.value); });
         if (!selected.length) { window.alert("Select at least one track."); return; }
         button.disabled = true;

@@ -1,7 +1,69 @@
 (function () {
     "use strict";
     const config = document.currentScript.dataset;
+    const qualityScriptConfig = document.querySelector("script[data-max-quality]")?.dataset || {};
+    const qualityUrl = qualityScriptConfig.qualityUrl || "";
+    const maxQuality = parseInt(qualityScriptConfig.maxQuality, 10) || 1080;
+    const qualityTargets = (qualityScriptConfig.qualityTargets || "1080p,720p,480p").split(",").filter(Boolean);
+    const audioNode = document.getElementById("cn-audio-config");
+    const audioConfig = audioNode ? JSON.parse(audioNode.textContent || "{}") : {};
+    const configuredLanguages = audioConfig.languages || [];
     const DAYS_PER_PAGE = 14, PAGES = 6, MINUTE_STEP = 5, REFRESH_MS = 15000;
+    const tr = text => (typeof window.t === "function" ? window.t(text) : text);
+    const matchesLang = (avail, wanted) => avail === wanted || (!wanted.includes("-") && avail.split("-")[0] === wanted);
+    const availableForChoice = (avail, choice) => {
+        if (choice === "auto") return true;
+        const wanted = choice === "all" ? configuredLanguages.map(l => l.code.toLowerCase()) : [choice.toLowerCase()];
+        return (avail || []).some(lang => !wanted.length || wanted.some(code => matchesLang(lang.code.toLowerCase(), code)));
+    };
+    function readableLanguage(value) {
+        const raw = String(value || "").trim();
+        if (!raw || raw.toLowerCase() === "und") return tr("Unknown");
+        const iso = raw.toLowerCase().split(/[-_]/)[0];
+        const names = {
+            it: "Italian", ita: "Italian", en: "English", eng: "English",
+            fr: "French", fra: "French", fre: "French", de: "German", deu: "German",
+            ger: "German", es: "Spanish", spa: "Spanish", pt: "Portuguese",
+            por: "Portuguese", ja: "Japanese", jpn: "Japanese",
+        };
+        return tr(names[iso] || raw);
+    }
+    function readableCodec(value) {
+        const raw = String(value || "").trim();
+        if (!raw) return "";
+        const low = raw.toLowerCase();
+        if (low.startsWith("avc1") || low.startsWith("avc3") || low === "h264" || low === "h.264") return "H.264";
+        if (low.startsWith("hev1") || low.startsWith("hvc1") || low === "hevc" || low === "h265" || low === "h.265") return "H.265 (HEVC)";
+        if (low.startsWith("dvh1") || low.startsWith("dvhe")) return "Dolby Vision";
+        if (low.startsWith("av01") || low === "av1") return "AV1";
+        if (low.startsWith("vp09") || low === "vp9") return "VP9";
+        if (low.startsWith("vp08") || low === "vp8") return "VP8";
+        if (low === "mp4a.40.34" || low === "mp3") return "MP3";
+        if (low.startsWith("mp4a") || low === "aac") return "AAC";
+        if (low.startsWith("ec+3") || low.includes("joc")) return "Dolby Atmos";
+        if (low === "ec-3" || low === "eac3" || low === "ec3") return "Dolby Digital Plus";
+        if (low === "ac-3" || low === "ac3") return "Dolby Digital";
+        if (low === "ac-4" || low === "ac4") return "Dolby AC-4";
+        if (low === "opus") return "Opus";
+        if (low === "flac") return "FLAC";
+        if (low === "vorbis") return "Vorbis";
+        if (low.startsWith("dts")) return "DTS";
+        if (low === "wvtt" || low === "vtt" || low === "webvtt") return "WebVTT";
+        if (low.startsWith("stpp") || low === "ttml") return "TTML";
+        if (low === "tx3g") return "MP4 Text";
+        if (low === "srt" || low === "subrip") return "SRT";
+        if (low === "ass" || low === "ssa") return "ASS";
+        return raw;
+    }
+    function readableChannels(value) {
+        const n = Number(value);
+        if (!n) return value ? String(value) + "ch" : "";
+        if (n === 1) return "Mono";
+        if (n === 2) return "Stereo (2.0)";
+        if (n === 6) return "5.1";
+        if (n === 8) return "7.1";
+        return n + "ch";
+    }
     const CLOCK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
         'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
@@ -61,8 +123,8 @@
     }
 
     // ── Day / time picker ───────────────────────────────────────────────────
-    // Resolves with the chosen Date, or null when dismissed.
-    function pickTime(title, what, confirmLabel, initial) {
+    // Resolves with { when, quality, audio } (or Date when mediaOptions is omitted), or null when dismissed.
+    function pickTime(title, what, confirmLabel, initial, mediaData) {
         return new Promise(resolve => {
             const soon = new Date(Date.now() + 3600000);
             soon.setMinutes(Math.ceil(soon.getMinutes() / MINUTE_STEP) * MINUTE_STEP, 0, 0);
@@ -70,6 +132,10 @@
             const state = {
                 day: startOfDay(start), hour: start.getHours(),
                 minute: Math.floor(start.getMinutes() / MINUTE_STEP) * MINUTE_STEP, page: 0,
+                quality: mediaData ? (mediaData.get("quality") || "") : "",
+                audio: mediaData ? (mediaData.get("audio_language") || audioConfig.selection || "auto") : "auto",
+                tracks: [],
+                selectedTracks: "",
             };
             const chosen = () => new Date(state.day.getFullYear(), state.day.getMonth(), state.day.getDate(), state.hour, state.minute);
 
@@ -87,6 +153,210 @@
                 box.appendChild(head);
                 dialog.appendChild(box);
                 return {box, head};
+            }
+
+            const controller = new AbortController();
+            if (mediaData) {
+                const mediaSec = section("Quality");
+                const qRow = make("div", "cn-dialog-quality-row");
+                const qSel = make("select", "cn-audio-select");
+                qSel.style.flex = "1 1 160px";
+                qSel.setAttribute("aria-label", "Video quality");
+                const qBtn = make("button", "cn-opt", tr("Check qualities"));
+                qRow.append(qSel, qBtn);
+                mediaSec.box.appendChild(qRow);
+                const qStatus = make("p", "cn-seek-hint", "");
+                qStatus.style.margin = "6px 0 0";
+                mediaSec.box.appendChild(qStatus);
+
+                const audioSec = section("Audio");
+                const pills = make("div", "cn-audio-pills");
+                const allLabel = configuredLanguages.length === 2
+                    ? configuredLanguages.map(l => tr(l.name)).join(" + ")
+                    : tr(audioConfig.allLabel || "All configured languages");
+                const pillDefs = [
+                    ["all", allLabel],
+                    ...configuredLanguages.map(l => [l.code, tr(l.name)]),
+                    ["auto", tr("Original source")],
+                ];
+                pillDefs.forEach(([val, label]) => {
+                    const b = make("button", "cn-opt", label);
+                    b.dataset.schAudio = val;
+                    b.dataset.label = label;
+                    b.setAttribute("aria-pressed", String(state.audio === val));
+                    pills.appendChild(b);
+                });
+                audioSec.box.appendChild(pills);
+                const audioStatus = make("p", "cn-seek-hint", "");
+                audioStatus.style.margin = "6px 0 0";
+                audioSec.box.appendChild(audioStatus);
+
+                const tracksWrap = make("div", "cn-dialog-tracks-section");
+                tracksWrap.hidden = true;
+                const manualLabel = make("label", "cn-manual-choice");
+                const manualToggle = make("input");
+                manualToggle.type = "checkbox";
+                manualLabel.append(manualToggle, make("span", "", tr("Choose tracks manually")));
+                const tracksBox = make("div", "cn-dialog-tracks-box");
+                tracksBox.hidden = true;
+                tracksWrap.append(manualLabel, tracksBox);
+                audioSec.box.appendChild(tracksWrap);
+
+                function renderScheduleTracks() {
+                    tracksBox.hidden = !manualToggle.checked;
+                    qSel.disabled = manualToggle.checked;
+                    if (!manualToggle.checked) { state.selectedTracks = ""; return; }
+                    tracksBox.replaceChildren();
+                    const buckets = { video: [], audio: [], subtitle: [], other: [] };
+                    state.tracks.forEach(t => {
+                        const kind = String(t.type || "").toLowerCase();
+                        if (Object.prototype.hasOwnProperty.call(buckets, kind)) buckets[kind].push(t);
+                        else buckets.other.push(t);
+                    });
+                    const anyPre = state.tracks.some(t => t.selected);
+                    const groupsWrap = make("div", "cn-manual-groups");
+                    [["video", "Video"], ["audio", "Audio"], ["subtitle", "Subtitles"], ["other", "Other"]].forEach(([kind, headingText]) => {
+                        const items = buckets[kind];
+                        if (!items.length) return;
+                        const group = make("div", "cn-manual-group");
+                        group.appendChild(make("h3", "cn-manual-group-title", tr(headingText)));
+                        const list = make("div", "cn-manual-tracks-list");
+                        let videoChecked = false;
+                        items.forEach((track, idx) => {
+                            const row = make("label", "cn-manual-track-row");
+                            const inp = make("input");
+                            if (kind === "video") {
+                                inp.type = "radio";
+                                inp.name = "cn-sch-video";
+                                const chk = anyPre ? (!!track.selected && !videoChecked) : idx === 0;
+                                inp.checked = chk;
+                                if (chk) videoChecked = true;
+                            } else {
+                                inp.type = "checkbox";
+                                inp.checked = anyPre ? !!track.selected : (kind === "audio");
+                            }
+                            inp.value = String(track.index);
+                            const res = track.height ? track.height + "p" : track.resolution;
+                            const br = track.bitrate ? (track.bitrate / 1000000).toFixed(2) + " Mbps" : "";
+                            const codec = readableCodec(track.codecs);
+                            const flags = [
+                                track.forced ? tr("Forced") : "",
+                                track.cc ? "CC" : "",
+                                track.sdh ? "SDH" : "",
+                                track.hi ? "HI" : "",
+                                track.ad ? tr("Audio description") : "",
+                            ].filter(Boolean);
+                            let parts;
+                            if (kind === "video") parts = [res || tr("Video"), codec, track.video_range, br];
+                            else if (kind === "audio") parts = [readableLanguage(track.language), codec, readableChannels(track.channels), br, ...flags];
+                            else if (kind === "subtitle") parts = [readableLanguage(track.language), ...flags, codec];
+                            else parts = [String(track.type || "").toUpperCase(), res, readableLanguage(track.language), codec, br, ...flags];
+                            row.append(inp, make("span", "", parts.filter(Boolean).join(" · ") || tr("Track") + " " + (track.index + 1)));
+                            list.appendChild(row);
+                        });
+                        group.appendChild(list);
+                        groupsWrap.appendChild(group);
+                    });
+                    tracksBox.appendChild(groupsWrap);
+                }
+                manualToggle.addEventListener("change", renderScheduleTracks);
+
+                function populateQ(available) {
+                    const prev = state.quality;
+                    qSel.replaceChildren(new Option(tr("Use config"), ""));
+                    const list = [...new Set([...qualityTargets, prev, ...(available || [])])]
+                        .filter(q => /^\d+p$/.test(q) && parseInt(q, 10) <= maxQuality && q !== "360p")
+                        .sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+                    list.forEach(q => {
+                        const isAvail = available === null ? true : available.includes(q);
+                        const suffix = available === null ? "" : isAvail ? " (" + tr("available") + ")" : " (" + tr("not available") + ")";
+                        const opt = new Option(q + suffix, q);
+                        if (available !== null && !isAvail) opt.disabled = true;
+                        qSel.add(opt);
+                    });
+                    qSel.value = [...qSel.options].some(o => o.value === prev && !o.disabled) ? prev : "";
+                    state.quality = qSel.value;
+                }
+                function syncAudio(available, audioSupported) {
+                    const availLangs = (available || []).filter(lang => !configuredLanguages.length ||
+                        configuredLanguages.some(cfg => matchesLang(lang.code.toLowerCase(), cfg.code.toLowerCase())));
+                    const enabledSingles = configuredLanguages.filter(cfg =>
+                        availLangs.some(lang => matchesLang(lang.code.toLowerCase(), cfg.code.toLowerCase()))
+                    );
+                    if (audioSupported) {
+                        if (enabledSingles.length === 1 && (state.audio === "auto" || state.audio === "all")) {
+                            state.audio = enabledSingles[0].code;
+                        } else if (enabledSingles.length >= 2 && state.audio === "auto") {
+                            state.audio = "all";
+                        }
+                    }
+                    const showAll = !audioSupported || enabledSingles.length >= 2;
+                    const hideAuto = audioSupported && enabledSingles.length >= 1;
+                    pills.querySelectorAll("[data-sch-audio]").forEach(btn => {
+                        const val = btn.dataset.schAudio;
+                        if (val === "auto") btn.hidden = !!hideAuto;
+                        if (val === "all") btn.hidden = !showAll;
+                        const ok = !audioSupported || availableForChoice(availLangs, val);
+                        btn.disabled = !ok;
+                        btn.textContent = btn.dataset.label + (!ok ? " (" + tr("not available") + ")" : "");
+                        btn.setAttribute("aria-pressed", String(state.audio === val));
+                    });
+                    if (audioSupported) {
+                        const label = tr(availLangs.some(l => l.source === "catalog") ? "Source audio:" : "Verified audio:");
+                        audioStatus.textContent = availLangs.length
+                            ? label + " " + availLangs.map(l => tr(l.name)).join(", ")
+                            : tr("No labelled audio tracks found. Use Automatic or choose tracks manually.");
+                    }
+                }
+                qSel.addEventListener("change", () => { state.quality = qSel.value; });
+                pills.addEventListener("click", e => {
+                    const b = e.target.closest("[data-sch-audio]");
+                    if (!b || b.disabled) return;
+                    state.audio = b.dataset.schAudio;
+                    pills.querySelectorAll("[data-sch-audio]").forEach(x => {
+                        x.setAttribute("aria-pressed", String(x.dataset.schAudio === state.audio));
+                    });
+                });
+                populateQ(null);
+                syncAudio(null, false);
+
+                async function checkMedia() {
+                    if (!qualityUrl) return;
+                    qBtn.disabled = true;
+                    qStatus.textContent = tr("Checking the provider...");
+                    try {
+                        const resp = await fetch(qualityUrl, {
+                            method: "POST",
+                            signal: controller.signal,
+                            headers: {"Content-Type": "application/json", "X-CSRFToken": config.csrf},
+                            body: JSON.stringify({
+                                source_alias: mediaData.get("source_alias"),
+                                item_payload: mediaData.get("item_payload"),
+                                season: mediaData.get("season_number") || mediaData.get("selected_seasons") || undefined,
+                                episode: mediaData.get("selected_episodes") || undefined,
+                                audio_language: state.audio,
+                            }),
+                        });
+                        const res = await resp.json();
+                        if (!dialog.open) return;
+                        if (!resp.ok) throw new Error(res.message || tr("Unable to check provider qualities."));
+                        const avail = Array.isArray(res.qualities) ? res.qualities : [];
+                        populateQ(res.supported === false ? null : avail);
+                        qStatus.textContent = avail.length
+                            ? tr("Available:") + " " + avail.join(", ")
+                            : tr(res.message || "No qualities reported.");
+                        syncAudio(res.audio_languages || [], !!res.audio_supported);
+                        state.tracks = Array.isArray(res.tracks) ? res.tracks : [];
+                        tracksWrap.hidden = !(res.tracks_supported && state.tracks.length);
+                        if (manualToggle.checked) renderScheduleTracks();
+                    } catch (err) {
+                        if (dialog.open && err.name !== "AbortError") qStatus.textContent = err.message;
+                    } finally {
+                        if (dialog.open) qBtn.disabled = false;
+                    }
+                }
+                qBtn.addEventListener("click", checkMedia);
+                queueMicrotask(checkMedia);
             }
             function cell(parent, label, onPick) {
                 const button = make("button", "cn-sch-cell", label);
@@ -177,9 +447,28 @@
 
             let result = null;
             cancel.addEventListener("click", () => dialog.close());
-            confirm.addEventListener("click", () => { result = chosen(); dialog.close(); });
+            confirm.addEventListener("click", () => {
+                if (mediaData) {
+                    const manualCb = dialog.querySelector(".cn-dialog-tracks-section input[type='checkbox']");
+                    if (manualCb && manualCb.checked && state.tracks.length) {
+                        const checked = [...dialog.querySelectorAll(".cn-dialog-tracks-box input:checked")]
+                            .map(inp => Number(inp.value));
+                        if (!checked.length) { toast(tr("Select at least one track."), {bad: true}); return; }
+                        state.selectedTracks = JSON.stringify({tracks: state.tracks, selected: checked});
+                    } else {
+                        state.selectedTracks = "";
+                    }
+                }
+                result = chosen();
+                dialog.close();
+            });
             dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
-            dialog.addEventListener("close", () => { dialog.remove(); resolve(result && result > Date.now() ? result : null); });
+            dialog.addEventListener("close", () => {
+                controller.abort();
+                dialog.remove();
+                if (!result || result <= Date.now()) { resolve(null); return; }
+                resolve(mediaData ? {when: result, quality: state.quality, audio: state.audio, selectedTracks: state.selectedTracks} : result);
+            });
 
             render();
             document.body.appendChild(dialog);
@@ -226,8 +515,18 @@
         let name = "";
         try { name = JSON.parse(data.get("item_payload")).name; } catch (_) {}
 
-        const when = await pickTime(name || "Download", describe(data), "Schedule");
-        if (!when) return;
+        const picked = await pickTime(name || "Download", describe(data), "Schedule", null, data);
+        if (!picked) return;
+        const when = picked.when;
+        data.set("quality", picked.selectedTracks ? "" : (picked.quality || ""));
+        data.set("audio_language", picked.audio || "auto");
+        if (picked.selectedTracks) {
+            data.set("manual_tracks", "on");
+            data.set("selected_tracks", picked.selectedTracks);
+        } else {
+            data.delete("manual_tracks");
+            data.delete("selected_tracks");
+        }
         data.set("run_at", String(Math.floor(when.getTime() / 1000)));
         try {
             await post(config.addUrl, data);
@@ -277,19 +576,17 @@
             (form.id === "cn-seasons-form" && document.getElementById("cn-seasons-btn"));
         if (!submit) return;
         const mini = submit.classList.contains("cn-mini");
-        const dots = make("button", (mini ? "cn-mini" : "cn-cta is-ghost") + " cn-sch-dots", "•••");
-        dots.title = "More options";
-        dots.setAttribute("aria-label", "More options");
-        dots.setAttribute("aria-haspopup", "menu");
-        dots.setAttribute("aria-expanded", "false");
+        const dots = make("button", (mini ? "cn-mini" : "cn-cta is-ghost") + " cn-sch-dots");
+        dots.innerHTML = CLOCK;
+        dots.title = "Schedule download";
+        dots.setAttribute("aria-label", "Schedule download");
         dots.style.marginTop = submit.style.marginTop;
         dots.style.fontSize = submit.style.fontSize;
         if (submit.style.padding) dots.style.paddingBlock = submit.style.padding.split(" ")[0];
         dots.addEventListener("click", event => {
             event.stopPropagation();
-            const reopen = !menu || menu.owner !== dots;
             closeMenu();
-            if (reopen) openMenu(dots, form);
+            schedule(form);
         });
         submit.insertAdjacentElement("afterend", dots);
     });

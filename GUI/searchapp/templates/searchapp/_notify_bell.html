@@ -5,6 +5,7 @@
 <div class="cn-bell" id="cn-bell"
      data-list-url="{% url 'download_notifications' %}"
      data-seen-url="{% url 'download_notifications_seen' %}"
+     data-clear-url="{% url 'download_notifications_clear' %}"
      data-csrf="{{ csrf_token }}">
 	<button class="cn-bell-btn" type="button" id="cn-bell-btn"
 	        aria-controls="cn-bell-panel" aria-expanded="false" aria-label="Notifications" title="Notifications">
@@ -14,7 +15,10 @@
 		<span class="cn-bell-badge" id="cn-bell-badge" hidden data-no-tr></span>
 	</button>
 	<div class="cn-bell-panel" id="cn-bell-panel" role="region" aria-label="Finished downloads" hidden>
-		<div class="cn-bell-head">Finished downloads</div>
+		<div class="cn-bell-head">
+			<span>Finished downloads</span>
+			<button class="cn-bell-clear" type="button" id="cn-bell-clear" hidden aria-label="Clear notifications">Clear</button>
+		</div>
 		<ul class="cn-bell-list" id="cn-bell-list"></ul>
 		<p class="cn-bell-empty" id="cn-bell-empty" hidden>No finished downloads yet</p>
 		<a class="cn-bell-all" href="{% url 'download_dashboard' %}">All downloads</a>
