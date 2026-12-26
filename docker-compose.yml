@@ -38,6 +38,8 @@ services:
       - ${VIBRAVID_CONFIG_DIR:-vibravid_config}:/app/Conf
       # CDM / binary directory persistence
       - ${VIBRAVID_BINARY_DIR:-vibravid_binary}:/home/appuser/.local/bin/binary
+      # SpotiFLAC provider extensions and signed sessions
+      - ${VIBRAVID_SPOTIFLAC_DIR:-vibravid_spotiflac}:/home/appuser/.spotiflac
       # Docker socket — OPTIONAL. Enables the in-app "Update now" button to pull the new
       # image and recreate the container by driving the host Docker daemon.
       # SECURITY: access to this socket is root on the host. Anyone who can run code inside the
@@ -64,6 +66,14 @@ services:
 
       # Where the downloader keeps its temporary files (the volume above); the finished file still goes to /app/Video
       VIBRAVID_TEMP_DIR: "/app/tmp"
+
+      # Optional external Turnstile solver for the spoty service (SpotiFLAC).
+      # Leave empty to use the in-process seleniumbase solver; set it to the URL
+      # of your own bypasser instance when running headless without a browser.
+      TURNSTILE_SOLVER_URL: "${TURNSTILE_SOLVER_URL:-}"
+
+      # Optional: set a registry URL in .env for future compatible updates
+      SPOTIFLAC_REGISTRIES: "${SPOTIFLAC_REGISTRIES:-}"
 
       # User / group ID for file ownership on host-mounted volumes.
       # Set these to match the uid/gid that owns your NAS share so that
@@ -191,6 +201,8 @@ volumes:
   vibravid_config:
     driver: local
   vibravid_binary:
+    driver: local
+  vibravid_spotiflac:
     driver: local
   telegram_state:
     driver: local
