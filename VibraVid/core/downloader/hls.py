@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from rich.console import Console
 
+from VibraVid.core.downloader.util._display import display_selected_only_enabled
 from VibraVid.core.drm.manager import DRMManager
 from VibraVid.core.drm.system import DRMType, _DRMSystems
 from VibraVid.core.manifest.stream import Stream, track_label
@@ -114,7 +115,7 @@ class HLS_Downloader(BaseDownloader):
         self.custom_filters = custom_filters or None
         self.embedded_audio_language = embedded_audio_language
         self.required_audio_languages = required_audio_languages or []
-        self.display_selected_only = display_selected_only
+        self.display_selected_only = display_selected_only_enabled(display_selected_only)
         self.chapters = chapters if chapters is not None else context_tracker.chapters
         self.poster_url = context_tracker.poster_url or poster_url or context_tracker.fallback_poster_url
         context_tracker.poster_url = self.poster_url

@@ -11,6 +11,7 @@ from typing import Any
 from rich.console import Console
 
 from VibraVid.core.decryptor import KeysManager
+from VibraVid.core.downloader.util._display import display_selected_only_enabled
 from VibraVid.core.manifest.custom import CustomParser, is_custom_manifest
 from VibraVid.core.manifest.ism import ISMParser
 from VibraVid.core.manifest.m3u8 import HLSParser
@@ -181,7 +182,7 @@ class BaseMediaDownloader:
         self.external_other_tracks: list = []
         self.other_tracks: list = []
         self.custom_filters: dict | None = None
-        self.display_selected_only = display_selected_only
+        self.display_selected_only = display_selected_only_enabled(display_selected_only)
         self.license_url: str | None = None
         self.drm_type: str | None = None
 
@@ -675,7 +676,7 @@ class BaseMediaDownloader:
 
     def _streams_for_display(self) -> list[Stream]:
         """Return the list of streams to display in the table, filtered by self.display_selected_only if set."""
-        if self.display_selected_only:
+        if display_selected_only_enabled(self.display_selected_only):
             selected = [s for s in self.streams if getattr(s, "selected", False) or getattr(s, "extra_quality", "")]
             if selected:
                 return selected

@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from rich.console import Console
 
+from VibraVid.core.downloader.util._display import display_selected_only_enabled
 from VibraVid.core.drm.manager import DRMManager
 from VibraVid.core.drm.system import DRMType, _DRMSystems
 from VibraVid.core.manifest.custom import is_custom_manifest
@@ -247,7 +248,7 @@ class DASH_Downloader(BaseDownloader):
         self.media_downloader = None
         self.custom_filters: dict | None = None
         self.display_min_video_height: int | None = None
-        self.display_selected_only = display_selected_only
+        self.display_selected_only = display_selected_only_enabled(display_selected_only)
         self.display_only_drm_video = False
         self.display_only_drm_audio = False
         self._probe = DRMProbe()
@@ -752,7 +753,7 @@ class DASH_Downloader(BaseDownloader):
                     or bool(getattr(stream, "drm", None) and stream.drm.is_encrypted())
                 ]
 
-            if self.display_selected_only:
+            if display_selected_only_enabled(self.display_selected_only):
                 selected = [stream for stream in display_streams if getattr(stream, "selected", False) or getattr(stream, "extra_quality", "")]
                 if selected:
                     display_streams = selected

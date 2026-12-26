@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from rich.console import Console
 
+from VibraVid.core.downloader.util._display import display_selected_only_enabled
 from VibraVid.core.drm.manager import DRMManager
 from VibraVid.core.drm.system import DRMType
 from VibraVid.core.manifest.ism import ISMParser
@@ -92,7 +93,7 @@ class ISM_Downloader(BaseDownloader):
         )
         self.max_time = _parse_max_time(max_time if max_time is not None else context_tracker.max_time)
         self.other_tracks = other_tracks or []
-        self.display_selected_only = display_selected_only
+        self.display_selected_only = display_selected_only_enabled(display_selected_only)
         self.chapters = chapters if chapters is not None else context_tracker.chapters
         self.poster_url = context_tracker.poster_url or poster_url or context_tracker.fallback_poster_url
         context_tracker.poster_url = self.poster_url
