@@ -45,6 +45,7 @@ __all__ = [
     'stop_all_downloads',
     'download_notifications',
     'download_notifications_seen',
+    'download_notifications_clear',
 ]
 
 
@@ -155,10 +156,12 @@ def _notice(item: dict, seen_until: float) -> dict:
 def download_notifications(request: HttpRequest) -> JsonResponse:
     """The bell: the last finished downloads and how many of them nobody has seen yet, on any device."""
     finished = _finished_downloads()
-    seen_until = _notice_mark(finished).seen_until
+    mark = _notice_mark(finished)
+    visible = [item for item in finished if float(item["end_time"]) > mark.cleared_until]
+    seen_until = max(mark.seen_until, mark.cleared_until)
     return JsonResponse({
-        "unseen": sum(1 for item in finished if float(item["end_time"]) > seen_until),
-        "items": [_notice(item, seen_until) for item in finished[:NOTICE_LIMIT]],
+        "unseen": sum(1 for item in visible if float(item["end_time"]) > seen_until),
+        "items": [_notice(item, seen_until) for item in visible[:NOTICE_LIMIT]],
     })
 
 
@@ -177,7 +180,19 @@ def download_notifications_seen(request: HttpRequest) -> JsonResponse:
     newest = float(finished[0]["end_time"]) if finished else 0.0
     until = min(until, newest)
     NotificationMark.objects.filter(pk=mark.pk, seen_until__lt=until).update(seen_until=until)
-    return JsonResponse({"status": "success", "unseen": sum(1 for item in finished if float(item["end_time"]) > max(until, mark.seen_until))})
+    effective = max(until, mark.seen_until, mark.cleared_until)
+    return JsonResponse({"status": "success", "unseen": sum(1 for item in finished if float(item["end_time"]) > effective)})
+
+
+@require_POST
+def download_notifications_clear(request: HttpRequest) -> JsonResponse:
+    """Hide all finished downloads up to the newest one from the bell, shared by every device."""
+    finished = _finished_downloads()
+    mark = _notice_mark(finished)
+    newest = float(finished[0]["end_time"]) if finished else 0.0
+    NotificationMark.objects.filter(pk=mark.pk, cleared_until__lt=newest).update(cleared_until=newest)
+    NotificationMark.objects.filter(pk=mark.pk, seen_until__lt=newest).update(seen_until=newest)
+    return JsonResponse({"status": "success", "unseen": 0, "items": []})
 
 
 def kill_download(request: HttpRequest) -> JsonResponse:

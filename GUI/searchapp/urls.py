@@ -32,6 +32,7 @@ urlpatterns = [
     path("api/clear-history/", views.clear_download_history, name="clear_download_history"),
     path("api/notifications/", views.download_notifications, name="download_notifications"),
     path("api/notifications/seen/", views.download_notifications_seen, name="download_notifications_seen"),
+    path("api/notifications/clear/", views.download_notifications_clear, name="download_notifications_clear"),
 
     # Watchlist
     path("watchlist/", views.cinema_watchlist, name="watchlist"),

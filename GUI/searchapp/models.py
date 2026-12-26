@@ -165,9 +165,10 @@ class DownloadHistory(models.Model):
 
 
 class NotificationMark(models.Model):
-    """One row: the end of the newest finished download already seen in the bell, shared by every device."""
+    """One row: the end of the newest finished download already seen or cleared in the bell, shared by every device."""
 
     seen_until = models.FloatField(default=0.0)
+    cleared_until = models.FloatField(default=0.0)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

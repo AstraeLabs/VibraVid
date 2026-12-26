@@ -150,6 +150,8 @@ timeout = 15
 max_retry = 4
 # Check SSL certificates (recommended)
 verify = true
+# Optional DNS-over-HTTPS endpoint for curl_cffi (e.g. "https://cloudflare-dns.com/dns-query"; empty = system DNS)
+doh_url = ""
 use_proxy = false
 # "scrap+down" (scraping and download) or only part of it
 proxy_scope = "scrap+down"

@@ -5,6 +5,9 @@
     const maxQuality = parseInt(config.maxQuality, 10) || 1080;
     const targets = (config.qualityTargets || "1080p,720p,480p").split(",").filter(Boolean);
     const shared = document.querySelector("#cn-series-quality .cn-quality-picker");
+    function tr(text) {
+        return typeof window.t === "function" ? window.t(text) : text;
+    }
     function field(form, name, value) {
         let input = form.elements.namedItem(name);
         if (!input) { input = document.createElement("input"); input.type = "hidden"; input.name = name; form.appendChild(input); }
@@ -48,7 +51,7 @@
         select.replaceChildren(new Option("Use config", ""));
         const qualities = [...new Set([...targets, selected, ...(available || [])])].filter(q => /^\d+p$/.test(q) && parseInt(q) <= maxQuality && q !== "360p");
         qualities.sort((a, b) => parseInt(b) - parseInt(a)).forEach(q => {
-            const suffix = available === null ? " - check availability" : available.includes(q) ? " - available" : " - Watchlist";
+            const suffix = available === null ? "" : available.includes(q) ? " (" + tr("available") + ")" : " (Watchlist)";
             select.add(new Option(q + suffix, q));
         });
         select.value = selected;
@@ -68,9 +71,9 @@
                 delete picker._pendingQualities;
                 populate(picker, result.qualities || []);
             }
-            status.textContent = (result.sample ? result.sample + ": " : "") +
-                (result.qualities?.length ? "Available: " + result.qualities.join(", ") + ". " : "") +
-                (result.message || "Other qualities: add to Watchlist and wait for availability.");
+            status.textContent = result.qualities?.length
+                ? tr("Available:") + " " + result.qualities.join(", ")
+                : tr(result.message || "No qualities reported.");
             return result;
         } catch (error) {
             if (picker._generation === generation) reportError(picker, error.name === "TimeoutError"
