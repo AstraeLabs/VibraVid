@@ -252,7 +252,7 @@ def warn_unused_cli_cdm(drm_manager, drm_type: str) -> None:
 
 def _effective_preference(drm_psshs: dict[str, list[dict]], preference: str, cross_drm_fallback: bool) -> str:
     """*preference*, or the other of Widevine/PlayReady when the manifest only carries that one."""
-    if cross_drm_fallback and not drm_psshs.get(preference):
+    if cross_drm_fallback and not drm_psshs.get(preference) and preference in (DRMType.WIDEVINE, DRMType.PLAYREADY):
         other = DRMType.PLAYREADY if preference == DRMType.WIDEVINE else DRMType.WIDEVINE
         if drm_psshs.get(other):
             return other
