@@ -48,50 +48,95 @@
         const allLabel = configuredLanguages.length === 2
             ? configuredLanguages.map(l => tr(l.name)).join(" + ")
             : tr(audioConfig.allLabel || "All configured languages");
-        const langButtonsHtml =
-            '<button type="button" class="cn-opt" data-watch-audio="all" aria-pressed="false">' + allLabel + '</button>' +
-            configuredLanguages.map(l =>
-                '<button type="button" class="cn-opt" data-watch-audio="' + l.code + '" aria-pressed="false">' + tr(l.name) + '</button>'
-            ).join("") +
-            '<button type="button" class="cn-opt" data-watch-audio="auto" aria-pressed="true">' + tr("Original source") + '</button>';
 
-        const dialog = document.createElement("dialog");
-        dialog.className = "cn-audio-dialog";
+        function el(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text != null) node.textContent = text;
+            if (tag === "button") node.type = "button";
+            return node;
+        }
+
+        const dialog = el("dialog", "cn-audio-dialog");
         dialog.setAttribute("aria-labelledby", "cn-watch-picker-title");
-        dialog.innerHTML =
-            '<h2 id="cn-watch-picker-title">' + tr("Add to watchlist") + '</h2>' +
-            '<p class="cn-cap watch-title"></p>' +
-            (isMovie
-                ? ""
-                : '<label class="cn-dialog-field" style="margin-top:16px"><span>' + tr("What would you like to monitor?") + '</span>' +
-                  '<select class="cn-audio-select watch-season" aria-label="Seasons to add">' +
-                  '<option value="all">' + tr("Entire series, including new seasons") + '</option></select></label>') +
-            '<div class="cn-dialog-quality-row" style="margin-top:16px">' +
-                '<label class="cn-dialog-field"><span>' + tr("Quality") + '</span>' +
-                '<select class="cn-audio-select watch-quality" aria-label="Desired video quality"></select></label>' +
-                '<button type="button" class="cn-opt watch-check-q">' + tr("Check qualities") + '</button>' +
-            '</div>' +
-            '<p class="cn-seek-hint watch-q-status" role="status"></p>' +
-            '<div style="margin-top:14px">' +
-                '<span class="cn-dialog-section-label" style="display:block;margin-bottom:8px">' + tr("Audio") + '</span>' +
-                '<div class="cn-audio-pills watch-audio-pills" role="group" aria-label="Audio languages to download">' + langButtonsHtml + '</div>' +
-                '<p class="cn-seek-hint watch-audio-status" role="status" style="margin-top:8px"></p>' +
-            '</div>' +
-            '<p class="cn-seek-hint" style="margin-top:8px;opacity:.8">' + tr("Watchlist runs automatically in the background using the selected quality and audio.") + '</p>' +
-            (isMovie ? "" : '<p class="cn-seek-hint watch-status" role="status">' + tr("Loading available seasons...") + '</p>') +
-            '<div class="cn-audio-dialog-actions">' +
-                '<button type="button" class="cn-mini watch-cancel">' + tr("Cancel") + '</button>' +
-                '<button type="button" class="cn-mini is-mark watch-add"' + (isMovie ? "" : " disabled") + '>' + tr("Add") + '</button>' +
-            '</div>';
-        dialog.querySelector(".watch-title").textContent = item.name;
-        const select = dialog.querySelector(".watch-season");
-        const quality = dialog.querySelector(".watch-quality");
-        const checkBtn = dialog.querySelector(".watch-check-q");
-        const qStatus = dialog.querySelector(".watch-q-status");
-        const audioPills = dialog.querySelector(".watch-audio-pills");
-        const audioStatus = dialog.querySelector(".watch-audio-status");
-        const status = dialog.querySelector(".watch-status");
-        const add = dialog.querySelector(".watch-add");
+
+        const heading = el("h2", "", tr("Add to watchlist"));
+        heading.id = "cn-watch-picker-title";
+        dialog.appendChild(heading);
+
+        const titleEl = el("p", "cn-cap watch-title", item.name);
+        dialog.appendChild(titleEl);
+
+        let select = null;
+        if (!isMovie) {
+            const seasonLabel = el("label", "cn-dialog-field");
+            seasonLabel.style.marginTop = "16px";
+            seasonLabel.appendChild(el("span", "", tr("What would you like to monitor?")));
+            select = el("select", "cn-audio-select watch-season");
+            select.setAttribute("aria-label", "Seasons to add");
+            select.add(new Option(tr("Entire series, including new seasons"), "all"));
+            seasonLabel.appendChild(select);
+            dialog.appendChild(seasonLabel);
+        }
+
+        const qRow = el("div", "cn-dialog-quality-row");
+        qRow.style.marginTop = "16px";
+        const qLabel = el("label", "cn-dialog-field");
+        qLabel.appendChild(el("span", "", tr("Quality")));
+        const quality = el("select", "cn-audio-select watch-quality");
+        quality.setAttribute("aria-label", "Desired video quality");
+        qLabel.appendChild(quality);
+        const checkBtn = el("button", "cn-opt watch-check-q", tr("Check qualities"));
+        qRow.append(qLabel, checkBtn);
+        dialog.appendChild(qRow);
+
+        const qStatus = el("p", "cn-seek-hint watch-q-status", "");
+        qStatus.setAttribute("role", "status");
+        dialog.appendChild(qStatus);
+
+        const audioWrap = el("div");
+        audioWrap.style.marginTop = "14px";
+        const audioHeading = el("span", "cn-dialog-section-label", tr("Audio"));
+        audioHeading.style.display = "block";
+        audioHeading.style.marginBottom = "8px";
+        const audioPills = el("div", "cn-audio-pills watch-audio-pills");
+        audioPills.setAttribute("role", "group");
+        audioPills.setAttribute("aria-label", "Audio languages to download");
+        [
+            ["all", allLabel],
+            ...configuredLanguages.map(l => [l.code, tr(l.name)]),
+            ["auto", tr("Original source")],
+        ].forEach(([val, label]) => {
+            const btn = el("button", "cn-opt", label);
+            btn.dataset.watchAudio = val;
+            btn.setAttribute("aria-pressed", String(val === "auto"));
+            audioPills.appendChild(btn);
+        });
+        const audioStatus = el("p", "cn-seek-hint watch-audio-status", "");
+        audioStatus.setAttribute("role", "status");
+        audioStatus.style.marginTop = "8px";
+        audioWrap.append(audioHeading, audioPills, audioStatus);
+        dialog.appendChild(audioWrap);
+
+        const autoNote = el("p", "cn-seek-hint", tr("Watchlist runs automatically in the background using the selected quality and audio."));
+        autoNote.style.marginTop = "8px";
+        autoNote.style.opacity = ".8";
+        dialog.appendChild(autoNote);
+
+        let status = null;
+        if (!isMovie) {
+            status = el("p", "cn-seek-hint watch-status", tr("Loading available seasons..."));
+            status.setAttribute("role", "status");
+            dialog.appendChild(status);
+        }
+
+        const actions = el("div", "cn-audio-dialog-actions");
+        const cancelBtn = el("button", "cn-mini watch-cancel", tr("Cancel"));
+        const add = el("button", "cn-mini is-mark watch-add", tr("Add"));
+        if (!isMovie) add.disabled = true;
+        actions.append(cancelBtn, add);
+        dialog.appendChild(actions);
+
         const selectedQuality = data.get("quality") || "";
         let selectedAudio = data.get("audio_language") || audioConfig.selection || "auto";
 
