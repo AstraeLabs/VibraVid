@@ -616,7 +616,19 @@ class VodStreamMixin:
         return dl_segs
 
     def _make_seg_url_refresher(self, label: str, dl_segs: list[dict]):
-        """Closure that re-signs the URLs of failed segments with the query string of a freshly fetched manifest URL."""
+        """Closure that re-signs the URLs of failed segments from a freshly fetched manifest URL.
+
+        Two signing schemes are supported:
+        - token in the query string (vixcloud & co.): the failed segments keep their path and
+          receive the fresh master's query string;
+        - token in the path (vidxgo: https://<cdn>/<code>/master.m3u8 with /<code>/seg-1.ts):
+          when the fresh master lives in another directory and the failed segment sits next to
+          the original manifest, the segment is moved into the fresh master's directory.
+        """
+        original_dir = ""
+        if getattr(self, "url", None):
+            original_dir = urlsplit(self.url).path.rsplit("/", 1)[0]
+
         def _refresh_seg_urls(failed_numbers: list[int]) -> dict[int, str]:
             logger.info(f"{label} token refresh: {len(failed_numbers)} failed segment(s), attempting manifest refresh to get new token")
             if not self.manifest_refresh_fn:
@@ -627,13 +639,23 @@ class VodStreamMixin:
                 logger.error(f"{label} token refresh: manifest_refresh_fn returned no URL")
                 return {}
 
-            fresh_query = urlsplit(fresh_master).query
+            fresh = urlsplit(fresh_master)
+            fresh_dir = fresh.path.rsplit("/", 1)[0]
             failed_set = set(failed_numbers)
-            return {
-                s["number"]: urlunsplit(urlsplit(s["url"])._replace(query=fresh_query))
-                for s in dl_segs
-                if s["number"] in failed_set
-            }
+            refreshed: dict[int, str] = {}
+            for s in dl_segs:
+                if s["number"] not in failed_set:
+                    continue
+                parts = urlsplit(s["url"])
+                new_path = parts.path
+                if fresh_dir and original_dir and fresh_dir != original_dir:
+                    seg_dir = parts.path.rsplit("/", 1)[0]
+                    if seg_dir == original_dir:
+                        # Path-token CDN: the segment sits next to the old manifest,
+                        # move it next to the fresh one.
+                        new_path = f"{fresh_dir}/{parts.path.rsplit('/', 1)[-1]}"
+                refreshed[s["number"]] = urlunsplit(parts._replace(path=new_path, query=fresh.query))
+            return refreshed
 
         return _refresh_seg_urls
 
