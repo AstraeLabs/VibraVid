@@ -212,6 +212,12 @@ class StreamingCommunityAPI(BaseStreamingAPI):
                 languages[code] = {"code": code, "name": resolve_language_display_name(code), "source": "catalog"}
         return list(languages.values())
 
+    def get_available_tracks(self, media_item: Entries, season=None, episode=None) -> list[dict]:
+        from VibraVid.core.ui.manual_tracks import _describe
+
+        streams = self._inspection_streams(media_item, season, episode)
+        return [_describe(stream, i) for i, stream in enumerate(streams)]
+
     def start_download(self, media_item: Entries, season: str | None = None, episodes: str | None = None) -> bool:
         """Start downloading from StreamingCommunity."""
         search_fn = self._get_search_fn()

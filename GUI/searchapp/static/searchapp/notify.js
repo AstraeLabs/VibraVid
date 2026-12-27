@@ -16,6 +16,7 @@
     const panel = document.getElementById("cn-bell-panel");
     const list = document.getElementById("cn-bell-list");
     const empty = document.getElementById("cn-bell-empty");
+    const clearBtn = document.getElementById("cn-bell-clear");
     const titleize = window.CN && window.CN.titleize ? window.CN.titleize : text => String(text || "");
     let items = [];
     let unseen = 0;
@@ -79,6 +80,7 @@
 
         list.replaceChildren(...items.map(row));
         empty.hidden = items.length > 0;
+        if (clearBtn) clearBtn.hidden = items.length === 0;
     }
 
     function load() {
@@ -114,6 +116,26 @@
             .catch(() => {});
     }
 
+    function clearAll() {
+        if (!clearBtn || !root.dataset.clearUrl) return;
+        clearBtn.disabled = true;
+        fetch(root.dataset.clearUrl, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": root.dataset.csrf, "X-Requested-With": "XMLHttpRequest" },
+            body: "{}",
+        })
+            .then(response => (response.ok ? response.json() : null))
+            .then(data => {
+                if (!data) return;
+                items = Array.isArray(data.items) ? data.items : [];
+                unseen = Number(data.unseen) || 0;
+                render();
+            })
+            .catch(() => {})
+            .finally(() => { clearBtn.disabled = false; });
+    }
+
     function setOpen(open) {
         panel.hidden = !open;
         button.setAttribute("aria-expanded", String(open));
@@ -131,6 +153,12 @@
         event.stopPropagation();
         setOpen(panel.hidden);
     });
+    if (clearBtn) {
+        clearBtn.addEventListener("click", event => {
+            event.stopPropagation();
+            clearAll();
+        });
+    }
     document.addEventListener("click", event => {
         if (!panel.hidden && !root.contains(event.target)) setOpen(false);
     });

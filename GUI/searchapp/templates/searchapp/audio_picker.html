@@ -1,13 +1,38 @@
 <div class="cn-audio-picker">
-    <label>Audio
-        <select class="cn-audio-select" aria-label="Audio languages to download">
-            <option value="auto">Automatic</option>
-            <option value="all">{{ audio_language_config.allLabel|default:"All configured languages" }}</option>
-            {% for language in audio_language_config.languages %}
-            <option value="{{ language.code }}">{{ language.name }}</option>
-            {% endfor %}
-        </select>
-    </label>
-    <p class="cn-seek-hint cn-audio-description" aria-live="polite">Automatic uses configured preferences or the source's original audio; it does not guarantee a specific language.</p>
+    <div class="cn-dialog-quality-row">
+        <label class="cn-dialog-field">
+            <span>Quality</span>
+            <select class="cn-audio-select cn-dialog-quality-select" aria-label="Video quality">
+                <option value="">Use config</option>
+            </select>
+        </label>
+        <button type="button" class="cn-opt cn-dialog-quality-check">Check qualities</button>
+    </div>
+    <span class="cn-dialog-quality-result cn-seek-hint" role="status"></span>
+
+    <span class="cn-dialog-section-label">Audio</span>
+    <div class="cn-audio-pills" role="group" aria-label="Audio languages to download">
+        <button type="button" class="cn-opt" data-dialog-audio="all" aria-pressed="false">{{ audio_language_config.allLabel|default:"All configured languages" }}</button>
+        {% for language in audio_language_config.languages %}
+        <button type="button" class="cn-opt" data-dialog-audio="{{ language.code }}" aria-pressed="false">{{ language.name }}</button>
+        {% endfor %}
+        <button type="button" class="cn-opt" data-dialog-audio="auto" aria-pressed="true">Original source</button>
+    </div>
+    <select class="cn-audio-select cn-audio-lang-select" aria-label="Audio languages to download" hidden>
+        <option value="auto">Original source</option>
+        <option value="all">{{ audio_language_config.allLabel|default:"All configured languages" }}</option>
+        {% for language in audio_language_config.languages %}
+        <option value="{{ language.code }}">{{ language.name }}</option>
+        {% endfor %}
+    </select>
+    <p class="cn-seek-hint cn-audio-description" aria-live="polite">Uses your config preferences (or the movie's default audio).</p>
     <span class="cn-audio-result" role="status">Available tracks are checked before downloading.</span>
+
+    <div class="cn-dialog-tracks-section">
+        <label class="cn-manual-choice">
+            <input type="checkbox" class="cn-dialog-manual-toggle">
+            <span>Choose tracks manually</span>
+        </label>
+        <div class="cn-dialog-tracks-box" hidden></div>
+    </div>
 </div>

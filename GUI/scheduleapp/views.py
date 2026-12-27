@@ -20,6 +20,7 @@ Status = ScheduledDownload.Status
 _FORM_FIELDS = (
     "source_alias", "item_payload", "quality", "audio_format", "audio_language", "season", "episode",
     "download_type", "season_number", "selected_episodes", "selected_seasons",
+    "manual_tracks", "selected_tracks",
 )
 _MAX_AHEAD = timedelta(days=366)
 _PAST_TOLERANCE = timedelta(minutes=1)

@@ -95,6 +95,24 @@ class ManualTrackBroker:
         with self._lock:
             self._remembered.pop(download_id, None)
 
+    def preselect(self, download_id, tracks, selected):
+        """Record track indices chosen before the download starts (e.g. in the pre-download popup)."""
+        if not download_id or not isinstance(tracks, list) or not tracks:
+            return False
+        if not isinstance(selected, list) or not selected:
+            return False
+        if any(type(i) is not int or i < 0 or i >= len(tracks) for i in selected):
+            return False
+        if len(selected) != len(set(selected)):
+            return False
+        try:
+            key = _catalog_key(tracks)
+        except (KeyError, TypeError):
+            return False
+        with self._lock:
+            self._remembered[download_id] = (key, set(selected))
+        return True
+
     def list_pending(self):
         with self._lock:
             return [
