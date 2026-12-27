@@ -288,6 +288,7 @@ def _run_download_in_thread(
     _batch_id: str | None = None, quality: str | None = None,
     manual_tracks: bool = False, audio_language: str | None = None,
     strict_audio: bool = False, strm: bool = False, tell_skipped: bool = True,
+    preselected_tracks: tuple[list, list] | None = None,
 ) -> concurrent.futures.Future | Callable[[], bool]:
     """Register a job, then submit it or return its worker for a sequential batch.
 
@@ -317,6 +318,10 @@ def _run_download_in_thread(
 
     poster = poster or item_payload.get('poster')
     download_id = f"{site}_{uuid.uuid4().hex}"
+    if preselected_tracks:
+        tracks_meta, selected_indices = preselected_tracks
+        if manual_track_broker.preselect(download_id, tracks_meta, selected_indices):
+            manual_tracks = True
     run_plan = RunPlan.from_mapping({
         "audio_filter": audio_filter,
         "video_quality": None if manual_tracks else quality,
@@ -415,6 +420,7 @@ def _run_download_in_thread(
             context_tracker.season = int(season) if str(season or "").isdigit() else 0
             context_tracker.episode = int(episodes) if str(episodes or "").isdigit() else 0
             context_tracker.site_options = _resolve_persisted_site_options(site)
+            context_tracker.local.download_ok_count = 0
 
             api = get_api(site)
 
@@ -466,6 +472,14 @@ def _run_download_in_thread(
 
             # A provider returning without an error is not proof of a download.
             # Local files are handled by the watchlist before scheduling a job.
+            if final_state is None and context_tracker.download_ok_count > 0:
+                if download_id not in download_tracker.downloads:
+                    download_tracker.start_download(download_id, title, site, media_type)
+                download_tracker.complete_download(download_id, success=True)
+                final_state = next(
+                    (item for item in download_tracker.get_history() if item.get("id") == download_id),
+                    None,
+                )
             completed = bool(final_state and final_state.get("status") == "completed")
             if tell_skipped:
                 _record_skipped(outcome, download_id, title, site, media_type)

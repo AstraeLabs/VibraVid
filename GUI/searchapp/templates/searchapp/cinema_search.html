@@ -57,6 +57,7 @@
 		<p class="cn-seek-hint cn-extra-line" id="cn-login-line" hidden></p>
 		<div class="cn-pair-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
 			<button class="cn-cta is-ghost cn-pair-btn" type="button" id="cn-pair-btn" hidden>Log in / pair device</button>
+			<a class="cn-cta is-ghost cn-pair-btn" href="{% url 'settings_editor' %}" id="cn-login-cfg-btn" hidden>Configure login</a>
 			<button class="cn-cta is-ghost cn-pair-btn" type="button" id="cn-logout-btn" hidden>Log out</button>
 		</div>
 
@@ -117,6 +118,7 @@
 	var extraLine = document.getElementById("cn-extra-line");
 	var loginLine = document.getElementById("cn-login-line");
 	var pairBtn = document.getElementById("cn-pair-btn");
+	var loginCfgBtn = document.getElementById("cn-login-cfg-btn");
 	var logoutBtn = document.getElementById("cn-logout-btn");
 	var savedArgs = {};
 	try { savedArgs = JSON.parse(document.getElementById("cn-site-extra-args").textContent) || {}; }
@@ -194,9 +196,14 @@
 		loginLine.hidden = false;
 	}
 
-	function paintPairButton(site, canPair, session) {
+	function paintPairButton(site, canPair, session, login) {
 		pairBtn.hidden = !(site && canPair);
 		pairBtn.dataset.site = site || "";
+		var activeSession = (session && session.active_login) || (login && login.active_login) || "";
+		var needsSetup = Boolean(site && login && !login.present && !activeSession);
+		if (loginCfgBtn) {
+			loginCfgBtn.hidden = !needsSetup;
+		}
 		var canLogout = Boolean(site && session && session.can_logout);
 		logoutBtn.hidden = !canLogout;
 		logoutBtn.dataset.site = site || "";
@@ -205,15 +212,15 @@
 
 	function showLogin(site) {
 		var seq = ++loginSeq;
-		if (!site) { paintLogin(null, null); paintPairButton(null, false, null); return; }
+		if (!site) { paintLogin(null, null); paintPairButton(null, false, null, null); return; }
 		fetch(URL_CLI_OPTIONS + "?site=" + encodeURIComponent(site))
 			.then(function (r) { return r.json(); })
 			.then(function (data) {
 				if (seq !== loginSeq || shownSite !== site) return;
 				paintLogin(data && data.login, data && data.session);
-				paintPairButton(site, data && data.can_pair, data && data.session);
+				paintPairButton(site, data && data.can_pair, data && data.session, data && data.login);
 			})
-			.catch(function () { if (seq === loginSeq) { paintLogin(null, null); paintPairButton(null, false, null); } });
+			.catch(function () { if (seq === loginSeq) { paintLogin(null, null); paintPairButton(null, false, null, null); } });
 	}
 
 	// ── Log in / pair device ────────────────────────────────────────────────
@@ -469,6 +476,62 @@
 	toggle.addEventListener("click", function () {
 		openSites(siteRow.hidden);
 	});
+
+	// Auto-detect provider when pasting/typing a direct URL into the search box
+	var URL_PROVIDER_RULES = [
+		[/music\.apple\.com/i, "applemusic"],
+		[/tv\.apple\.com/i, "appletv"],
+		[/music\.youtube\.com/i, "youtube_music"],
+		[/(?:youtube\.com|youtu\.be)/i, "youtube"],
+		[/music\.amazon\./i, "amazon_music"],
+		[/primevideo\.com/i, "primevideo"],
+		[/(?:deezer\.com|deezer\.page\.link|deezer-(?:track|album|playlist|podcast):)/i, "deezer"],
+		[/(?:open\.spotify\.com|spotify:(?:track|album|playlist):)/i, "spoty"],
+		[/netflix\.com/i, "netflix"],
+		[/disneyplus\.com/i, "disney"],
+		[/crunchyroll\.com/i, "crunchyroll"],
+		[/raiplay\.it/i, "raiplay"],
+		[/mediasetinfinity\.mediaset\.it/i, "mediasetinfinity"],
+		[/timvision\.it/i, "timvision"],
+		[/nowtv\.it/i, "nowtvit"],
+		[/paramountplus\.com/i, "paramountplus"],
+		[/(?:max\.com|hbomax\.com)/i, "hbomax"],
+		[/discoveryplus\.com/i, "discoveryplus"],
+		[/dazn\.com/i, "dazn"],
+		[/rakuten\.tv/i, "rakutentv"],
+		[/la7\.it/i, "la7"],
+		[/chili\.com/i, "chili"],
+		[/tubitv\.com/i, "tubitv"],
+		[/pluto\.tv/i, "plutotv"],
+		[/streamingcommunity/i, "streamingcommunity"],
+		[/animeunity/i, "animeunity"],
+		[/animeworld/i, "animeworld"]
+	];
+	var qInput = document.getElementById("cn-q");
+	function detectProviderFromUrl(raw) {
+		var text = String(raw || "").trim();
+		if (!text || (!/^https?:\/\//i.test(text) && !/^(?:spotify|deezer-)/i.test(text))) return;
+		for (var i = 0; i < URL_PROVIDER_RULES.length; i++) {
+			if (!URL_PROVIDER_RULES[i][0].test(text)) continue;
+			var siteName = URL_PROVIDER_RULES[i][1];
+			var btn = siteRow.querySelector('button[data-site="' + siteName + '"]');
+			if (!btn) return;
+			if (hidden.value !== siteName) {
+				narrow("");
+				openSites(true);
+				press(siteRow, btn);
+				press(scopeRow, null);
+				hidden.value = siteName;
+				hint.textContent = "Auto-selected " + btn.textContent.trim() + " from URL.";
+				showExtra(siteName);
+			}
+			return;
+		}
+	}
+	if (qInput) {
+		qInput.addEventListener("input", function () { detectProviderFromUrl(qInput.value); });
+		qInput.addEventListener("paste", function () { setTimeout(function () { detectProviderFromUrl(qInput.value); }, 0); });
+	}
 
 	document.getElementById("cn-form").addEventListener("submit", function (e) {
 		if (!document.getElementById("cn-q").value.trim()) e.preventDefault();

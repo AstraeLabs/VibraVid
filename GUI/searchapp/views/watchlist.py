@@ -157,9 +157,11 @@ def update_watchlist_auto(request: HttpRequest, item_id: int) -> HttpResponse:
         messages.error(request, "Item not found.")
         return redirect("watchlist")
 
+    from VibraVid.core.utils.audio_selection import normalize_audio_language
     from VibraVid.core.utils.quality import normalize_quality
     try:
         quality = _usable_quality(request, item.source_alias, normalize_quality(request.POST.get("quality")))
+        audio_language = normalize_audio_language(request.POST.get("audio_language"))
         scope = request.POST.get("auto_season", "")
         auto_enabled = request.POST.get("auto_enabled") == "on"
         all_seasons = scope == "all" and not item.is_movie
@@ -171,12 +173,25 @@ def update_watchlist_auto(request: HttpRequest, item_id: int) -> HttpResponse:
         messages.error(request, str(exc))
         return redirect("watchlist")
     
+    update_fields = ["preferred_quality", "auto_enabled", "auto_season", "auto_all_seasons", "auto_status"]
+    if "audio_language" in request.POST:
+        try:
+            payload = json.loads(item.item_payload or "{}")
+            if audio_language and audio_language != "auto":
+                payload["_audio_language"] = audio_language
+            else:
+                payload.pop("_audio_language", None)
+            item.item_payload = json.dumps(payload)
+            update_fields.append("item_payload")
+        except (ValueError, TypeError):
+            pass
+
     item.preferred_quality = quality
     item.auto_enabled = auto_enabled
     item.auto_season = season if auto_enabled else None
     item.auto_all_seasons = all_seasons if auto_enabled else False
     item.auto_status = "Waiting for next check" if auto_enabled else "Paused"
-    item.save(update_fields=["preferred_quality", "auto_enabled", "auto_season", "auto_all_seasons", "auto_status"])
+    item.save(update_fields=update_fields)
     
     messages.success(request, "Watchlist quality and monitoring updated.")
     return redirect("watchlist")

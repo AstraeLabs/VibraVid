@@ -4,10 +4,12 @@ import concurrent.futures
 import json
 import logging
 from typing import Any
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from searchapp.api import get_api
 
@@ -74,6 +76,18 @@ def search(request: HttpRequest) -> HttpResponse:
     except Exception as e:
         messages.error(request, f"Search error: {e}")
         return _back_to_search(form)
+
+    q_lower = query.strip().lower()
+    is_direct_url = q_lower.startswith(("http://", "https://", "spotify:", "deezer-"))
+    if is_direct_url and len(results) == 1:
+        only = results[0]
+        if only.get("media_kind") in ("series", "album", "playlist", "podcast") or not only.get("is_movie"):
+            if only.get("media_kind") not in ("movie", "song"):
+                qs = urlencode({
+                    "source_alias": only["source_alias"],
+                    "item_payload": only["payload_json"],
+                })
+                return redirect(f"{reverse('series_detail')}?{qs}")
 
     download_form = DownloadForm()
     return render(

@@ -5,7 +5,6 @@ import json
 import logging
 import math
 import re
-import subprocess
 from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
@@ -115,8 +114,45 @@ def _video_timing(file_path: Path) -> tuple[int | None, str | None]:
     return start_time_ms, frame_rate
 
 
+def _probe_dv_profile(file_path: Path) -> int | None:
+    """Read Dolby Vision profile (e.g. 5, 7, 8) directly from ffprobe side data before running dovi_tool."""
+    try:
+        result = run_logged(
+            [
+                get_ffprobe_path(),
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream_side_data=dv_profile",
+                "-of",
+                "json",
+                str(file_path),
+            ],
+            "ffprobe hybrid DV profile",
+            log=logger,
+            capture_output=True,
+            text=True,
+            check=False,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if result.returncode != 0:
+            return None
+        data = json.loads(result.stdout or "{}")
+        for stream in data.get("streams") or []:
+            for sd in stream.get("side_data_list") or []:
+                prof = sd.get("dv_profile")
+                if prof is not None and str(prof).isdigit():
+                    return int(prof)
+    except Exception as exc:
+        logger.debug(f"Could not read DV profile via ffprobe for {file_path}: {exc}")
+    return None
+
+
 def _rpu_profile(dovi_tool: str, rpu_file: Path) -> int | None:
-    """Return the Dolby Vision profile of an extracted RPU (via ``dovi_tool info``), or None."""
+    """Return the Dolby Vision profile of an extracted RPU (via ``dovi_tool info -s``), or None."""
     try:
         result = run_logged(
             [dovi_tool, "info", "-i", str(rpu_file), "-s"],
@@ -130,20 +166,6 @@ def _rpu_profile(dovi_tool: str, rpu_file: Path) -> int | None:
     except Exception as exc:
         logger.warning(f"Could not determine RPU profile: {exc}")
         return None
-
-
-def _dump_rpu_info(dovi_tool: str, rpu_file: Path, label: str) -> None:
-    """Debug helper: dump full dovi_tool info (non -s) for a given RPU file."""
-    try:
-        result = run_logged(
-            [dovi_tool, "info", "-i", str(rpu_file)],
-            f"dovi_tool info (dump RPU for {label})", log=logger,
-            capture_output=True, text=True, check=False, encoding="utf-8", errors="replace",
-        )
-        if result.stderr:
-            logger.info(f"dovi_tool info STDERR for {label}:\n{result.stderr}")
-    except Exception as exc:
-        logger.warning(f"Could not dump RPU info for {label}: {exc}")
 
 
 def _run_progress_command(
@@ -231,7 +253,7 @@ def _to_annexb(input_path: Path, output_path: Path) -> bool:
         "hevc_mp4toannexb",
         str(output_path),
     ]
-    return _ffmpeg_annexb(cmd, input_path, "[yellow]FFMPEG [cyan]Conv annexb")
+    return _ffmpeg_annexb(cmd, input_path, "[yellow]FFMPEG[/yellow] [cyan]Annex-B[/cyan]")
 
 
 def _to_annexb_hdr10(input_path: Path, output_path: Path) -> bool:
@@ -251,8 +273,7 @@ def _to_annexb_hdr10(input_path: Path, output_path: Path) -> bool:
         "hevc_mp4toannexb,hevc_metadata=colour_primaries=9:transfer_characteristics=16:matrix_coefficients=9",
         str(output_path),
     ]
-    print("")
-    return _ffmpeg_annexb(cmd, input_path, "[yellow]FFMPEG [cyan]Conv HDR10 \\[BT.2020 PQ]")
+    return _ffmpeg_annexb(cmd, input_path, "[yellow]FFMPEG[/yellow] [cyan]HDR10 -> Annex-B \\[BT.2020 PQ][/cyan]")
 
 
 def _dv_mp4_to_annexb(input_path: Path, output_path: Path) -> bool:
@@ -276,7 +297,7 @@ def _dv_mp4_to_annexb(input_path: Path, output_path: Path) -> bool:
         "hevc_mp4toannexb",
         str(output_path),
     ]
-    return _ffmpeg_annexb(cmd, input_path, "[yellow]FFMPEG [cyan]Conv DV")
+    return _ffmpeg_annexb(cmd, input_path, "[yellow]FFMPEG[/yellow] [cyan]DV -> Annex-B[/cyan]")
 
 
 def _strip_enca(input_path: Path, output_path: Path) -> bool:
@@ -400,12 +421,32 @@ def build_hybrid_output(
         # base track is DV, other track is HDR10 → swap roles
         actual_dv_path = base_path
         actual_hdr_path = dv_path
+        hdr_probe = other_probe
         logger.info("Hybrid: base=DV, other=HDR10 — extracting RPU from base, injecting into other")
     else:
         # base track is HDR10, other track is DV (normal case)
         actual_hdr_path = base_path
         actual_dv_path = dv_path
+        hdr_probe = base_probe
         logger.info("Hybrid: base=HDR10, other=DV — extracting RPU from other, injecting into base")
+
+    # Detect DV profile upfront so Profile 5/7 can be converted to 8.1 in a single extract-rpu pass.
+    src_profile = _probe_dv_profile(actual_dv_path)
+    convert_mode = {5: "3", 7: "2"}.get(src_profile) if src_profile is not None else None
+    if src_profile is not None and convert_mode:
+        dv_summary = f"DV Profile {src_profile} -> 8.1"
+        dv_profile_label = "DV 8.1"
+    elif src_profile is not None:
+        dv_summary = f"DV Profile {src_profile}"
+        dv_profile_label = f"DV {src_profile}"
+    else:
+        dv_summary = "DV"
+        dv_profile_label = "DV"
+
+    if context_tracker.should_print:
+        hdr_res = hdr_probe.get("quality") or hdr_probe.get("resolution") or ""
+        hdr_label = f"HDR10 ({hdr_res})" if hdr_res else "HDR10"
+        console.print(f"\n[cyan][+][/cyan] [white]Hybrid:[/white] [green]{hdr_label} + {dv_summary}[/green]")
 
     if not _to_annexb_hdr10(actual_hdr_path, base_hevc):
         return None
@@ -417,37 +458,38 @@ def build_hybrid_output(
         if not _to_annexb(actual_dv_path, dv_hevc):
             return None
 
-    if not _run_command([dovi_tool, "extract-rpu", str(dv_hevc), "-o", str(rpu_file)], "dovi_tool extract-rpu"):
+    extract_cmd = [dovi_tool]
+    if convert_mode:
+        logger.info(f"Hybrid: DV source is profile {src_profile}; extracting & converting RPU to 8.1 in one pass (dovi_tool -m {convert_mode})")
+        extract_cmd.extend(["-m", convert_mode])
+    extract_cmd.extend(["extract-rpu", str(dv_hevc), "-o", str(rpu_file)])
+
+    if context_tracker.should_print:
+        console.print(f"[cyan][+][/cyan] [white]Extracting RPU ({dv_profile_label})...[/white]")
+    if not _run_command(extract_cmd, "dovi_tool extract-rpu"):
         return None
 
-    _dump_rpu_info(dovi_tool, rpu_file, "RPU grezzo (pre-conversione)")
-
-    # The RPU must match the HDR10 base to make a valid cross-compatible file.
-    src_profile = _rpu_profile(dovi_tool, rpu_file)
-    convert_mode = {5: "3", 7: "2"}.get(src_profile) if src_profile is not None else None
-    dv_profile_label = f"DV {src_profile}" if src_profile is not None else "DV"
-    logger.debug(f"Src_profile resolved = {src_profile!r} -> convert_mode = {convert_mode!r}")
+    # Fallback: if ffprobe did not report dv_profile, inspect the extracted RPU and convert if needed.
     if src_profile is None:
-        logger.warning("profile rpu not detected, skipping conversion")
-
-    if convert_mode:
-        logger.info(f"Hybrid: DV source is profile {src_profile}; converting RPU to 8.1 (dovi_tool -m {convert_mode})")
-        conv_result = subprocess.run(
-            [dovi_tool, "-m", convert_mode, "extract-rpu", str(dv_hevc), "-o", str(rpu_file)],
-            capture_output=True, text=True, check=False, encoding="utf-8", errors="replace",
-        )
+        src_profile = _rpu_profile(dovi_tool, rpu_file)
+        convert_mode = {5: "3", 7: "2"}.get(src_profile) if src_profile is not None else None
         logger.debug(f"Src_profile resolved = {src_profile!r} -> convert_mode = {convert_mode!r}")
-        if conv_result.stdout:
-            logger.info(f"Conversion stdout:\n{conv_result.stdout}")
-        if conv_result.stderr:
-            logger.debug(f"Conversion stderr:\n{conv_result.stderr}")
-        if conv_result.returncode != 0:
-            logger.error(f"dovi_tool extract-rpu (convert to 8.1) failed: {conv_result.stderr.strip()}")
-            return None
-        dv_profile_label = "DV 8.1"
-        _dump_rpu_info(dovi_tool, rpu_file, f"RPU convertito (post -m {convert_mode})")
+        if src_profile is None:
+            logger.warning("profile rpu not detected, skipping conversion")
+        elif convert_mode:
+            logger.info(f"Hybrid: DV source is profile {src_profile}; converting RPU to 8.1 (dovi_tool -m {convert_mode})")
+            dv_profile_label = "DV 8.1"
+            if context_tracker.should_print:
+                console.print(f"[cyan][+][/cyan] [white]Converting RPU (Profile {src_profile} -> 8.1)...[/white]")
+            if not _run_command(
+                [dovi_tool, "-m", convert_mode, "extract-rpu", str(dv_hevc), "-o", str(rpu_file)],
+                "dovi_tool extract-rpu (convert to 8.1)",
+            ):
+                return None
+        else:
+            dv_profile_label = f"DV {src_profile}"
 
-    dovi_label = f"[cyan]Proc[/cyan] [green]{base_hevc.name}[/green] - [yellow]DoviTool[/yellow] \\[{dv_profile_label}]"
+    dovi_label = f"[cyan]Inject[/cyan] [green]{filename_base}[/green] - [yellow]DoviTool[/yellow] \\[{dv_profile_label}]"
     if not _run_progress_command(
         [
             dovi_tool,
@@ -498,6 +540,10 @@ def build_hybrid_output(
         mux_cmd.extend(["--sync", f"0:{video_start_time_ms}"])
         logger.info(f"Hybrid: restoring source video start-time offset ({video_start_time_ms} ms)")
     mux_cmd.append(str(hybrid_hevc))
+
+    valid_audios = [t for t in audio_tracks if Path(str(t.get("path") or "").strip()).exists()]
+    if valid_audios and context_tracker.should_print:
+        console.print(f"[cyan][+][/cyan] [white]Preparing {len(valid_audios)} audio track(s) for MKVMerge...[/white]")
 
     for idx, track in enumerate(audio_tracks):
         track_path_str = str(track.get("path") or "").strip()

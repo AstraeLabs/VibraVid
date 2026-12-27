@@ -152,7 +152,7 @@
 					<input type="hidden" name="season_number" value="{{ season.number }}">
 					<input type="hidden" name="download_type" value="full_season">
 					<button class="cn-cta is-ghost" type="submit" style="padding:9px 18px;font-size:13px">
-						Whole season
+						{% if series.is_album %}Whole {{ series.collection_label|lower|default:"album" }}{% else %}Whole season{% endif %}
 					</button>
 					{% if restream_enabled and not series.is_album %}
 						<button class="cn-cta is-ghost" type="submit" data-strm style="padding:9px 18px;font-size:13px">Season on Jellyfin</button>
@@ -179,7 +179,7 @@
 						       style="--cn-p1:{{ series.p1 }};--cn-p2:{{ series.p2 }}">
 							<input type="checkbox" class="cn-ep-pick"
 							       data-season="{{ season.number }}" value="{{ episode.number }}"
-							       aria-label="Episode {{ episode.number }}{% if episode.name %} — {{ episode.name }}{% endif %}{% if episode.owned %} (already in library){% endif %}">
+							       aria-label="{% if series.is_album %}Track{% else %}Episode{% endif %} {{ episode.number }}{% if episode.name %} — {{ episode.name }}{% endif %}{% if episode.owned %} (already in library){% endif %}">
 							<span class="cn-ep-art">
 								{% if episode.image %}
 									<img src="{{ episode.image }}" alt="" loading="lazy"
@@ -223,7 +223,7 @@
 			</form>
 		</section>
 	{% empty %}
-		<p class="cn-empty" style="padding-left:0">No seasons to show.</p>
+		<p class="cn-empty" style="padding-left:0">{% if series.is_album %}No tracks to show.{% else %}No seasons to show.{% endif %}</p>
 	{% endfor %}
 </div>
 {% endblock %}

@@ -31,6 +31,7 @@ from VibraVid.utils import hooks
 
 LIST_URL = "/api/notifications/"
 SEEN_URL = "/api/notifications/seen/"
+CLEAR_URL = "/api/notifications/clear/"
 OLD = [
     {"id": "a", "title": "Old Film", "site": "test", "status": "completed", "end_time": 100.0, "path": "C:/secret/old.mkv"},
     {"id": "b", "title": "Stopped", "site": "test", "status": "cancelled", "end_time": 110.0},
@@ -126,6 +127,24 @@ def test_seen_needs_a_number(client, body):
 def test_methods(client):
     assert client.post(LIST_URL).status_code == 405
     assert client.get(SEEN_URL).status_code == 405
+    assert client.get(CLEAR_URL).status_code == 405
+
+
+def test_clear_hides_existing_notifications_without_touching_future_ones(client, history):
+    client.get(LIST_URL)
+    history.append({"id": "c", "title": "One", "site": "test", "status": "completed", "end_time": 200.0})
+
+    cleared = client.post(CLEAR_URL, data="{}", content_type="application/json").json()
+    assert cleared == {"status": "success", "unseen": 0, "items": []}
+
+    after = Client(HTTP_HOST="localhost").get(LIST_URL).json()
+    assert after == {"unseen": 0, "items": []}
+    assert len(history) == 3  # download history itself is untouched
+
+    history.append({"id": "d", "title": "Two", "site": "test", "status": "completed", "end_time": 300.0})
+    later = client.get(LIST_URL).json()
+    assert later["unseen"] == 1
+    assert [item["id"] for item in later["items"]] == ["d"]
 
 
 @pytest.mark.usefixtures("history")
@@ -140,6 +159,7 @@ def test_the_bell_sits_next_to_the_language(client):
     page = client.get("/downloads/").content.decode()
 
     assert page.index('id="cn-bell"') < page.index("cn-lang")
+    assert 'id="cn-bell-clear"' in page
     assert "searchapp/notify.js" in page
 
 

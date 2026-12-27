@@ -129,6 +129,15 @@ def start_download(request: HttpRequest) -> HttpResponse:
 
     # Run download
     options = {"manual_tracks": True} if manual_tracks else {}
+    raw_selected_tracks = form.cleaned_data.get("selected_tracks") or ""
+    if raw_selected_tracks:
+        try:
+            parsed = json.loads(raw_selected_tracks)
+            if isinstance(parsed, dict) and isinstance(parsed.get("tracks"), list) and isinstance(parsed.get("selected"), list):
+                options["manual_tracks"] = True
+                options["preselected_tracks"] = (parsed["tracks"], parsed["selected"])
+        except (ValueError, TypeError):
+            pass
     if audio_language:
         options["audio_language"] = audio_language
     if form.cleaned_data["strm"]:
@@ -207,7 +216,13 @@ def _inspect_media(api, item, data):
         audio_supported = True
     except (NotImplementedError, AttributeError):
         audio_languages, audio_supported = [], False
+    try:
+        tracks = api.get_available_tracks(item, season, episode)
+        tracks_supported = bool(tracks)
+    except (NotImplementedError, AttributeError):
+        tracks, tracks_supported = [], False
     return JsonResponse({"qualities": sorted(qualities, key=lambda q: int(q[:-1]), reverse=True),
                          "audio_languages": audio_languages, "audio_supported": audio_supported,
+                         "tracks": tracks, "tracks_supported": tracks_supported,
                          "sample": description,
                          "message": "For batches, availability is checked again for each episode." if season is not None else ""})
