@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urljoin, urlparse
 from rich.console import Console
 
 from VibraVid.core.drm.system import _DRMSystems
+from VibraVid.core.manifest._hls_vars import parse_hls_defines, substitute_hls_vars
 from VibraVid.core.manifest._utils import calc_base_url, save_raw_manifest
 from VibraVid.core.manifest.stream import DRMInfo, DRMType, Stream
 from VibraVid.core.utils.codec import AUDIO_CODEC_PREFIXES, VIDEO_CODEC_PREFIXES, detect_stream_type, infer_video_range
@@ -80,6 +81,7 @@ class HLSParser:
         self._base_url = calc_base_url(m3u8_url)
         self.has_drm = has_drm
         self._variant_drm_cache: dict[frozenset[str], DRMInfo] = {}
+        self._hls_vars: dict[str, str] = {}
 
     def fetch_manifest(self) -> bool:
         start_parsing_time = time.time()
@@ -143,6 +145,8 @@ class HLSParser:
 
         streams: list[Stream] = []
         seen_ids: set = set()  # Track seen stream IDs to avoid duplicates (different CDN pathways)
+        seen_audio_by_uri: dict[str, Stream] = {}  # Deduplicate identical audio URIs shared across GROUP-IDs
+        self._hls_vars = parse_hls_defines(self.raw_content, self.m3u8_url)
         lines = self.raw_content.splitlines()
         i = 0
 
@@ -155,8 +159,10 @@ class HLSParser:
                 variant_chars = self._attr(line, "CHARACTERISTICS", "")
                 stream.drm, stream._hls_key_profile = self._drm_for_variant(variant_chars, session_key_groups, master_drm)
                 stream.format = "hls"
+                if self._hls_vars:
+                    stream._hls_vars = dict(self._hls_vars)
                 if i + 1 < len(lines):
-                    nxt = lines[i + 1].strip()
+                    nxt = substitute_hls_vars(lines[i + 1].strip(), self._hls_vars)
                     if nxt and not nxt.startswith("#"):
                         stream.playlist_url = urljoin(self._base_url, nxt)
                         if not stream.id:
@@ -177,9 +183,16 @@ class HLSParser:
                 if typ == "AUDIO":
                     s = self._parse_media_tag(line, "audio", self._unencrypted_drm(master_drm))
                     if s:
-                        # Skip duplicates: same STABLE-RENDITION-ID for different CDN pathways
-                        if s.id not in seen_ids:
+                        gid = getattr(s, "_hls_group_id", "")
+                        existing = seen_audio_by_uri.get(s.playlist_url) if s.playlist_url else None
+                        if existing is not None:
+                            if gid:
+                                getattr(existing, "_hls_group_ids", set()).add(gid)
+                        elif s.id not in seen_ids:
                             seen_ids.add(s.id)
+                            s._hls_group_ids = {gid} if gid else set()
+                            if s.playlist_url:
+                                seen_audio_by_uri[s.playlist_url] = s
                             streams.append(s)
                             logger.info(f"{s}")
 
@@ -488,6 +501,10 @@ class HLSParser:
         if hdcp:
             s.hdcp_level = hdcp
 
+        audio_group = self._attr(line, "AUDIO", "")
+        if audio_group:
+            s._hls_audio_group = audio_group
+
         return s
 
     def _parse_media_tag(self, line: str, stream_type: str, drm: DRMInfo) -> Stream | None:
@@ -514,9 +531,11 @@ class HLSParser:
         if ch:
             s.channels = ch
 
-        uri = self._attr(line, "URI", "")
+        uri = substitute_hls_vars(self._attr(line, "URI", ""), self._hls_vars)
         if uri:
             s.playlist_url = urljoin(self._base_url, uri)
+        if self._hls_vars:
+            s._hls_vars = dict(self._hls_vars)
 
         if stream_type == "audio" and uri:
             hint = _sniff_audio_codec_from_uri(uri)

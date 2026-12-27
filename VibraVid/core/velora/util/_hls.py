@@ -4,13 +4,20 @@ import logging
 import re
 from urllib.parse import urljoin
 
+from VibraVid.core.manifest._hls_vars import parse_hls_defines, substitute_hls_vars
+from VibraVid.core.velora.util._catchup import parse_iso8601_utc
+
 logger = logging.getLogger(__name__)
 _MEDIA_SEQUENCE_RE = re.compile(r"#EXT-X-MEDIA-SEQUENCE:(\d+)")
 _BYTERANGE_RE = re.compile(r"#EXT-X-BYTERANGE:(\d+)(?:@(\d+))?")
 
 
 def parse_hls_variant_playlist(
-    content: str, base_url: str, enc_override: dict | None = None, ad_block_filter=None,
+    content: str,
+    base_url: str,
+    enc_override: dict | None = None,
+    ad_block_filter=None,
+    master_vars: dict[str, str] | None = None,
 ) -> tuple[list[dict], str | None]:
     """
     Parse an HLS *variant* (media) playlist.
@@ -35,6 +42,8 @@ def parse_hls_variant_playlist(
     sequence_m = _MEDIA_SEQUENCE_RE.search(content)
     media_sequence = int(sequence_m.group(1)) if sequence_m else 0
     discontinuity = False
+    current_pdt: float | None = None
+    hls_vars = parse_hls_defines(content, base_url, master_vars=master_vars)
 
     def _ensure_block(init: str | None, init_headers: dict | None = None) -> dict:
         block = {"init": init, "segments": [], "init_headers": init_headers}
@@ -58,13 +67,13 @@ def parse_hls_variant_playlist(
             iv_m = re.search(r"IV=0x([0-9a-fA-F]+)", line, re.I)
             current_enc = {
                 "method": method_m.group(1).upper() if method_m else "NONE",
-                "key_url": urljoin(base_url, uri_m.group(1)) if uri_m else None,
+                "key_url": urljoin(base_url, substitute_hls_vars(uri_m.group(1), hls_vars)) if uri_m else None,
                 "iv": iv_m.group(1).lower().zfill(32) if iv_m else None,
             }
 
         elif line.startswith("#EXT-X-MAP:"):
             uri_m = re.search(r'URI="([^"]+)"', line)
-            init_url = urljoin(base_url, uri_m.group(1)) if uri_m else None
+            init_url = urljoin(base_url, substitute_hls_vars(uri_m.group(1), hls_vars)) if uri_m else None
             range_m = re.search(r'BYTERANGE="(\d+)(?:@(\d+))?"', line)
             init_headers = None
             if range_m:  # the init is a slice of a file that also holds the media
@@ -74,6 +83,9 @@ def parse_hls_variant_playlist(
 
         elif line == "#EXT-X-DISCONTINUITY":
             discontinuity = True
+
+        elif line.startswith("#EXT-X-PROGRAM-DATE-TIME:"):
+            current_pdt = parse_iso8601_utc(line.split(":", 1)[1].strip())
 
         elif line.startswith("#EXTINF:"):
             dur_m = re.match(r"#EXTINF:([\d.]+)", line)
@@ -90,7 +102,7 @@ def parse_hls_variant_playlist(
                 i += 1
 
             if i < len(lines):
-                seg_url = lines[i].strip()
+                seg_url = substitute_hls_vars(lines[i].strip(), hls_vars)
                 if seg_url and not seg_url.startswith("#"):
                     if current_block is None:
                         current_block = _ensure_block(None)
@@ -116,6 +128,9 @@ def parse_hls_variant_playlist(
                         "playlist_idx": playlist_idx,
                         "sequence": media_sequence + playlist_idx,
                     }
+                    if current_pdt is not None:
+                        seg_dict["program_date_time"] = current_pdt
+                        current_pdt += seg_duration
                     if discontinuity:
                         seg_dict["discontinuity"] = True
                         discontinuity = False
@@ -168,10 +183,14 @@ def parse_hls_variant_playlist(
 
 
 def parse_hls_live_playlist(
-    content: str, base_url: str, enc_override: dict | None = None, ad_block_filter=None
+    content: str,
+    base_url: str,
+    enc_override: dict | None = None,
+    ad_block_filter=None,
+    master_vars: dict[str, str] | None = None,
 ) -> tuple[list[dict], str | None, int, int, bool]:
     """Parse a live HLS playlist and return all relevant scheduling metadata."""
-    segments, init_url = parse_hls_variant_playlist(content, base_url, enc_override, ad_block_filter)
+    segments, init_url = parse_hls_variant_playlist(content, base_url, enc_override, ad_block_filter, master_vars=master_vars)
 
     td_m = re.search(r"#EXT-X-TARGETDURATION:(\d+)", content)
     target_duration: int = int(td_m.group(1)) if td_m else 6

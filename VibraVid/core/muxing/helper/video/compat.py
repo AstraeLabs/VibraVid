@@ -66,16 +66,28 @@ def get_stream_codecs(file_path: str) -> list[dict]:
 
     try:
         info = json.loads(result.stdout)
-        return [
-            {
+        out = []
+        for s in info.get("streams", []):
+            if not s.get("codec_name"):
+                continue
+            dv_profile = None
+            for sd in s.get("side_data_list") or []:
+                if isinstance(sd, dict) and "dv_profile" in sd:
+                    try:
+                        dv_profile = int(sd["dv_profile"])
+                        break
+                    except (TypeError, ValueError):
+                        pass
+            
+            out.append({
                 "index": s.get("index"),
                 "codec_name": s.get("codec_name", "").lower(),
                 "codec_type": s.get("codec_type", "").lower(),
+                "codec_tag": (s.get("codec_tag_string") or "").lower(),
+                "dv_profile": dv_profile,
                 "language": (s.get("tags") or {}).get("language", "").lower(),
-            }
-            for s in info.get("streams", [])
-            if s.get("codec_name")
-        ]
+            })
+        return out
     except json.JSONDecodeError:
         logger.error(f"JSON decode error while parsing ffprobe output for file {file_path}: {result.stdout.strip()}")
         return []

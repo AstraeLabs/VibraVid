@@ -42,6 +42,34 @@ def _is_user_stop_requested() -> bool:
     return download_tracker.is_stopped(download_id)
 
 
+def _resolve_episode_poster(ep_obj, season: int, episode: int) -> str | None:
+    """Resolve episode-level still/thumbnail (TMDB -> metadata provider e.g. IMDb/TVDB -> site episode image)."""
+    url = tmdb_artwork.resolve_episode_artwork_url(context_tracker.series_tmdb_id, season, episode)
+    if url:
+        return url
+
+    if tmdb_artwork.embed_enabled():
+        prov_name = context_tracker.metadata_provider or context_tracker.sidecar_provider
+        item_id = context_tracker.metadata_id or context_tracker.sidecar_id
+        if prov_name and item_id:
+            try:
+                from . import metadata
+
+                provider = metadata.get_provider(prov_name)
+                if provider and provider.available():
+                    ep_info = provider.episode(str(item_id), int(season), int(episode))
+                    if ep_info and getattr(ep_info, "image_url", None):
+                        return ep_info.image_url
+            except Exception as exc:
+                logger.debug(f"episode still lookup via {prov_name} S{season}E{episode} failed: {exc}")
+
+    if isinstance(ep_obj, dict):
+        ep_img = ep_obj.get("image") or ep_obj.get("poster_url") or ep_obj.get("thumb") or ""
+    else:
+        ep_img = getattr(ep_obj, "image", None) or getattr(ep_obj, "poster_url", None) or ""
+    return str(ep_img).strip() or None
+
+
 def _is_cancelled_error(error_msg: str | None) -> bool:
     """True when a downloader reported a user-initiated abort (exact ``"cancelled"`` error)."""
     return str(error_msg or "").strip().lower() == "cancelled"
@@ -223,9 +251,7 @@ def process_episode_download(
             context_tracker.season = index_season_selected
             context_tracker.episode = ep_number
             context_tracker.episode_name = (ep_obj.get("name") if isinstance(ep_obj, dict) else getattr(ep_obj, "name", None))
-            context_tracker.poster_url = tmdb_artwork.resolve_episode_artwork_url(
-                context_tracker.series_tmdb_id, index_season_selected, ep_number
-            )
+            context_tracker.poster_url = _resolve_episode_poster(ep_obj, index_season_selected, ep_number)
 
             # Trigger the download callback for the current episode
             try:
@@ -328,9 +354,7 @@ def process_episode_download(
             context_tracker.season = index_season_selected
             context_tracker.episode = ep_number
             context_tracker.episode_name = (ep_obj.get("name") if isinstance(ep_obj, dict) else getattr(ep_obj, "name", None))
-            context_tracker.poster_url = tmdb_artwork.resolve_episode_artwork_url(
-                context_tracker.series_tmdb_id, index_season_selected, ep_number
-            )
+            context_tracker.poster_url = _resolve_episode_poster(ep_obj, index_season_selected, ep_number)
 
             # Trigger the download callback for the current episode
             try:

@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import threading
-import urllib.request
 from contextlib import asynccontextmanager, contextmanager
 
 import ua_generator
@@ -416,8 +415,14 @@ async def create_async_client(
 def fetch_image_bytes(url: str, timeout: int = 10) -> bytes | None:
     """Download raw image bytes from a URL (cover art, posters, stills, ...)."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
-            return resp.read()
+        with create_client(
+            headers={"Accept": "image/jpeg,image/png,image/webp;q=0.9,*/*;q=0.1"},
+            timeout=timeout,
+            follow_redirects=True,
+        ) as client:
+            resp = client.get(url)
+            resp.raise_for_status()
+            return resp.content or None
     except Exception as e:
         logger.warning(f"Could not fetch image: {e}")
         return None

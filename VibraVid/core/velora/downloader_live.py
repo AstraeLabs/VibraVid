@@ -23,11 +23,12 @@ from VibraVid.core.velora.util.formatting import (
 from VibraVid.utils import config_manager
 from VibraVid.utils.http_client import create_client
 
-from ..decryptor._segment_crypto import decrypt_aes128_file
+from ..decryptor._segment_crypto import decrypt_aes128_file, normalize_aes128_key
 from ._decrypt_pipeline.live_merge import _LiveMerger
 from ._live_ad_break import LiveAdBreak
 from ._live_align import LiveStartAligner
 from ._live_mux import LiveMux
+from .util._catchup import filter_hls_catchup_segments, parse_catchup_range
 from .util._hls import parse_hls_live_playlist
 from .util._stream_helpers import detect_seg_ext, is_valid_frag_init, merged_segment_ext, repair_init_segment
 from .util._tfdt_rebase import FragmentContinuity, first_fragment_tfdt, rebase_fragment_timestamps, track_timescale
@@ -42,6 +43,19 @@ LIVE_BACKLOG_CHUNK: int = 120
 
 # An ad break shorter than this is not worth an INFO line.
 LIVE_AD_BREAK_LOG_SECONDS: float = 30.0
+
+
+def check_hls_sequence_jump(prev_last_seq: int | None, media_sequence: int, seg_count: int) -> tuple[int | None, int]:
+    """Track the highest seen HLS media sequence and detect forward jumps (missed live segments)."""
+    if seg_count <= 0:
+        return prev_last_seq, 0
+    skipped = 0
+    if prev_last_seq is not None and media_sequence > prev_last_seq + 1:
+        skipped = media_sequence - (prev_last_seq + 1)
+    new_last = media_sequence + seg_count - 1
+    if prev_last_seq is not None:
+        new_last = max(prev_last_seq, new_last)
+    return new_last, skipped
 
 
 def _sleep_interruptible(seconds: float, stop_check, poll: float = 0.25) -> None:
@@ -245,6 +259,10 @@ class LiveDownloadMixin:
 
         init_downloaded: bool = False
         last_fresh_segs: list[dict] = []
+        last_seen_seq: int | None = None
+        live_from_start: bool = bool(getattr(self, "live_from_start", False))
+        catchup_start_ts, catchup_end_ts = parse_catchup_range(getattr(self, "catchup_range", None))
+        catchup_done: bool = False
 
         def _fetch_key(key_url: str, iv: str | None = None) -> bytes:
             if key_url in key_cache:
@@ -253,10 +271,8 @@ class LiveDownloadMixin:
             with create_client(headers=all_headers, timeout=REQUEST_TIMEOUT, follow_redirects=True) as c:
                 r = c.get(key_url)
                 r.raise_for_status()
-                key_data = r.content
+                key_data = normalize_aes128_key(r.content)
 
-            if len(key_data) != 16:
-                logger.warning(f"AES-128 key length {len(key_data)} bytes (expected 16) for {key_url}")
             key_cache[key_url] = key_data
             logger.info(f"Live HLS AES-128 key fetched{iv}:{key_data.hex()}")
             return key_data
@@ -342,7 +358,10 @@ class LiveDownloadMixin:
                     continue
 
             new_segs, new_init_url, target_duration, media_sequence, is_ended = parse_hls_live_playlist(
-                current_content, base_url, enc_override=getattr(self, "hls_enc_override", None)
+                current_content,
+                base_url,
+                enc_override=getattr(self, "hls_enc_override", None),
+                master_vars=getattr(stream, "_hls_vars", None),
             )
 
             # ── Init segment: download exactly once as seg_00000 ──────────────
@@ -365,6 +384,22 @@ class LiveDownloadMixin:
                     logger.warning("Live HLS: init segment download produced no valid file")
                 # seg_index stays at 1 — media segments start from seg_00001
                 init_downloaded = True
+
+            last_seen_seq, skipped_seqs = check_hls_sequence_jump(last_seen_seq, media_sequence, len(new_segs))
+            if skipped_seqs > 0:
+                logger.warning(
+                    f"Live HLS media-sequence jump: skipped {skipped_seqs} segment(s) "
+                    f"(expected <= {media_sequence - skipped_seqs}, got {media_sequence})"
+                )
+
+            # ── Catch-up / timeshift window filtering
+            if live_from_start or catchup_start_ts is not None or catchup_end_ts is not None:
+                new_segs, catchup_done = filter_hls_catchup_segments(
+                    new_segs,
+                    live_from_start=live_from_start,
+                    start_ts=catchup_start_ts,
+                    end_ts=catchup_end_ts,
+                )
 
             # ── Filter already-seen segments
             fresh_segs: list[dict] = []
@@ -455,6 +490,10 @@ class LiveDownloadMixin:
                 if empty_polls >= MAX_EMPTY_POLLS:
                     logger.info(f"Live HLS: {MAX_EMPTY_POLLS} consecutive polls with no new segments — stream appears ended, stopping")
                     break
+
+            if catchup_done:
+                logger.info("Live HLS catch-up window reached end — stopping")
+                break
 
             if is_ended:
                 logger.info("Live HLS stream finished (#EXT-X-ENDLIST)")

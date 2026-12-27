@@ -139,6 +139,101 @@ def handle_direct_download(args) -> bool:
     max_time = getattr(args, "max_time", None)
     skip_content_check = bool(getattr(args, "skip_content_check", False))
     skip_sanitize = bool(getattr(args, "skip_sanitize", False))
+    channel_sel = (getattr(args, "channel", None) or "").strip() or None
+    live_from_start = bool(getattr(args, "live_from_start", False))
+    catchup_range = (getattr(args, "catchup_range", None) or "").strip() or None
+
+    # Validate --catchup-range early
+    if catchup_range:
+        from VibraVid.core.velora.util._catchup import parse_catchup_range
+
+        try:
+            catchup_start_ts, catchup_end_ts = parse_catchup_range(catchup_range)
+        except ValueError as exc:
+            logger.error(str(exc))
+            console.print(f"[red]{exc}")
+            return True, False
+    else:
+        catchup_start_ts, catchup_end_ts = None, None
+
+    # Resolve IPTV M3U playlists (local file or remote .m3u/.m3u8 URL, or whenever --channel is given)
+    url_l = url.lower().split("?", 1)[0]
+    if channel_sel or url_l.endswith((".m3u", ".m3u8")) or Path(url).is_file():
+        from VibraVid.core.manifest.iptv_m3u import (
+            expand_iptv_catchup_url,
+            is_iptv_m3u,
+            parse_iptv_m3u,
+            select_iptv_channel,
+        )
+
+        m3u_text = ""
+        m3u_base = ""
+        if Path(url).is_file():
+            try:
+                with open(url, encoding="utf-8", errors="ignore") as fh:
+                    m3u_text = fh.read()
+            except OSError:
+                m3u_text = ""
+        elif channel_sel or url_l.endswith(".m3u"):
+            try:
+                from VibraVid.utils.http_client import create_client
+
+                with create_client(headers=headers or None, timeout=15, follow_redirects=True) as c:
+                    r = c.get(url)
+                    r.raise_for_status()
+                    m3u_text = r.text
+                    m3u_base = str(r.url)
+            except Exception as exc:
+                if channel_sel:
+                    logger.error(f"Failed to fetch IPTV M3U playlist: {exc}")
+                    console.print(f"[red]Failed to fetch IPTV M3U playlist: {exc}")
+                    return True, False
+
+        if is_iptv_m3u(m3u_text):
+            channels = parse_iptv_m3u(m3u_text, base_url=m3u_base)
+            if not channels:
+                console.print("[red]IPTV M3U playlist contains no channels.")
+                return True, False
+
+            picked = select_iptv_channel(channels, channel_sel)
+            if picked is None:
+                if channel_sel:
+                    console.print(f"[red]No IPTV channel matched {channel_sel!r} (found {len(channels)} channels).")
+                    return True, False
+                from rich.table import Table
+
+                tbl = Table(title=f"IPTV Channels ({len(channels)})")
+                tbl.add_column("#", style="cyan", justify="right")
+                tbl.add_column("Group", style="magenta")
+                tbl.add_column("Channel", style="green")
+                for ch in channels[:100]:
+                    tbl.add_row(str(ch.index), ch.group or "-", ch.name)
+                console.print(tbl)
+                if len(channels) > 100:
+                    console.print(f"[dim]... showing first 100 of {len(channels)}; use --channel NAME to filter directly.")
+                try:
+                    choice = console.input("[cyan]Select channel (# or name): ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    return True, False
+                picked = select_iptv_channel(channels, choice)
+                if picked is None:
+                    console.print(f"[red]Invalid channel selection: {choice!r}")
+                    return True, False
+
+            console.print(f"[green][+][/green] IPTV channel: [cyan]{picked.name}[/cyan]")
+            if picked.headers:
+                merged_headers = dict(picked.headers)
+                merged_headers.update(headers or {})
+                headers = merged_headers
+            if not getattr(args, "meta_title", None):
+                context_tracker.title = picked.name
+            if not output:
+                output = picked.name
+            if catchup_start_ts is not None and picked.catchup_source:
+                end_for_cu = int(catchup_end_ts) if catchup_end_ts is not None else int(catchup_start_ts + 3600)
+                url = expand_iptv_catchup_url(picked, int(catchup_start_ts), end_for_cu)
+            else:
+                url = picked.url
 
     hls_method = (getattr(args, "hls_method", None) or "").strip().upper() or None
     try:
@@ -218,6 +313,8 @@ def handle_direct_download(args) -> bool:
                 hls_key=hls_key,
                 hls_iv=hls_iv,
             )
+            dl.live_from_start = live_from_start
+            dl.catchup_range = catchup_range
             path, cancelled, error = dl.start()
 
             if error:
@@ -239,6 +336,8 @@ def handle_direct_download(args) -> bool:
                 max_time=max_time,
                 sanitize_path=not skip_sanitize,
             )
+            dl.live_from_start = live_from_start
+            dl.catchup_range = catchup_range
             path, cancelled, error = dl.start()
 
             if error:
@@ -260,6 +359,8 @@ def handle_direct_download(args) -> bool:
                 max_time=max_time,
                 sanitize_path=not skip_sanitize,
             )
+            dl.live_from_start = live_from_start
+            dl.catchup_range = catchup_range
             path, cancelled, error = dl.start()
 
             if error:

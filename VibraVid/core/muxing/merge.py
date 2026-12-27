@@ -218,12 +218,16 @@ def _is_video_copied() -> bool:
     return False  # default re-encodes to libx265
 
 
-def _maybe_tag_hevc_for_mkv(ffmpeg_cmd: list[str], video_path: str, out_path: str, video_copied: bool) -> None:
-    """Matroska rejects the MP4 'dvh1'/'dvhe' fourCC tags (Dolby Vision HEVC) when the video is stream-copied, failing the whole mux with:"""
+def _maybe_tag_hevc_video(ffmpeg_cmd: list[str], video_path: str, out_path: str, video_copied: bool) -> None:
+    """Normalize HEVC/Dolby Vision FourCC tags for stream-copied MKV and MP4 outputs."""
     if not video_copied:
         return
 
-    if os.path.splitext(out_path)[1].lower() != ".mkv":
+    ext = os.path.splitext(out_path)[1].lower()
+    if ext not in (".mkv", ".mp4"):
+        return
+    
+    if ext == ".mp4" and not os.path.exists(video_path):
         return
 
     try:
@@ -231,9 +235,30 @@ def _maybe_tag_hevc_for_mkv(ffmpeg_cmd: list[str], video_path: str, out_path: st
     except Exception:
         return
 
-    if any(s.get("codec_type") == "video" and s.get("codec_name") == "hevc" for s in codecs):
+    hevc_stream = next(
+        (s for s in codecs if s.get("codec_type") == "video" and s.get("codec_name") == "hevc"),
+        None,
+    )
+    if hevc_stream is None:
+        return
+
+    if ext == ".mkv":
         ffmpeg_cmd.extend(["-tag:v", "hvc1"])
         logger.info("Normalizing HEVC video tag to 'hvc1' for Matroska output (Dolby Vision dvh1 compatibility).")
+        return
+
+    dv_profile = hevc_stream.get("dv_profile")
+    src_tag = (hevc_stream.get("codec_tag") or "").lower()
+    if dv_profile == 5 or (dv_profile is not None and dv_profile != 8 and src_tag in ("dvh1", "dvhe")):
+        tag = "dvh1"
+    else:
+        tag = "hvc1"
+
+    ffmpeg_cmd.extend(["-tag:v", tag])
+    logger.info(f"Normalizing HEVC video tag to '{tag}' for MP4 output (dv_profile={dv_profile}, src_tag={src_tag or '-'}).")
+
+
+_maybe_tag_hevc_for_mkv = _maybe_tag_hevc_video
 
 
 def _apply_compatible_extension(video_path: str, out_path: str) -> str:
@@ -1055,7 +1080,7 @@ def _join_media_ffmpeg(
 
     add_encoding_params(ffmpeg_cmd)
     ffmpeg_cmd.extend(subtitle_codec_args)
-    _maybe_tag_hevc_for_mkv(ffmpeg_cmd, video_path, out_path, _is_video_copied())
+    _maybe_tag_hevc_video(ffmpeg_cmd, video_path, out_path, _is_video_copied())
 
     if use_shortest:
         ffmpeg_cmd.extend(cut_to_video_args(get_video_duration(video_path)))

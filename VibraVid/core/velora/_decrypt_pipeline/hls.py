@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from VibraVid.utils.http_client import create_client
 
-from ...decryptor._segment_crypto import decrypt_aes128_file
+from ...decryptor._segment_crypto import decrypt_aes128_file, normalize_aes128_key
 from ..util._stream_helpers import describe_key_for_log
 from .constants import REQUEST_TIMEOUT, logger
 from .sniff import _reads_as_plaintext_ts
@@ -46,10 +46,7 @@ class HlsDecryptMixin:
                         ) as c:
                             r = c.get(key_url)
                             r.raise_for_status()
-                            key_data = r.content
-
-                        if len(key_data) != 16:
-                            logger.warning(f"HLS AES-128 key length is {len(key_data)} bytes for {key_url}")
+                            key_data = normalize_aes128_key(r.content)
 
                         ctx.key_cache[key_url] = key_data
                         logger.info(f"HLS AES-128 key fetched {enc.get('iv')}:{key_data.hex()}")

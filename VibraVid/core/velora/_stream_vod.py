@@ -764,6 +764,7 @@ class VodStreamMixin:
         media_segs, init_url = parse_hls_variant_playlist(
             playlist_content, base_url, enc_override=getattr(self, "hls_enc_override", None),
             ad_block_filter=_ad_block_filter if ad_fn is not None else None,
+            master_vars=getattr(stream, "_hls_vars", None),
         )
 
         if ad_fn is not None:

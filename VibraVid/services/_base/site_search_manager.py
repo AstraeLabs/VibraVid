@@ -45,7 +45,8 @@ column_to_hide = [
 
 
 def _set_sidecar_target(media_type: str, select_title) -> None:
-    """Record on the context which provider match the downloaders may write .nfo/thumb sidecars from (nothing unless enabled and reliable)."""
+    """Record on the context which provider match the downloaders may write .nfo/thumb sidecars from,
+    and populate ``fallback_poster_url`` (metadata provider poster -> site image) when ``embed_poster`` is on."""
     context_tracker.sidecar_provider = None
     context_tracker.sidecar_id = None
     context_tracker.sidecar_media_type = media_type
@@ -53,12 +54,35 @@ def _set_sidecar_target(media_type: str, select_title) -> None:
     context_tracker.metadata_title = select_title
     context_tracker.metadata_provider = None
     context_tracker.metadata_id = None
-    if not tmdb_artwork.sidecars_enabled():
+
+    site_img = (getattr(select_title, "image", None) or getattr(select_title, "poster_url", None) or "").strip() or None
+    context_tracker.fallback_poster_url = site_img
+
+    want_sidecars = tmdb_artwork.sidecars_enabled()
+    want_embed_fallback = tmdb_artwork.embed_enabled() and not context_tracker.poster_url
+    if not want_sidecars and not want_embed_fallback:
         return
 
     target = metadata.find_sidecar_target(media_type, select_title)
-    if target:
+    if not target:
+        return
+
+    prov_name, item_id, _ = target
+    context_tracker.metadata_provider = prov_name
+    context_tracker.metadata_id = str(item_id)
+
+    if want_sidecars:
         context_tracker.sidecar_provider, context_tracker.sidecar_id, context_tracker.sidecar_verify = target
+
+    if want_embed_fallback:
+        try:
+            provider = metadata.get_provider(prov_name)
+            if provider and provider.available():
+                info = provider.movie(str(item_id)) if media_type == "movie" else provider.series(str(item_id))
+                if info and getattr(info, "image_url", None):
+                    context_tracker.fallback_poster_url = info.image_url
+        except Exception as exc:
+            logger.debug(f"fallback poster lookup via {prov_name} failed: {exc}")
 
 
 def _apply_year_filter(media_search_manager: EntriesManager, year_filter: str) -> int:

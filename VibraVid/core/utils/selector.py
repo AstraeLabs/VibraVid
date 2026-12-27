@@ -995,6 +995,7 @@ class StreamSelector:
         self._codec_priority = [family for family in map(_codec_family, codec_priority or []) if family]
         self.no_match = False
         self.audio_picks: list = []  # the audio tracks apply() selected, in the order of the filter (its ";" groups one after the other)
+        self._preferred_audio_groups: set[str] = set()
 
     def apply(self, streams: list) -> tuple[str, str, str]:
         """Mark stream.selected and return (sv, sa, ss) formatter strings."""
@@ -1020,6 +1021,9 @@ class StreamSelector:
         pv = FilterSpec.parse(self._vf, "video")
 
         rv = self._select_video(muxable, pv)
+        self._preferred_audio_groups = {
+            getattr(s, "_hls_audio_group", "") for s in rv.streams if getattr(s, "_hls_audio_group", "")
+        }
 
         ra = self._select_audio_groups(muxable, self._af)
         self.audio_picks = list(ra.streams)
@@ -1693,8 +1697,17 @@ class StreamSelector:
                 result.matched_ids = real_id
         return result
 
-    @staticmethod
-    def _mark_best_per_lang(streams: list, best: bool = True, *, keep_ad_separate: bool = False) -> None:
+    def _audio_rank_key(self, stream, best: bool = True) -> tuple[int, int]:
+        """Rank audio streams by bitrate, breaking ties by preferring the HLS AUDIO group linked to the selected video."""
+        stream_groups = set(getattr(stream, "_hls_group_ids", ()) or ())
+        single_gid = getattr(stream, "_hls_group_id", "")
+        if single_gid:
+            stream_groups.add(single_gid)
+        
+        in_group = int(bool(self._preferred_audio_groups and (self._preferred_audio_groups & stream_groups)))
+        return (_bitrate(stream), in_group if best else -in_group)
+
+    def _mark_best_per_lang(self, streams: list, best: bool = True, *, keep_ad_separate: bool = False) -> None:
         by_lang: dict = {}
         for s in streams:
             lang_key = _language(s) or "und"
@@ -1703,7 +1716,7 @@ class StreamSelector:
 
         for pool in by_lang.values():
             main = pool if keep_ad_separate else ([s for s in pool if not getattr(s, "is_ad", False)] or pool)
-            (max if best else min)(main, key=_bitrate).selected = True
+            (max if best else min)(main, key=lambda s: self._audio_rank_key(s, best)).selected = True
 
     @staticmethod
     def _mark_best_subtitle_per_lang(streams: list) -> None:

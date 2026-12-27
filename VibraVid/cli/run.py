@@ -244,6 +244,9 @@ def setup_argument_parser(search_functions, site_module=None, extra_site_modules
     dl_group.add_argument("--hls-method", dest="hls_method", choices=["AES_128", "NONE"], default=None, help="Override the HLS segment encryption method, ignoring the manifest's own #EXT-X-KEY tag (or supplying one when it has none). NONE forces every segment to be treated as already clear (skips decrypt); AES_128 forces AES-128-CBC (pair with --hls-key/--hls-iv).")
     dl_group.add_argument("--hls-key", dest="hls_key", metavar="HEX|BASE64|FILE", default=None, help="Raw AES-128 key to use instead of fetching URI= from the manifest's #EXT-X-KEY tag.")
     dl_group.add_argument("--hls-iv", dest="hls_iv", metavar="HEX", default=None, help="IV to use instead of the manifest's IV=0x... (or the implicit per-segment IV).")
+    dl_group.add_argument("--channel", dest="channel", metavar="SEL", default=None, help="IPTV M3U channel to select (1-based index, exact name, or substring) when --down points to an IPTV M3U playlist.")
+    dl_group.add_argument("--live-from-start", dest="live_from_start", action="store_true", help="Start live HLS/DASH recording from the beginning of the available DVR/timeshift buffer instead of the live edge.")
+    dl_group.add_argument("--catchup-range", dest="catchup_range", metavar="START-END", default=None, help="Live catch-up / timeshift window: 'START-END' in ISO-8601 UTC (e.g. 2026-12-27T15:00:00Z-2026-12-27T15:30:00Z), epoch seconds, or relative offset (e.g. -30m).")
     add_limit_arguments(dl_group)
 
     dl_group.add_argument("--skip-content-check", dest="skip_content_check", action="store_true", help="Skip the preflight HEAD content-type check for MP4 direct downloads (--type mp4). Needed for single-use download URLs where a HEAD request consumes the link.")

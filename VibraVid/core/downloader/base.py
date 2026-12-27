@@ -401,6 +401,8 @@ class BaseDownloader(ExtraVideoOutputs):
             **extra,
         )
         media_downloader.extra_video_qualities = tuple(requested_extra_videos())
+        media_downloader.live_from_start = bool(getattr(self, "live_from_start", False))
+        media_downloader.catchup_range = getattr(self, "catchup_range", None)
         return media_downloader
 
     def _attach_key_fallback(
