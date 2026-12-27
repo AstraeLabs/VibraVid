@@ -588,6 +588,7 @@ class LiveDownloadMixin:
             if is_init:
                 init_path = fp
                 logger.debug(f"Live DASH: init segment cached -> {fp.name}")
+                self._ensure_key_for_init(_decryptor, str(fp))
                 return True
 
             if not _decryptor or not self.key:

@@ -42,7 +42,7 @@ jobs:
 
     build-and-push:
         needs: check-version
-        if: needs.check-version.outputs.tag_name != ''
+        if: needs.check-version.outputs.tag_name != '' || github.ref == 'refs/heads/main'
         runs-on: ubuntu-latest
         steps:
             - name: Checkout repository
@@ -64,8 +64,9 @@ jobs:
               with:
                   images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
                   tags: |
-                      type=raw,value=latest
-                      type=raw,value=${{ needs.check-version.outputs.tag_name }}
+                      type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+                      type=raw,value=latest,enable=${{ needs.check-version.outputs.tag_name != '' }}
+                      type=raw,value=${{ needs.check-version.outputs.tag_name }},enable=${{ needs.check-version.outputs.tag_name != '' }}
                   labels: |
                       org.opencontainers.image.authors=${{ needs.check-version.outputs.author }}
 

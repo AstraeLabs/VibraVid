@@ -33,6 +33,7 @@ class DashDecryptMixin:
         --fragments-info) decrypt, which reads the segment's own moov."""
         if seg.get("seg_type") == "init":
             logger.info(f"{ctx.protocol.upper()} init segment ready -> {fp.name}")
+            self._ensure_key_for_init(dash_decryptor, str(fp))
             return
 
         self._repair_media_segment(ctx, fp, seg)
@@ -64,6 +65,20 @@ class DashDecryptMixin:
         )
         if want_key_sanity:
             ctx.key_sanity_checked = True
+
+        if (
+            not ok
+            and message
+            and "no content key for the track's default_KID" in message
+            and self._ensure_key_for_init(dash_decryptor, init_path_str or str(fp))
+        ):
+            ok, message, _data = dash_decryptor.decrypt_segment_live(
+                encrypted_path=str(fp),
+                decrypted_path=str(dec_tmp),
+                raw_keys=self.key,
+                init_path=init_path_str,
+                key_sanity=want_key_sanity,
+            )
 
         wrong_key = not ok and message and "key is wrong" in message
         if wrong_key and self._recover_wrong_key(

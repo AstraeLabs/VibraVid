@@ -1,19 +1,69 @@
 # 14.10.26
 
+import base64
 import logging
+import os
 import threading
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from VibraVid.core.decryptor import KeysManager
+from VibraVid.core.decryptor._models import _run_flux_dump
 from VibraVid.core.ui.bar_manager import console
 from VibraVid.utils.vault._url_utils import clean_license_url
 
 from . import manager as _manager
-from .system import normalize_kid
+from .system import DRMType, _DRMSystems, normalize_kid
 
 logger = logging.getLogger(__name__)
 TryKeys = Callable[[list[str]], tuple[bool, str | None]]
+
+
+def _extract_init_pssh_items(init_path: str | None, drm_type: str, kid: str) -> list[dict]:
+    """Build CDM pssh_list entries for *drm_type* from flux's cached `-d -j` report on *init_path*."""
+    target_code = DRMType.from_scheme(drm_type)
+    if target_code == DRMType.UNKNOWN:
+        return []
+
+    label = DRMType.display(target_code)
+    items: list[dict] = []
+    seen: set[str] = set()
+
+    report = _run_flux_dump(init_path) if (init_path and os.path.exists(init_path)) else None
+    for entry in (report or {}).get("pssh") or []:
+        sys_name = str(entry.get("system") or "").lower()
+        entry_code = DRMType.from_scheme(sys_name or entry.get("system_id"))
+        pssh_b64 = str(entry.get("pssh_base64") or "").strip()
+        if entry_code != target_code or not pssh_b64 or pssh_b64 in seen:
+            continue
+        seen.add(pssh_b64)
+
+        item: dict[str, Any] = {"pssh": pssh_b64, "kid": kid, "type": label}
+        if target_code == DRMType.FAIRPLAY:
+            try:
+                payload = base64.b64decode(pssh_b64)
+            except Exception:
+                payload = b""
+            if payload.startswith(b"skd://"):
+                uri = payload.decode("utf-8", errors="ignore").strip()
+            elif sys_name == "fairplay-netflix-variant":
+                uri = f"skd://netflix/{pssh_b64}"
+            else:
+                uri = ""
+            if uri:
+                item["uri"] = uri
+                item["pssh"] = _DRMSystems.build_fairplay_pssh(uri, kid)
+            elif payload:
+                item["asset_id"] = payload
+        items.append(item)
+
+    if not items and target_code == DRMType.WIDEVINE and kid:
+        try:
+            items.append({"pssh": _DRMSystems.build_widevine_pssh_from_kid(kid), "kid": kid, "type": label})
+        except Exception:
+            pass
+
+    return items
 
 
 class KeyFallback:
@@ -68,12 +118,12 @@ class KeyFallback:
         with self._guard:
             return self._kid_locks.setdefault(kid, threading.Lock())
 
-    def is_cdm_usable(self) -> bool:
+    def is_cdm_usable(self, has_pssh_override: bool = False) -> bool:
         """CDM fallback needs the CDM enabled, a real DRM type and a way to request a license."""
         return bool(
             _manager.USE_CDM
             and self.drm_type in ("widevine", "playready", "fairplay")
-            and self.pssh_list
+            and (has_pssh_override or self.pssh_list)
             and (self.license_url or self.license_request_fn)
         )
 
@@ -89,7 +139,7 @@ class KeyFallback:
             return keys
         return [f"{k}:{resolved.get(k, v)}" for k, v in pairs]
 
-    def add_missing_kid(self, kid: str, keys: Any) -> Any:
+    def add_missing_kid(self, kid: str, keys: Any, *, init_path: str | None = None) -> Any:
         """*keys* plus a key for *kid* when none of them is for it."""
         kid = normalize_kid(kid)
         pairs = KeysManager.normalize(keys)
@@ -99,7 +149,7 @@ class KeyFallback:
         with self._kid_lock(kid):
             key = self._discovered.get(kid)
             if key is None and kid not in self._discovery_failed:
-                key, source = self._find_key_for_kid(kid)
+                key, source = self._find_key_for_kid(kid, init_path=init_path)
                 if key is None:
                     self._discovery_failed.add(kid)
                 else:
@@ -112,27 +162,31 @@ class KeyFallback:
             return keys
         return [f"{k}:{v}" for k, v in pairs] + [f"{kid}:{key}"]
 
-    def _find_key_for_kid(self, kid: str) -> tuple[str | None, str]:
+    def _find_key_for_kid(self, kid: str, init_path: str | None = None) -> tuple[str | None, str]:
         logger.warning(f"Segments are encrypted with KID {kid}, which no resolved key covers (manifest KID mismatch) -- asking the vaults, then the CDM")
+        init_psshs = _extract_init_pssh_items(init_path, self.drm_type, kid)
+        effective_pssh_list = init_psshs or self.pssh_list
+        effective_pssh = next((i.get("pssh") for i in effective_pssh_list if i.get("pssh")), self.pssh)
+
         key = self.drm_manager._license_extra_keys.get(kid)
         if key:
             logger.info(f"Key for segment KID {kid} already returned by the license request made for the manifest KIDs -- no new request")
-            self.drm_manager._store_keys([f"{kid}:{key}"], self.drm_type, self.base_license_url, self.pssh)
+            self.drm_manager._store_keys([f"{kid}:{key}"], self.drm_type, self.base_license_url, effective_pssh)
             return key, "license"
 
         if not self.drm_manager._bypass_cache():
-            for pair, source in self.drm_manager._db_lookup_all([kid], self.base_license_url, self.pssh):
+            for pair, source in self.drm_manager._db_lookup_all([kid], self.base_license_url, effective_pssh):
                 pair = self._norm_pair(pair)
                 found_kid, _, key = pair.partition(":")
                 if found_kid == kid and key:
                     return key, source
 
-        if not self.is_cdm_usable():
+        if not self.is_cdm_usable(has_pssh_override=bool(init_psshs)):
             logger.info(f"Key for segment KID {kid}: CDM not usable here (disabled, no license or no PSSH) -- vaults only")
             return None, ""
 
         try:
-            cdm_keys = self.drm_manager._cdm_extract(self.pssh_list, self.license_url, [kid], self.cdm_fn, self.cdm_kwargs, self.drm_type)
+            cdm_keys = self.drm_manager._cdm_extract(effective_pssh_list, self.license_url, [kid], self.cdm_fn, self.cdm_kwargs, self.drm_type)
         except Exception as e:
             logger.warning(f"Key for segment KID {kid}: CDM extraction failed: {e}")
             return None, ""
@@ -141,7 +195,7 @@ class KeyFallback:
             pair = self._norm_pair(pair)
             found_kid, _, key = pair.partition(":")
             if found_kid == kid and key:
-                self.drm_manager._store_keys([pair], self.drm_type, self.base_license_url, self.pssh)
+                self.drm_manager._store_keys([pair], self.drm_type, self.base_license_url, effective_pssh)
                 return key, "cdm"
 
         logger.error(f"Key for segment KID {kid}: not returned by the license either")

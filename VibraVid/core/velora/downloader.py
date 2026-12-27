@@ -195,6 +195,32 @@ class MediaDownloader(
             self.key = self.key_fallback.apply(self.key)
         return True
 
+    def _ensure_key_for_init(self, decryptor, init_path: str | None) -> bool:
+        """Detect *init_path*'s default_KID and, if absent from *self.key*, resolve it via vaults/CDM."""
+        if not decryptor or not self.key or self.key_fallback is None or not init_path:
+            return False
+        try:
+            _enc, kid, _pssh, _scheme = decryptor.detect_encryption(init_path)
+        except Exception as exc:
+            logger.debug(f"init KID check failed for {Path(init_path).name}: {exc}")
+            return False
+        if not kid or KeysManager.is_zero_kid(kid):
+            return False
+        with self._key_swap_lock:
+            before = KeysManager.normalize(self.key)
+        if kid.lower() in {k.lower() for k, _ in before}:
+            return False
+        after = KeysManager.normalize(
+            self.key_fallback.add_missing_kid(kid, [f"{k}:{v}" for k, v in before], init_path=init_path)
+        )
+        if len(after) <= len(before):
+            return False
+        with self._key_swap_lock:
+            merged = KeysManager.normalize(self.key)
+            existing = {k.lower() for k, _ in merged}
+            self.key = [f"{k}:{v}" for k, v in merged] + [f"{k}:{v}" for k, v in after if k.lower() not in existing]
+        return True
+
     def _register_wrong_key(self, kids, license_url: str | None = None, pssh: str | None = None) -> None:
         """Mark the given KID(s) as having been proven wrong-key, and notify all connected vaults."""
         kids = {str(k).lower() for k in (kids or []) if k}
