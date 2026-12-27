@@ -322,9 +322,15 @@
 		});
 	}
 
+	var _lastHistTopId = null;
 	function fill(reelId, emptyId, countId, rows) {
 		var reel = document.getElementById(reelId);
+		var firstId = rows.length ? rows[0].id : null;
 		reelPatch(reel, rows);
+		if (reelId === "cn-reel-hist" && firstId && firstId !== _lastHistTopId) {
+			_lastHistTopId = firstId;
+			reel.scrollLeft = 0;
+		}
 		reel.hidden = rows.length === 0;
 		document.getElementById(emptyId).hidden = rows.length > 0;
 		document.getElementById(countId).textContent = rows.length;

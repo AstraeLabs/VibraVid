@@ -415,6 +415,7 @@ def _run_download_in_thread(
             context_tracker.season = int(season) if str(season or "").isdigit() else 0
             context_tracker.episode = int(episodes) if str(episodes or "").isdigit() else 0
             context_tracker.site_options = _resolve_persisted_site_options(site)
+            context_tracker.local.download_ok_count = 0
 
             api = get_api(site)
 
@@ -466,6 +467,14 @@ def _run_download_in_thread(
 
             # A provider returning without an error is not proof of a download.
             # Local files are handled by the watchlist before scheduling a job.
+            if final_state is None and context_tracker.download_ok_count > 0:
+                if download_id not in download_tracker.downloads:
+                    download_tracker.start_download(download_id, title, site, media_type)
+                download_tracker.complete_download(download_id, success=True)
+                final_state = next(
+                    (item for item in download_tracker.get_history() if item.get("id") == download_id),
+                    None,
+                )
             completed = bool(final_state and final_state.get("status") == "completed")
             if tell_skipped:
                 _record_skipped(outcome, download_id, title, site, media_type)

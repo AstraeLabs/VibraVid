@@ -62,11 +62,12 @@
             const result = await request(form || sourceForm(picker));
             if (picker._generation !== generation) return null;
             window.CinemaAudio?.applyAvailable(picker, result);
+            const list = result.supported === false ? null : (result.qualities || []);
             if (document.activeElement === picker.querySelector("select")) {
-                picker._pendingQualities = result.qualities || [];
+                picker._pendingQualities = list;
             } else {
                 delete picker._pendingQualities;
-                populate(picker, result.qualities || []);
+                populate(picker, list);
             }
             status.textContent = (result.sample ? result.sample + ": " : "") +
                 (result.qualities?.length ? "Available: " + result.qualities.join(", ") + ". " : "") +
@@ -134,7 +135,7 @@
         try {
             const result = await load(picker, form);
             if (!result) return;
-            if (quality && !result.qualities?.includes(quality)) {
+            if (quality && result.supported !== false && !result.qualities?.includes(quality)) {
                 reportError(picker,
                     "Selected quality is unavailable or could not be verified for this video. Add to Watchlist to wait, or use config.");
                 return;

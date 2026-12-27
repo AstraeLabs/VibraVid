@@ -9,12 +9,12 @@ from .api import get_available_sites, get_site_categories
 GLOBAL_ALL_TOKEN = "__all__"
 GLOBAL_CATEGORY_PREFIX = "__cat__:"
 _CATEGORY_LABELS = {
-    "Film_Serie": "Film e Serie",
-    "Serie": "Serie TV",
+    "Film_Serie": "Film & Series",
+    "Serie": "TV Series",
     "Anime": "Anime",
-    "Live": "Dirette",
-    "song": "Musica",
-    "Song": "Musica",
+    "Live": "Live",
+    "song": "Music",
+    "Song": "Music",
 }
 
 

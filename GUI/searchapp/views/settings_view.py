@@ -306,6 +306,35 @@ def _changes_executable_surface(file_path: str, content: str | None, patch: dict
     return _executable_surface(current) != _executable_surface(proposed)
 
 
+def _reset_service_clients() -> None:
+    """Clear cached service singletons and GUI scraper cache so new login/args take effect without restart."""
+    import sys
+
+    try:
+        from ..api.base import BaseStreamingAPI
+        BaseStreamingAPI._scraper_cache.clear()
+    except Exception:
+        logger.debug("Failed to clear BaseStreamingAPI._scraper_cache", exc_info=True)
+
+    for name, mod in list(sys.modules.items()):
+        if mod is None or not name.endswith((".client", ".scrapper")):
+            continue
+        reset_fn = getattr(mod, "reset_client", None)
+        if callable(reset_fn):
+            try:
+                reset_fn()
+            except Exception:
+                logger.debug(f"reset_client failed for {name}", exc_info=True)
+            continue
+        for attr in ("_client", "_CLIENT", "_csi_client"):
+            if hasattr(mod, attr) and getattr(mod, attr) is not None:
+                setattr(mod, attr, None)
+        for dict_attr in ("_api_by_region",):
+            val = getattr(mod, dict_attr, None)
+            if isinstance(val, dict) and val:
+                val.clear()
+
+
 @require_http_methods(["POST"])
 def save_settings(request: HttpRequest) -> JsonResponse:
     try:
@@ -393,11 +422,13 @@ def save_settings(request: HttpRequest) -> JsonResponse:
                 for err in _reload_service_registries([]):
                     logger.warning(f"hidden_services reload: {err}")
 
-        elif file_type == 'login' and patch is None:
-            try:
-                config_manager.reload_login_only()
-            except Exception as exc:
-                logger.exception(f"Failed to reload login cache after save: {exc}")
+        elif file_type == 'login':
+            if patch is None:
+                try:
+                    config_manager.reload_login_only()
+                except Exception as exc:
+                    logger.exception(f"Failed to reload login cache after save: {exc}")
+            _reset_service_clients()
 
         return JsonResponse({
             "success": True,

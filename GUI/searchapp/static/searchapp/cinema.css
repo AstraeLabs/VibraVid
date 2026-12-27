@@ -326,13 +326,13 @@ a.cn-tile:focus-visible { outline: 2px solid var(--cn-gold); outline-offset: 3px
 .cn-audio-select { max-width: 240px; color: var(--cn-white); background: #181820; border: 1px solid var(--cn-edge); border-radius: 8px; padding: 7px 9px; }
 .cn-audio-result { flex-basis: 100%; font-size: 11px; color: var(--cn-mute); line-height: 1.4; }
 .cn-audio-result.is-error { color: var(--cn-hot); }
-.cn-audio-dialog { width: min(440px, calc(100vw - 36px)); padding: 24px; border: 1px solid var(--cn-edge); border-radius: 12px; background: var(--cn-deep); color: var(--cn-white); }
+.cn-audio-dialog { width: min(440px, calc(100vw - 36px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 24px; border: 1px solid var(--cn-edge); border-radius: 12px; background: var(--cn-deep); color: var(--cn-white); }
 .cn-audio-dialog::backdrop { background: rgba(0,0,0,.7); }
 .cn-audio-dialog h2 { margin: 0 0 12px; font-size: 22px; }
 .cn-audio-dialog .cn-audio-picker { margin-top: 24px; }
 .cn-audio-dialog .cn-audio-picker label { width: 100%; }
 .cn-audio-dialog .cn-audio-select { flex: 1; min-width: 0; max-width: none; }
-.cn-audio-dialog-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.cn-audio-dialog-actions { position: sticky; bottom: -24px; display: flex; justify-content: flex-end; gap: 12px; margin: 20px -24px -24px; padding: 14px 24px 20px; background: var(--cn-deep); border-top: 1px solid var(--cn-edge); z-index: 2; }
 
 /* Log in / pair device: the dialog on the search page and the card on the downloads page */
 .cn-pair-btn { margin-top: 8px; }

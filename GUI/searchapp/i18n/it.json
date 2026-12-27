@@ -555,5 +555,19 @@
   "This title is protected and flux, which decrypts it, is missing: run VibraVid once to download it, or download the title": "Questo titolo è protetto e manca flux, che lo decifra: avvia VibraVid una volta per scaricarlo, oppure scarica il titolo",
   "This title": "Questo titolo",
   "The video track": "La traccia video",
-  "The audio track": "La traccia audio"
+  "The audio track": "La traccia audio",
+  "Film & Series": "Film e Serie",
+  "TV Series": "Serie TV",
+  "Live": "Dirette",
+  "Music": "Musica",
+  "Waiting for next check": "In attesa del prossimo controllo",
+  "Downloaded; monitoring for new content": "Scaricato; monitoraggio nuovi contenuti",
+  "Will search only on {site}.": "Cercherà solo su {site}.",
+  "Auto-selected {site} from URL.": "Provider {site} selezionato automaticamente dall'URL.",
+  "Configure login": "Configura login",
+  "Whole album": "Tutto l'album",
+  "Whole playlist": "Tutta la playlist",
+  "Whole podcast": "Tutto il podcast",
+  "No tracks to show.": "Nessuna traccia da mostrare.",
+  "Catalog: {lang}": "Catalogo: {lang}"
 }

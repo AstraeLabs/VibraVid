@@ -78,7 +78,11 @@
 .cn-sch-when b { font-size: 17px; font-weight: 850; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .cn-sch-when span { font-size: 13px; color: var(--cn-mute); font-weight: 600; }
 .cn-sch-when.is-bad span { color: var(--cn-hot); }
-.cn-sch-foot { margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px; }
+.cn-sch-foot {
+  position: sticky; bottom: -24px; margin: 18px -24px -24px; padding: 14px 24px 20px;
+  background: var(--cn-surf); border-top: 1px solid var(--cn-edge); z-index: 2;
+  display: flex; justify-content: flex-end; gap: 10px;
+}
 
 .cn-sch-toast {
   position: fixed; left: 50%; bottom: 26px; z-index: 80; transform: translateX(-50%);
