@@ -16,7 +16,7 @@ from VibraVid.services._base.tv_download_manager import _is_user_stop_requested
 from VibraVid.utils import config_manager, os_manager, start_message
 from VibraVid.utils.media.anime_naming import library_episode, resolve_placement
 
-from .audio import lightest_rendition, plan_audio, wanted_audio_languages
+from .audio import lightest_rendition, plan_audio, strict_audio_selection, wanted_audio_languages
 from .scrapper import ScrapeSerieAnime
 
 console = Console()
@@ -50,8 +50,12 @@ def download_episode(obj_episode, index_select, scrape_serie, video_source, seas
     print_episode_header(scrape_serie.series_name, episode=obj_episode.number)
 
     # Every dub is its own video: the first requested language gives the video, the others add only their audio
-    videos = scrape_serie.get_episode_videos(index_select) if hasattr(scrape_serie, "get_episode_videos") else {}
-    primary, extras = plan_audio(list(videos), wanted_audio_languages())
+    raw_videos = scrape_serie.get_episode_videos(index_select) if hasattr(scrape_serie, "get_episode_videos") else {}
+    videos = raw_videos if isinstance(raw_videos, dict) else {}
+    primary, extras = plan_audio(list(videos), wanted_audio_languages(), strict=strict_audio_selection())
+    if videos and primary is None:
+        console.print("[yellow]No requested audio language is available for this episode; skipped.")
+        return None
     if context_tracker.manual_tracks:
         extras = []
 
@@ -142,7 +146,8 @@ def download_episode(obj_episode, index_select, scrape_serie, video_source, seas
 
     # Start downloading
     if mp4_url:
-        return MP4_Downloader(url=mp4_url, path=os.path.join(mp4_path, f"{mp4_name}.mp4"))
+        expected_lang = language_code(primary) if primary else None
+        return MP4_Downloader(url=mp4_url, path=os.path.join(mp4_path, f"{mp4_name}.mp4"), expected_language=expected_lang)
     if not DOWNOAD_HLS:
         return MP4_Downloader(url=str(video_source.src_mp4).strip(), path=os.path.join(mp4_path, f"{mp4_name}.mp4"))
 

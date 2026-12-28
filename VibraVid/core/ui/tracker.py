@@ -802,6 +802,14 @@ class ContextTracker:
         self.local.skip_no_match = value
 
     @property
+    def strict_audio(self) -> bool:
+        return bool(getattr(self.local, "strict_audio", False))
+
+    @strict_audio.setter
+    def strict_audio(self, value):
+        self.local.strict_audio = value
+
+    @property
     def log_engine_output(self):
         return getattr(self.local, "log_engine_output", None)
 

@@ -235,6 +235,7 @@ OPTIONS: tuple[Option, ...] = (
     Option("export_keys", "--export-keys", context="export_keys"),
     # GUI / TUI choices (no CLI flag: the CLI expresses them through -sa / -sv / DOWNLOAD.auto_select)
     Option("audio_filter", context="audio_filter"),
+    Option("strict_audio", context="strict_audio", switch=True, context_default=False),
     Option("video_quality", context="video_quality"),
     Option("manual_tracks", context="manual_tracks", switch=True),
     Option("strm", context="strm"),

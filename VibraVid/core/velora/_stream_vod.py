@@ -322,7 +322,17 @@ class VodStreamMixin:
         label = self._decrypt_track_label(stream)
         logger.error(f"Skipping {label}: no provided key matches required KID(s) {required}")
         console.print(f"[red]Skipping {label}:[/red] no key for required KID {required}")
-        self._add_decrypt_failure(stream, {"label": label, "track": label, "message": f"no key for required KID(s): {required}", "skipped": True})
+        self._add_decrypt_failure(
+            stream,
+            {
+                "label": label,
+                "track": label,
+                "message": f"no key for required KID(s): {required}",
+                "kid": required,
+                "skipped": True,
+                "stream_type": getattr(stream, "type", ""),
+            },
+        )
         task_key = task_key or self._stream_task_key(stream)
         self._finish_bar_task(bar_manager, task_key, "Skipped", self._skipped_track_bar_label(stream, task_key))
         self._record_track_done(self._stream_task_key(stream), None)

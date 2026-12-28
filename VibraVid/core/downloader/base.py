@@ -732,8 +732,9 @@ class BaseDownloader(ExtraVideoOutputs):
             )
             
             if video_was_selected:
-                self.error = self.error or "Video track failed to download"
+                self.error = self.error or self._decrypt_failure_message() or "Video track failed to download"
                 logger.error(f"{self.error} -- not falling back to audio-only")
+                console.print(f"[red]Error: {self.error}")
                 return None
 
             if audio_tracks:

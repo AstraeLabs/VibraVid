@@ -324,6 +324,7 @@ def _run_download_in_thread(
             manual_tracks = True
     run_plan = RunPlan.from_mapping({
         "audio_filter": audio_filter,
+        "strict_audio": bool(strict_audio),
         "video_quality": None if manual_tracks else quality,
         "manual_tracks": bool(manual_tracks),
         **(_strm_options(site, item_payload, season, quality, audio_filter) if strm else {}),

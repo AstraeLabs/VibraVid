@@ -114,3 +114,43 @@ def test_manual_track_mode_keeps_one_language(monkeypatch):
     _scrape, hls, mp4 = _run_episode(monkeypatch, ["it", "ja"], manual=True)
     hls.assert_not_called()
     mp4.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "languages, wanted, expected",
+    [
+        (["jpn"], ["it"], (None, [])),
+        (["jpn"], ["it", "en"], (None, [])),
+        (["jpn"], [], ("jpn", [])),
+        (["jpn"], None, ("jpn", [])),
+        (["ita", "jpn"], ["it"], ("ita", [])),
+    ],
+)
+def test_plan_audio_strict_skips_unmatched_language(languages, wanted, expected):
+    assert audio.plan_audio(languages, wanted, strict=True) == expected
+
+
+@pytest.mark.parametrize("flag", ["strict_audio", "skip_no_match", "audio_filter"])
+def test_strict_audio_skips_japanese_only_episode(monkeypatch, flag):
+    scrape = SimpleNamespace(
+        series_name="black-clover", is_series=True, url="https://site.example", media_id=999,
+        series_identity=("Black Clover", None),
+        get_episode_videos=lambda _i: {"jpn": 110297},
+        get_video_url=mock.MagicMock(return_value="https://cdn.example/jpn.mp4"),
+    )
+    hls, mp4 = mock.MagicMock(), mock.MagicMock(return_value="mp4")
+    monkeypatch.setattr(au, "wanted_audio_languages", lambda: ["it"])
+    monkeypatch.setattr(au, "HLS_Downloader", hls)
+    monkeypatch.setattr(au, "MP4_Downloader", mp4)
+    monkeypatch.setattr(au, "start_message", lambda: None)
+    monkeypatch.setattr(au, "print_episode_header", lambda *a, **k: None)
+    monkeypatch.setattr(audio.context_tracker, "strict_audio", flag == "strict_audio", raising=False)
+    monkeypatch.setattr(audio.context_tracker, "skip_no_match", flag == "skip_no_match", raising=False)
+    monkeypatch.setattr(audio.context_tracker, "audio_filter", "it" if flag == "audio_filter" else None, raising=False)
+
+    result = au.download_episode(SimpleNamespace(id=89502, number="10"), 0, scrape, mock.MagicMock())
+
+    assert result is None
+    hls.assert_not_called()
+    mp4.assert_not_called()
+    scrape.get_video_url.assert_not_called()
