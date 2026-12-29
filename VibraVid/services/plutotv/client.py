@@ -108,7 +108,7 @@ def hub_search(query: str) -> list[dict]:
     headers = get_headers()
     headers["apollo-require-preflight"] = "true"
     headers["x-apollo-operation-name"] = "GetVODContent"
-    headers["request-source"] = f"search-vod-content-{query}"
+    headers["request-source"] = f"search-vod-content-{quote(query)}"
     headers["Referer"] = f"https://pluto.tv/it/search/?term={quote(query)}"
     headers["Content-Type"] = "application/json"
 
