@@ -134,7 +134,7 @@ class VideoSource:
         self._set_referer(vix_page)
         self.iframe_page_url = vix_page
 
-        client = create_client(headers=self.headers)
+        client = create_client(headers=self.headers, browser=None)
         try:
             response = client.get(api_url)
             response.raise_for_status()
@@ -162,15 +162,15 @@ class VideoSource:
                     self._resolve_tmdb_embed_url()
                 except Exception:
                     logger.warning("TMDB player lookup unavailable; using the selected provider source")
-                    if not self.iframe_src:
-                        if self.is_series and self.episode_id is None:
-                            raise
-                        self.get_iframe(self.episode_id if self.is_series else self.media_id)
+                if not self.iframe_src:
+                    if self.is_series and self.episode_id is None:
+                        raise ValueError("TMDB player lookup returned no embed source and episode_id is missing")
+                    self.get_iframe(self.episode_id if self.is_series else self.media_id)
 
             # Fetch content from iframe source
             if self.iframe_src is not None:
                 self._set_referer(self.iframe_page_url)
-                with create_client(headers=self.headers) as client:
+                with create_client(headers=self.headers, browser=None) as client:
                     response = get_with_retry(client, self.iframe_src, retries=1)
                 response.raise_for_status()
                 self.parse_script(script_text=response.text)
@@ -257,7 +257,7 @@ class VideoSourceAnime(VideoSource):
             self._set_referer(self.iframe_page_url)
 
             # Fetch video content using embed URL
-            with create_client(headers=self.headers) as client:
+            with create_client(headers=self.headers, browser=None) as client:
                 video_response = client.get(embed_url)
             video_response.raise_for_status()
 

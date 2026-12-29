@@ -30,9 +30,16 @@ logger = logging.getLogger(__name__)
 extension_output = config_manager.config.get("PROCESS", "extension")
 
 
-def _catalog_playlist(language, title_id, episode_id=None):
-    source = VideoSource(f"{site_constants.FULL_URL.rstrip('/')}/{language}", episode_id is not None, title_id)
-    source.get_iframe(episode_id if episode_id is not None else title_id)
+def _catalog_playlist(language, title_id, episode_id=None, tmdb_data=None):
+    source = VideoSource(
+        f"{site_constants.FULL_URL.rstrip('/')}/{language}",
+        episode_id is not None,
+        title_id,
+        tmdb_data=tmdb_data,
+    )
+    source.episode_id = episode_id if episode_id is not None else title_id
+    if not tmdb_data or not ENABLE_VIXCLOUD_API_V2:
+        source.get_iframe(source.episode_id)
     source.get_content()
     playlist = source.get_playlist()
     if not playlist:
@@ -51,8 +58,9 @@ def download_film(select_title: Entries) -> str:
                      if matches_audio_language([lang], wanted)), select_title.provider_language)
     skip_ts = bool((context_tracker.site_options or {}).get("skip_ts"))
 
+    site_tmdb_id = getattr(select_title, "tmdb_id", None)
     scraper = None
-    if skip_ts or tmdb_client.api_key:
+    if skip_ts or not site_tmdb_id:
         scraper = GetSerieInfo(
             f"{site_constants.FULL_URL}/{select_title.provider_language}",
             media_id=select_title.id,
@@ -66,18 +74,21 @@ def download_film(select_title: Entries) -> str:
     print_download_header(select_title)
 
     tmdb_data = None
-    if tmdb_client.api_key is not None:
-        site_tmdb_id = scraper.get_tmdb_id() if scraper is not None else None
+    if not site_tmdb_id and scraper is not None:
+        try:
+            site_tmdb_id = scraper.get_tmdb_id()
+        except Exception:
+            site_tmdb_id = None
 
-        if site_tmdb_id:
-            logger.info(f"Using provider-supplied TMDB id {site_tmdb_id} for '{select_title.name}'")
-            tmdb_data = {"id": site_tmdb_id}
-        else:
-            result = tmdb_client.get_type_and_id_by_slug_year(
-                select_title.slug, select_title.year, "movie", select_title.provider_language
-            )
-            if result and result.get("id") and result.get("type") == "movie":
-                tmdb_data = {"id": result.get("id")}
+    if site_tmdb_id:
+        logger.info(f"Using provider-supplied TMDB id {site_tmdb_id} for '{select_title.name}'")
+        tmdb_data = {"id": site_tmdb_id}
+    elif tmdb_client.api_key is not None:
+        result = tmdb_client.get_type_and_id_by_slug_year(
+            select_title.slug, select_title.year, "movie", select_title.provider_language
+        )
+        if result and result.get("id") and result.get("type") == "movie":
+            tmdb_data = {"id": result.get("id")}
 
     # Init class
     video_source = VideoSource(
@@ -103,7 +114,7 @@ def download_film(select_title: Entries) -> str:
     audio_options = {}
     if context_tracker.audio_filter and not context_tracker.manual_tracks:
         audio_options = download_audio_options(master_playlist, video_source.headers, language, catalogs,
-                                               lambda lang: _catalog_playlist(lang, select_title.id))
+                                               lambda lang: _catalog_playlist(lang, select_title.id, tmdb_data=tmdb_data))
     return HLS_Downloader(m3u8_url=master_playlist, headers=video_source.headers,
                           output_path=os.path.join(movie_path, movie_name), **audio_options).start()
 
@@ -138,31 +149,29 @@ def download_episode(obj_episode, index_season_selected, index_episode_selected,
     video_source.window_parameter = None
 
     resolved_via_tmdb = False
-    if tmdb_client.api_key is not None:
-        try:
-            site_tmdb_id = scrape_serie.get_tmdb_id()
-        except Exception:
-            site_tmdb_id = None
+    try:
+        site_tmdb_id = scrape_serie.get_tmdb_id()
+    except Exception:
+        site_tmdb_id = None
 
-        if site_tmdb_id:
-            logger.info(f"Using provider-supplied TMDB id {site_tmdb_id} for '{scrape_serie.series_name}'")
-            video_source.tmdb_id = site_tmdb_id
+    if site_tmdb_id:
+        logger.info(f"Using provider-supplied TMDB id {site_tmdb_id} for '{scrape_serie.series_name}'")
+        video_source.tmdb_id = site_tmdb_id
+        video_source.season_number = index_season_selected
+        video_source.episode_number = index_episode_selected
+        resolved_via_tmdb = True
+    elif tmdb_client.api_key is not None:
+        series_slug = scrape_serie.series_name.lower().replace(" ", "-").replace("'", "")
+        result = tmdb_client.get_type_and_id_by_slug_year(
+            str(series_slug), int(scrape_serie.year), "tv", scrape_serie.provider_language
+        )
+
+        if result and result.get("id") and result.get("type") == "tv":
+            tmdb_id = result.get("id")
+            video_source.tmdb_id = tmdb_id
             video_source.season_number = index_season_selected
             video_source.episode_number = index_episode_selected
             resolved_via_tmdb = True
-
-        else:
-            series_slug = scrape_serie.series_name.lower().replace(" ", "-").replace("'", "")
-            result = tmdb_client.get_type_and_id_by_slug_year(
-                str(series_slug), int(scrape_serie.year), "tv", scrape_serie.provider_language
-            )
-
-            if result and result.get("id") and result.get("type") == "tv":
-                tmdb_id = result.get("id")
-                video_source.tmdb_id = tmdb_id
-                video_source.season_number = index_season_selected
-                video_source.episode_number = index_episode_selected
-                resolved_via_tmdb = True
 
     # Retrieve iframe unless the TMDB API V2 resolution path is enabled and available
     if not resolved_via_tmdb or not ENABLE_VIXCLOUD_API_V2:
@@ -179,8 +188,13 @@ def download_episode(obj_episode, index_season_selected, index_episode_selected,
     audio_options = {}
     if context_tracker.audio_filter and not context_tracker.manual_tracks:
         catalogs = list(variants) or [language]
+        ep_tmdb_data = (
+            {"id": video_source.tmdb_id, "s": index_season_selected, "e": index_episode_selected}
+            if resolved_via_tmdb and video_source.tmdb_id
+            else None
+        )
         audio_options = download_audio_options(master_playlist, video_source.headers, language, catalogs,
-                         lambda lang: _catalog_playlist(lang, video_source.media_id, variants.get(lang, episode_id)))
+                         lambda lang: _catalog_playlist(lang, video_source.media_id, variants.get(lang, episode_id), tmdb_data=ep_tmdb_data))
     return HLS_Downloader(m3u8_url=master_playlist, headers=video_source.headers,
                           output_path=os.path.join(episode_path, episode_name), **audio_options).start()
 

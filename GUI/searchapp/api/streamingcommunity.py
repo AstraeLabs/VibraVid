@@ -145,7 +145,7 @@ class StreamingCommunityAPI(BaseStreamingAPI):
         return seasons if seasons else None
 
     def _inspection_streams(self, media_item: Entries, season=None, episode=None) -> list:
-        from VibraVid.player.vixcloud import VideoSource
+        from VibraVid.player.vixcloud import ENABLE_VIXCLOUD_API_V2, VideoSource
         from VibraVid.services.streamingcommunity.audio import inspect_manifest
 
         key = (media_item.id, season, episode, tuple(requested_audio_languages()))
@@ -158,6 +158,8 @@ class StreamingCommunityAPI(BaseStreamingAPI):
                          if matches_audio_language([lang], wanted)), language)
         base = f"{self.base_url.rstrip('/')}/{language}"
         video_id = media_item.id
+        tmdb_id = getattr(media_item, "tmdb_id", None)
+        tmdb_data = None
         if not media_item.is_movie:
             scraper = self.get_cached_scraper(media_item)
             if not scraper:
@@ -178,8 +180,25 @@ class StreamingCommunityAPI(BaseStreamingAPI):
                              if matches_audio_language([lang], wanted)), language)
             video_id = variants.get(language, video_id)
             base = f"{self.base_url.rstrip('/')}/{language}"
-        source = VideoSource(base, not media_item.is_movie, media_item.id)
-        source.get_iframe(video_id)
+            if not tmdb_id:
+                try:
+                    tmdb_id = scraper.get_tmdb_id()
+                except Exception:
+                    tmdb_id = None
+            if tmdb_id and season is not None and episode is not None:
+                tmdb_data = {"id": tmdb_id, "s": int(season), "e": int(episode)}
+        else:
+            if not tmdb_id:
+                try:
+                    tmdb_id = GetSerieInfo(base, media_item.id, media_item.slug).get_tmdb_id()
+                except Exception:
+                    tmdb_id = None
+            if tmdb_id:
+                tmdb_data = {"id": tmdb_id}
+        source = VideoSource(base, not media_item.is_movie, media_item.id, tmdb_data=tmdb_data)
+        source.episode_id = video_id
+        if not tmdb_data or not ENABLE_VIXCLOUD_API_V2:
+            source.get_iframe(video_id)
         source.get_content()
         playlist = source.get_playlist()
         if not playlist:

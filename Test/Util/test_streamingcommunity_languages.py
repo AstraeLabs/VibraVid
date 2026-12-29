@@ -218,7 +218,7 @@ class StreamingCommunityLanguageTests(unittest.TestCase):
 
     def test_tmdb_player_resolution_preserves_english_catalog(self):
         pages = {"https://vixsrc.to/api/tv/1416/23/1?lang=en": {"src": "/tv/1416/23/1"}}
-        with patch.object(vixcloud, "create_client", side_effect=lambda headers: _Client(pages, headers)):
+        with patch.object(vixcloud, "create_client", side_effect=lambda headers, **_: _Client(pages, headers)):
             source = vixcloud.VideoSource("https://example.test/en", True, 42,
                                          tmdb_data={"id": 1416, "s": 23, "e": 1})
             source._resolve_tmdb_embed_url()
