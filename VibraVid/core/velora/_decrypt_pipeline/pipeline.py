@@ -346,8 +346,12 @@ class DecryptPipelineMixin(
                 stop_check=_stop,
             )
 
-        self._curl_fallback_pass(ctx, paths, net_segs)
+        # Token refresh first: with a manifest_refresh_fn the failed segments get a fresh
+        # signature right away, and the curl_cffi fallback below only mops up what is
+        # still broken (without a refresh_fn the token pass is a no-op, so the previous
+        # order is preserved for every other service).
         self._token_refresh_pass(ctx, paths, seg_url_refresh_fn)
+        self._curl_fallback_pass(ctx, paths, net_segs)
         return paths
 
     def _curl_fallback_pass(self, ctx: _SegmentDownloadContext, paths: list[Path], net_segs: list[dict]) -> None:
