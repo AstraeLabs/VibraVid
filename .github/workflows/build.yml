@@ -138,7 +138,9 @@ jobs:
     build-binaries:
         needs: prepare
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        continue-on-error: ${{ matrix.os == 'macos-26' }}
         strategy:
+            fail-fast: false
             matrix:
                 include:
                     - os: windows-2025
@@ -191,7 +193,7 @@ jobs:
             - name: Set up Python
               uses: actions/setup-python@v7
               with:
-                  python-version: "3.13"
+                  python-version: "3.15"
 
             - name: Install dependencies
               run: |

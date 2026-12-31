@@ -24,13 +24,17 @@ jobs:
           args: "check ."
 
   pytest:
-    name: Run pytest
+    name: Run pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install system tools
         # ffmpeg/ffprobe and mkvpropedit are used by the muxing/retag tests; the tests never download them (Test/conftest.py)

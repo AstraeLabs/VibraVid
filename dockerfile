@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # Install system dependencies
 # nodejs is required by SpotiFLAC's JavaScript provider extensions.
