@@ -68,6 +68,11 @@ def substitute(
 
 
 class CustomParser:
+    live_from_start: bool = False
+    quiet: bool = False
+    live_is_ended: bool = False
+    live_min_update_period: float = 2.0
+
     def __init__(
         self,
         url: str,
