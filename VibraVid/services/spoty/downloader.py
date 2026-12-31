@@ -9,9 +9,9 @@ from rich.console import Console
 
 from VibraVid.core.ui.tracker import context_tracker
 from VibraVid.services._base import Entries, print_download_header, site_constants
-from VibraVid.utils import start_message
 from VibraVid.setup import get_ffmpeg_path, get_ffprobe_path
 from VibraVid.setup.binary_paths import binary_paths
+from VibraVid.utils import start_message
 
 from .spotiflac import SpotiflacDownloader, _SharedBarProxy, _unique_dest_path, get_shared_bar, spotify_print
 
