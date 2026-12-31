@@ -7,7 +7,7 @@ name = "VibraVid"
 version = "1.5.6"
 description = "Media downloader and streaming utility with ARR integration, GUI support, and DRM handling"
 authors = [{ name = "AstraeLabs" }]
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.10,<3.16"
 dynamic = ["dependencies", "optional-dependencies"]
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }

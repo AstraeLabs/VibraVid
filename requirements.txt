@@ -22,4 +22,5 @@ jsonpickle
 pycountry
 ytmusicapi
 SpotiFLAC==5.0.6
+pydantic>=2.14; python_version >= "3.15"
 seleniumbase
