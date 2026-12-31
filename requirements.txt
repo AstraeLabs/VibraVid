@@ -1,5 +1,6 @@
 bs4
 requests
+httpx
 rich
 ttconv
 unidecode
@@ -20,3 +21,5 @@ pyyaml
 jsonpickle
 pycountry
 ytmusicapi
+SpotiFLAC==5.0.6
+seleniumbase

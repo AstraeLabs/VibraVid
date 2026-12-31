@@ -1,0 +1,176 @@
+{
+  "name": "amazon",
+  "displayName": "Amazon Music",
+  "version": "2.3.21",
+  "description": "Amazon Music metadata & download provider for Mornye. Browse tracks, albums, artists, playlists from Amazon Music links and search. Downloads lossless and Dolby Atmos audio.",
+  "type": [
+    "metadata_provider",
+    "download_provider"
+  ],
+  "minAppVersion": "4.9.1",
+  "requiredRuntimeFeatures": [
+    "signedSession@1",
+    "sessionGrant@1",
+    "preparedContext@1"
+  ],
+  "signedSession": {
+    "namespace": "zarz-v2",
+    "baseUrl": "https://api.zarz.moe/v2",
+    "appVersion": "amzn@2.3.12",
+    "platform": "extension",
+    "schemeLabel": "ZARZ-HMAC-V1",
+    "headerPrefix": "X-Zarz-",
+    "timeWindowSeconds": 300,
+    "endpoints": {
+      "bootstrap": "/bootstrap",
+      "challenge": "/challenge",
+      "exchange": "/session/exchange",
+      "refresh": "/session/refresh"
+    }
+  },
+  "permissions": {
+    "network": [
+      "na.mesk.skill.music.a2z.com",
+      "na.web.skill.music.a2z.com",
+      "music.amazon.com",
+      "music.amazon.co",
+      "music.amazon.de",
+      "music.amazon.co.uk",
+      "music.amazon.co.jp",
+      "music.amazon.fr",
+      "music.amazon.it",
+      "music.amazon.es",
+      "music.amazon.in",
+      "music.amazon.com.br",
+      "music.amazon.com.mx",
+      "music.amazon.com.au",
+      "m.media-amazon.com",
+      "api.zarz.moe",
+      "song.link",
+      "album.link",
+      "artist.link",
+      "odesli.co",
+      "www.odesli.co",
+      "odesli.io",
+      "api.deezer.com",
+      "open.spotify.com",
+      "songstats.com",
+      "*.cloudfront.net"
+    ],
+    "storage": true,
+    "file": true
+  },
+  "qualityOptions": [
+    {
+      "id": "best",
+      "label": "FLAC Best Available",
+      "description": "Best available quality (up to 24-bit/192kHz)",
+      "kind": "lossless"
+    },
+    {
+      "id": "opus",
+      "label": "Opus 320kbps",
+      "description": "High quality Opus audio at 320kbps",
+      "kind": "lossy"
+    },
+    {
+      "id": "eac3",
+      "label": "Dolby Digital Plus",
+      "description": "Dolby Digital Plus surround sound (E-AC-3)",
+      "kind": "spatial"
+    },
+    {
+      "id": "ac4",
+      "label": "Dolby Atmos (AC-4)",
+      "description": "Dolby Atmos immersive audio (AC-4, MP4 passthrough)",
+      "kind": "spatial"
+    }
+  ],
+  "searchBehavior": {
+    "enabled": true,
+    "placeholder": "Search Amazon Music...",
+    "icon": "amazon",
+    "thumbnailRatio": "square",
+    "filters": [
+      {
+        "id": "songs",
+        "label": "Songs"
+      },
+      {
+        "id": "albums",
+        "label": "Albums"
+      },
+      {
+        "id": "artists",
+        "label": "Artists"
+      },
+      {
+        "id": "playlists",
+        "label": "Playlists"
+      }
+    ]
+  },
+  "urlHandler": {
+    "enabled": true,
+    "patterns": [
+      "music.amazon.com",
+      "music.amazon.co",
+      "music.amazon.de",
+      "music.amazon.co.uk",
+      "music.amazon.co.jp",
+      "music.amazon.fr",
+      "music.amazon.it",
+      "music.amazon.es",
+      "music.amazon.in",
+      "music.amazon.com.br",
+      "music.amazon.com.mx",
+      "music.amazon.com.au"
+    ]
+  },
+  "capabilities": {
+    "homeFeed": true,
+    "homeFeedRegionSetting": "homeCountry",
+    "downloadFallbackTier": "hi_res",
+    "networkTimeoutSeconds": 15,
+    "requiresNativeContainerConversion": true,
+    "shareUrlTemplates": {
+      "album": "https://music.amazon.com/albums/{id}",
+      "artist": "https://music.amazon.com/artists/{id}"
+    }
+  },
+  "settings": [
+    {
+      "key": "homeCountry",
+      "label": "Home feed country",
+      "type": "select",
+      "default": "US",
+      "options": ["US", "GB", "JP", "DE", "FR", "IT", "ES", "IN", "BR", "MX", "AU"],
+      "description": "Country used for Home recommendations. Search and downloads keep their existing catalog. No VPN is required."
+    },
+    {
+      "key": "customEndpoint",
+      "label": "Custom download endpoint",
+      "type": "string",
+      "grantsNetwork": true,
+      "description": "Optional. Base URL of your own amazon-music compatible API server, e.g. https://music.example.com. It is tried before the default download API. A server on your home network also needs Allow Local Network Access turned on in the download settings."
+    },
+    {
+      "key": "customEndpointApiKey",
+      "label": "Custom endpoint session token",
+      "type": "string",
+      "secret": true,
+      "description": "The session JWT issued by your server's login page. Requires an HTTPS endpoint. With a token and an HTTP endpoint, downloads use the default API."
+    }
+  ],
+  "serviceHealth": [
+    {
+      "id": "zarz-api",
+      "label": "Zarz API",
+      "url": "https://api.zarz.moe/v2/health",
+      "method": "GET",
+      "timeoutMs": 4000,
+      "cacheTtlSeconds": 60,
+      "required": true
+    }
+  ]
+}

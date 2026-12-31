@@ -2,3 +2,9 @@ name: VibraVid CodeQL config
 
 paths-ignore:
   - Test
+  # Provider extensions are vendored from the SpotiFLAC project (they ship their
+  # own LICENSE/NOTICE) and are not maintained here: their URL host checks and
+  # Math.random usage trigger rules the upstream code does not target. Keeping
+  # them in the repo is required at runtime (SpotiFLAC loads them), so they are
+  # only excluded from analysis.
+  - VibraVid/services/spoty/extensions
