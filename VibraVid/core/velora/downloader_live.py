@@ -8,6 +8,7 @@ from pathlib import Path
 from VibraVid.core.decryptor import Decryptor
 from VibraVid.core.downloader.util.live_switches import tfdt_rebase_allowed
 from VibraVid.core.manifest._utils import calc_base_url
+from VibraVid.core.manifest.custom import CustomParser, is_custom_manifest
 from VibraVid.core.manifest.mpd import DashParser
 from VibraVid.core.muxing.helper.video import binary_merge_segments
 from VibraVid.core.ui.bar_manager import console
@@ -614,7 +615,9 @@ class LiveDownloadMixin:
         continuity = FragmentContinuity()
 
         _decryptor = None
-        if live_decryption and self.key:
+        if live_decryption and self.key and not (
+            stream.type == "subtitle" and str(getattr(stream, "codecs", "") or "").lower() in ("vtt", "webvtt", "ttml", "srt")
+        ):
             try:
                 _decryptor = Decryptor()
                 logger.info(f"Live DASH: CENC live-decrypt enabled for {stream.type}")
@@ -692,7 +695,7 @@ class LiveDownloadMixin:
             nonlocal merger, merge_out, mux_send, merge_init_clear
             if merger is None:
                 ext = detect_seg_ext(url, default="mp4")
-                merge_out = self.output_dir / self._out_filename(stream, "mp4" if ext == "m4s" else ext)
+                merge_out = self.output_dir / self._out_filename(stream, "mp4" if ext in ("m4s", "cmfv", "cmfa") else ext)
                 merger = _LiveMerger(merge_out, merge_order)
                 if init_path is not None and init_path.exists():
                     merge_order.append(0)
@@ -718,17 +721,32 @@ class LiveDownloadMixin:
         def _fetch_and_parse_mpd() -> tuple[list | None, float, bool]:
             nonlocal min_update_period, manifest_has_ads
             try:
-                # quiet=True: the live loop re-parses the MPD every few seconds;
-                # without it the full stream list is re-logged on every poll.
-                parser = DashParser(mpd_url, headers=headers, quiet=True)
-                if not parser.fetch_manifest():
-                    return None, min_update_period, False
+                custom_content = getattr(self, "manifest_content", None)
+                if custom_content and is_custom_manifest(custom_content):
+                    parser = CustomParser(
+                        mpd_url,
+                        headers=headers,
+                        content=custom_content,
+                        live_from_start=bool(getattr(self, "live_from_start", False)),
+                        quiet=True,
+                    )
+                    if not parser.fetch_manifest():
+                        return None, min_update_period, False
+                    streams = parser.parse_streams()
+                    upd_period = parser.live_min_update_period
+                    is_static = parser.live_is_ended
+                else:
+                    # quiet=True: the live loop re-parses the MPD every few seconds;
+                    # without it the full stream list is re-logged on every poll.
+                    parser = DashParser(mpd_url, headers=headers, quiet=True)
+                    if not parser.fetch_manifest():
+                        return None, min_update_period, False
 
-                streams = parser.parse_streams()
-                manifest_has_ads = bool(getattr(parser, "ad_periods_skipped", 0))
-                meta = parser.live_meta
-                upd_period = meta["min_update_period"]
-                is_static = meta["is_ended"]
+                    streams = parser.parse_streams()
+                    manifest_has_ads = bool(getattr(parser, "ad_periods_skipped", 0))
+                    meta = parser.live_meta
+                    upd_period = meta["min_update_period"]
+                    is_static = meta["is_ended"]
 
                 for s in streams:
                     if s.type == stream.type and s.id == stream.id:

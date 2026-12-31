@@ -1,6 +1,7 @@
 # 11.12.26
 
 import math
+from datetime import datetime, timezone
 
 from .tracks import VIDEO_ID, Source, Track
 
@@ -53,7 +54,30 @@ def _audio_attributes(track: Track, name: str, default: bool) -> list[str]:
 
 
 def media_playlist(track: Track) -> str:
-    """Every segment of a track, so the player can jump anywhere."""
+    """Every segment of a track (or the current sliding window for a live track)."""
+    if track.is_live:
+        first_seq, entries, is_ended = track.live_window()
+        target = max(1, math.ceil(max((p.seconds for _, p in entries), default=2.0)))
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:7",
+            f"#EXT-X-TARGETDURATION:{target}",
+            f"#EXT-X-MEDIA-SEQUENCE:{first_seq}",
+            "#EXT-X-INDEPENDENT-SEGMENTS",
+        ]
+        if track.init is not None:
+            lines.append(f'#EXT-X-MAP:URI="{track.id}/{INIT_NAME}"')
+        tmpl = track.live_template or {}
+        if entries and "availability_start" in tmpl and "start" in tmpl and "duration" in tmpl:
+            pdt_ts = float(tmpl["availability_start"]) + (first_seq - int(tmpl["start"])) * float(tmpl["duration"])
+            pdt_iso = datetime.fromtimestamp(pdt_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+            lines.append(f"#EXT-X-PROGRAM-DATE-TIME:{pdt_iso}")
+        for seg_num, piece in entries:
+            lines += [f"#EXTINF:{piece.seconds:.6f},", f"{track.id}/{seg_num}.{track.extension}"]
+        if is_ended:
+            lines.append("#EXT-X-ENDLIST")
+        return "\n".join(lines) + "\n"
+
     lines = [
         "#EXTM3U",
         "#EXT-X-VERSION:7",

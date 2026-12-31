@@ -1,10 +1,13 @@
 # 11.12.26
 
 import logging
+import math
+import time
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
 from VibraVid.core.decryptor import Decryptor
+from VibraVid.core.manifest.custom import substitute
 from VibraVid.core.velora.util._dash import read_sidx_index
 from VibraVid.utils import config_manager
 from VibraVid.utils.http_client import create_client, get_proxy_url
@@ -46,6 +49,65 @@ class Track:
     height: int = 0
     channels: str = ""
     decrypt: bool = False
+    live_template: dict | None = None
+
+    @property
+    def is_live(self) -> bool:
+        return bool(self.live_template)
+
+    def live_window(self, now: float | None = None) -> tuple[int, list[tuple[int, Piece]], bool]:
+        """Current sliding live window ``(first_seq, [(seg_num, Piece), ...], is_ended)``."""
+        tmpl = self.live_template
+        if not tmpl:
+            return 0, list(enumerate(self.pieces)), True
+        now = time.time() if now is None else float(now)
+        dur = float(tmpl["duration"])
+        avail = float(tmpl["availability_start"])
+        tmpl_start = int(tmpl["start"])
+        event_start = tmpl.get("event_start")
+        event_end = tmpl.get("event_end")
+        window_seconds = float(tmpl.get("window_seconds") or 30.0)
+        rep_id = str(tmpl.get("representation_id") or self.id)
+
+        is_ended = False
+        live_edge = tmpl_start + math.floor((now - avail - 2 * dur) / dur)
+        if event_end is not None and now >= float(event_end):
+            live_edge = tmpl_start + math.floor((float(event_end) - avail) / dur)
+            is_ended = True
+
+        event_first = (
+            max(tmpl_start, tmpl_start + math.floor((float(event_start) - avail) / dur))
+            if event_start is not None
+            else tmpl_start
+        )
+        window_segs = max(6, min(int(window_seconds / dur), 15))
+        first = max(event_first, live_edge - window_segs + 1)
+        if live_edge < first:
+            first = live_edge
+
+        entries = [
+            (
+                seg_num,
+                Piece(
+                    url=substitute(tmpl["template"], number=seg_num, representation_id=rep_id),
+                    seconds=dur,
+                ),
+            )
+            for seg_num in range(first, live_edge + 1)
+        ]
+        return first, entries, is_ended
+
+    def live_piece(self, seg_num: int) -> Piece:
+        """Resolve a single live segment number from ``live_template``."""
+        tmpl = self.live_template
+        if not tmpl or seg_num < int(tmpl["start"]):
+            raise RestreamError("unknown segment", 404)
+        dur = float(tmpl["duration"])
+        rep_id = str(tmpl.get("representation_id") or self.id)
+        return Piece(
+            url=substitute(tmpl["template"], number=seg_num, representation_id=rep_id),
+            seconds=dur,
+        )
 
     @property
     def keys(self) -> list[str]:
@@ -95,7 +157,7 @@ def collect_tracks(media_downloader) -> Source:
 
     if video is None:
         raise RestreamError("No video track to stream in this title", 422)
-    if any(s.is_live for s in (video, *audios)):
+    if any(s.is_live and not getattr(s, "live_template", None) for s in (video, *audios)):
         raise RestreamError("Live channels cannot be added to Jellyfin", 422)
     protected = {id(stream) for stream in (video, *audios) if protection.check_stream(stream)}
     if not audios and (media_downloader.manifest_type == "DASH" or any(s.type == "audio" and s.selected for s in streams)):
@@ -160,6 +222,7 @@ def _build_track(media_downloader, stream, track_id: str, headers: dict, protect
         height=int(stream.height or 0),
         channels=str(stream.channels or ""),
         decrypt=protected,
+        live_template=getattr(stream, "live_template", None),
     )
 
 

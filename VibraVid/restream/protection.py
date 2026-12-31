@@ -30,13 +30,28 @@ def _systems(drm) -> set[str]:
     return {name for name in (*getattr(drm, "_drm_types", []), getattr(drm, "drm_type", None)) if name}
 
 
+def _has_fairplay_cdm() -> bool:
+    """True when a FairPlay CDM (remote or local) is configured for the active service."""
+    try:
+        from VibraVid.core.ui.tracker import context_tracker
+        from VibraVid.setup.device_install import resolve_cdm
+
+        site = getattr(context_tracker, "site_name", None) or None
+        if not site:
+            return False
+        chosen = resolve_cdm(site, None)
+        return bool(chosen.fairplay_remote or chosen.fairplay_local)
+    except Exception:
+        return False
+
+
 def check_stream(stream) -> bool:
     """A selected track, from what the manifest says about it: True when it is protected and VibraVid will decrypt it."""
     drm = getattr(stream, "drm", None)
     if drm is None or not drm.is_encrypted():
         return False
     systems = _systems(drm)
-    if DRMType.FAIRPLAY in systems and not systems & DECRYPTABLE_SYSTEMS:
+    if DRMType.FAIRPLAY in systems and not systems & DECRYPTABLE_SYSTEMS and not _has_fairplay_cdm():
         raise ProtectedError(f"The {track_label(stream)} track", "FairPlay", NO_CDM)
     return True
 
@@ -57,7 +72,7 @@ def check_segments(stream, segments: list[dict]) -> bool:
             continue
         if not method.startswith(SAMPLE_METHODS):
             raise ProtectedError(what, method or "DRM")
-        if key_url.startswith(FAIRPLAY_KEYS) and not systems & DECRYPTABLE_SYSTEMS:
+        if key_url.startswith(FAIRPLAY_KEYS) and not systems & DECRYPTABLE_SYSTEMS and not _has_fairplay_cdm():
             raise ProtectedError(what, "FairPlay", NO_CDM)
         if not has_init:
             raise ProtectedError(what, method, TS_SEGMENTS)

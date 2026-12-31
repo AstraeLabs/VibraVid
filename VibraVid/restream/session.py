@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -133,6 +134,8 @@ class StreamSession:
         self._inits: dict[str, Path] = {}
         self._clear_inits: dict[str, bytes] = {}
         self._checked: set[str] = set()
+        self._live_cache: OrderedDict[tuple[str, int], bytes] = OrderedDict()
+        self._live_cache_lock = threading.Lock()
         self._closed = False  # a request still running after close() makes no new decryptor or folder
 
     def source(self) -> Source:
@@ -209,17 +212,35 @@ class StreamSession:
 
     def segment(self, track_id: str, index: int | None) -> bytes:
         """Bytes of a segment (the init of the track when *index* is None): decrypted when the track is protected, still encrypted with AES-128 when the player decrypts it."""
-        if not self.source().track(track_id).decrypt:
-            return self._raw_segment(track_id, index)
-        try:
-            if index is None:
-                return self._clear_init(track_id)  # asks the site only the first time
-            return self._decrypt(track_id, index, self._raw_segment(track_id, index))
-        except OSError as exc:  # the folder went with close(), or the disk is full
-            if self._closed:
-                raise RestreamError(CHANGED, 410) from exc
-            logger.warning(f"restream: the temporary folder of {self.item.title!r} could not be used: {exc}", exc_info=True)
-            raise RestreamError(NO_WORK_FOLDER, 500) from exc
+        track = self.source().track(track_id)
+        cache_key = (track_id, index) if (track.is_live and index is not None) else None
+        if cache_key is not None:
+            with self._live_cache_lock:
+                cached = self._live_cache.get(cache_key)
+                if cached is not None:
+                    self._live_cache.move_to_end(cache_key)
+                    return cached
+
+        if not track.decrypt:
+            data = self._raw_segment(track_id, index)
+        else:
+            try:
+                if index is None:
+                    return self._clear_init(track_id)  # asks the site only the first time
+                data = self._decrypt(track_id, index, self._raw_segment(track_id, index))
+            except OSError as exc:  # the folder went with close(), or the disk is full
+                if self._closed:
+                    raise RestreamError(CHANGED, 410) from exc
+                logger.warning(f"restream: the temporary folder of {self.item.title!r} could not be used: {exc}", exc_info=True)
+                raise RestreamError(NO_WORK_FOLDER, 500) from exc
+
+        if cache_key is not None:
+            with self._live_cache_lock:
+                self._live_cache[cache_key] = data
+                self._live_cache.move_to_end(cache_key)
+                while len(self._live_cache) > 48:
+                    self._live_cache.popitem(last=False)
+        return data
 
     def _raw_segment(self, track_id: str, index: int | None) -> bytes:
         """The bytes the site gives for a segment, as they are."""
@@ -230,6 +251,8 @@ class StreamSession:
                 if track.init is None:
                     raise RestreamError("unknown segment", 404)
                 return track.init
+            if track.is_live:
+                return track.live_piece(index)
             if index >= len(track.pieces):
                 raise RestreamError("unknown segment", 404)
             return track.pieces[index]
@@ -371,6 +394,8 @@ class StreamSession:
             folder, self._folder = self._folder, None
             self._inits.clear()
             self._clear_inits.clear()
+        with self._live_cache_lock:
+            self._live_cache.clear()
         if decryptor is not None:
             decryptor.close_flux_daemon()
         if folder is not None:

@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -67,13 +68,25 @@ def substitute(
 
 
 class CustomParser:
-    def __init__(self, url: str, headers: dict[str, str] | None = None, content: str | None = None):
+    def __init__(
+        self,
+        url: str,
+        headers: dict[str, str] | None = None,
+        content: str | None = None,
+        *,
+        live_from_start: bool = False,
+        quiet: bool = False,
+    ):
         self.url = url
         self.headers = headers or {}
         self._injected = content
         self.raw_content: str | None = content
         self._data: dict[str, Any] | None = None
         self._base_url = calc_base_url(url) if "://" in (url or "") else ""
+        self.live_from_start = live_from_start
+        self.quiet = quiet
+        self.live_is_ended = False
+        self.live_min_update_period = 2.0
 
     @staticmethod
     def _local_path(url: str) -> Path:
@@ -123,7 +136,8 @@ class CustomParser:
             logger.error("CustomParser: missing or empty 'tracks'")
             return False
 
-        logger.info(f"CustomParser: loaded manifest with {len(tracks)} track(s), base_url={self._base_url!r}")
+        if not self.quiet:
+            logger.info(f"CustomParser: loaded manifest with {len(tracks)} track(s), base_url={self._base_url!r}")
         return True
 
     def save_raw(self, directory: Path) -> Path:
@@ -236,7 +250,8 @@ class CustomParser:
         except Exception:
             track_kids = []
         kid_suffix = f" kid={track_kids[0]}" if track_kids else ""
-        logger.info(f"CustomParser: track {s.id} [{stype}] {s.resolution or s.language}{profile_suffix}{kid_suffix} — {len(media)} segment(s), init={'yes' if init_seg else 'no'}")
+        if not self.quiet:
+            logger.info(f"CustomParser: track {s.id} [{stype}] {s.resolution or s.language}{profile_suffix}{kid_suffix} — {len(media)} segment(s), init={'yes' if init_seg else 'no'}")
         return s
 
     def _abs(self, ref: str) -> str:
@@ -349,6 +364,9 @@ class CustomParser:
         template = str(spec["template"])
         is_time = "$Time" in template
 
+        if spec.get("live"):
+            return self._mode_live_template(spec, stream, start_number)
+
         start = float(spec.get("start") or 0)
         step = float(spec.get("step") or spec.get("duration") or (0.0 if is_time else 1.0))
         count = spec.get("count")
@@ -399,6 +417,67 @@ class CustomParser:
         logger.debug(
             f"CustomParser: template expanded to {count} segment(s) [{'time' if is_time else 'number'} mode, step={step}]"
         )
+        return segments
+
+    def _mode_live_template(self, spec: dict[str, Any], stream: Stream, start_number: int) -> list[Segment]:
+        """Clock-driven live $Number$ segment template (e.g. Netflix live CMAF)."""
+        template = str(spec["template"])
+        seg_duration = float(spec.get("duration") or spec.get("step") or 2.0)
+        if seg_duration <= 0:
+            raise ValueError("live template needs positive 'duration'/'step'")
+
+        availability_start = float(spec["availability_start"])
+        tmpl_start = int(spec.get("start") or 0)
+        event_start = spec.get("event_start")
+        event_end = spec.get("event_end")
+        window_seconds = float(spec.get("window_seconds") or 30.0)
+
+        stream.is_live = True
+        stream.live_template = {
+            "template": self._abs(template),
+            "start": tmpl_start,
+            "duration": seg_duration,
+            "availability_start": availability_start,
+            "event_start": float(event_start) if event_start is not None else None,
+            "event_end": float(event_end) if event_end is not None else None,
+            "window_seconds": window_seconds,
+            "representation_id": stream.id,
+        }
+        self.live_min_update_period = max(1.0, seg_duration)
+
+        now = time.time()
+        live_edge = tmpl_start + math.floor((now - availability_start - seg_duration) / seg_duration)
+        if event_end is not None and now >= float(event_end):
+            live_edge = tmpl_start + math.floor((float(event_end) - availability_start) / seg_duration)
+            self.live_is_ended = True
+
+        event_first = (
+            tmpl_start + math.floor((float(event_start) - availability_start) / seg_duration)
+            if event_start is not None
+            else tmpl_start
+        )
+        event_first = max(tmpl_start, event_first)
+
+        if self.live_from_start:
+            first = event_first
+        else:
+            tail_segs = max(4, min(int(window_seconds / seg_duration), 8))
+            first = max(event_first, live_edge - tail_segs)
+
+        if live_edge < first:
+            first = live_edge
+
+        segments: list[Segment] = []
+        for i, seg_num in enumerate(range(first, live_edge + 1)):
+            url = substitute(template, number=seg_num, representation_id=stream.id)
+            segments.append(
+                Segment(
+                    url=self._abs(url),
+                    number=start_number + i,
+                    seg_type="media",
+                    duration=seg_duration,
+                )
+            )
         return segments
 
     def _mode_ranges(self, spec: dict[str, Any], start_number: int) -> list[Segment]:

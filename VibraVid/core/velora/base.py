@@ -255,7 +255,12 @@ class BaseMediaDownloader:
         elif effective == "ism":
             parser = ISMParser(self.url, self.headers, content=content)
         elif effective == "custom":
-            parser = CustomParser(self.url, self.headers, content=content)
+            parser = CustomParser(
+                self.url,
+                self.headers,
+                content=content,
+                live_from_start=bool(getattr(self, "live_from_start", False)),
+            )
         else:
             parser = HLSParser(self.url, self.headers, content=content, has_drm=self.has_drm)
 
