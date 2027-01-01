@@ -7,7 +7,7 @@ for the fields.
 
 ```toml
 [DRM.vault.default]
-url = "https://drm-db.dev"
+url = "https://drm-db.server66.workers.dev"
 token = ""
 track_downloads = true
 
@@ -16,13 +16,29 @@ url = "https://drm.example.com"
 token = "..."
 protocol = "custom"
 
-[DRM.vault.public]
+[DRM.vault.api_vault]
 url = "https://vault.example.org"
 token = "..."
+protocol = "api"
+
+[DRM.vault.json_vault]
+url = "https://drm.example.org/vault"
+token = "..."
+protocol = "json"
+
+[DRM.vault.query_vault]
+url = "https://keys.example.net/vault"
+username = "user"
+password = "..."
+protocol = "query"
 ```
 
 `protocol` is optional: without it VibraVid detects it once and caches it in
 `.cache/services/vault/universal_<name>.json`.
+
+The built-in default vault (`claudio`, `https://drm-db.server66.workers.dev`) also exposes:
+- `https://drm-db.server66.workers.dev/v1` (`protocol = "api"`)
+- `https://drm-db.server66.workers.dev/v2` (`protocol = "json"`, JSON-RPC `GetServices` / `GetKey` / `GetKeys` / `InsertKey`)
 
 ## A new protocol
 

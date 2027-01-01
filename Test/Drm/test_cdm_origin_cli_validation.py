@@ -149,7 +149,7 @@ def test_remote_cdm_prints_one_load_line_with_the_reason(monkeypatch):
     with pytest.raises(RuntimeError, match="stop after"):
         widevine._get_widevine_keys([], "https://license.test", None, {"device_name": "L3"}, cdm_origin="login.toml 'mysite'")
 
-    assert [line for line in printed if "[+]" in line] == [r"[green]\[+][/green] [cyan]remote L3 [white]| [dim]why: login.toml 'mysite'"]
+    assert [line for line in printed if "remote L3" in line] == [r"[green]\[+][/green] [bold cyan]remote L3[/] [dim]· (login.toml 'mysite')[/]"]
     assert not any("chosen by" in line or "Using remote" in line for line in printed)
 
 
@@ -164,8 +164,8 @@ def test_local_device_prints_only_the_file_name_not_the_path(monkeypatch):
     with pytest.raises(RuntimeError, match="stop after"):
         widevine._get_widevine_keys([], "https://license.test", "C:/binary/wvd/phone_l3.wvd", None, cdm_origin="search")
 
-    loads = [line for line in printed if "[+]" in line]
-    assert loads == [r"[green]\[+][/green] [cyan]phone_l3.wvd [white]| [dim]why: search"]
+    loads = [line for line in printed if "phone_l3.wvd" in line]
+    assert loads == [r"[green]\[+][/green] [bold cyan]phone_l3.wvd[/] [dim]· (search)[/]"]
     assert "binary" not in loads[0] and "Security" not in loads[0]
 
 
@@ -182,9 +182,9 @@ def test_load_line_without_a_reason_and_with_square_brackets():
         return out.getvalue().strip()
 
     assert render(cdm_load_line("phone_l3.wvd")) == "[+] phone_l3.wvd"
-    assert render(cdm_load_line("phone_l3.wvd", "config.toml [DRM]")) == "[+] phone_l3.wvd | why: config.toml [DRM]"
-    assert render(cdm_load_line("phone_l3.wvd", "search", ("SysID", 22594))) == "[+] phone_l3.wvd | SysID: 22594 | why: search"
-    assert render(cdm_load_line("phone_l3.wvd", None, ("SysID", 22594))) == "[+] phone_l3.wvd | SysID: 22594"
+    assert render(cdm_load_line("phone_l3.wvd", "config.toml [DRM]")) == "[+] phone_l3.wvd · (config.toml [DRM])"
+    assert render(cdm_load_line("phone_l3.wvd", "search", ("SysID", 22594))) == "[+] phone_l3.wvd · SysID: 22594 · (search)"
+    assert render(cdm_load_line("phone_l3.wvd", None, ("SysID", 22594))) == "[+] phone_l3.wvd · SysID: 22594"
 
 
 def test_widevine_line_keeps_the_system_id(monkeypatch):
@@ -199,7 +199,7 @@ def test_widevine_line_keeps_the_system_id(monkeypatch):
     with pytest.raises(RuntimeError, match="stop after"):
         widevine._get_widevine_keys([], "https://license.test", "C:/binary/wvd/phone_l3.wvd", None, cdm_origin="search")
 
-    assert [line for line in printed if "[+]" in line] == [r"[green]\[+][/green] [cyan]phone_l3.wvd [white]| [cyan]SysID: [red]22594 [white]| [dim]why: search"]
+    assert [line for line in printed if "phone_l3.wvd" in line] == [r"[green]\[+][/green] [bold cyan]phone_l3.wvd[/] [dim]·[/] [bold yellow]L3[/] [dim]· (search)[/]"]
 
 
 def test_playready_line_keeps_the_model(monkeypatch):
@@ -211,12 +211,12 @@ def test_playready_line_keeps_the_model(monkeypatch):
     printed = _record_prints(monkeypatch, playready)
     monkeypatch.setattr(Device, "load", classmethod(lambda cls, path: object()))
     monkeypatch.setattr(Cdm, "from_device", classmethod(lambda cls, device: StopCdm()))
-    monkeypatch.setattr(playready, "read_device_prd", lambda path: {"manufacturer": "TPV", "model": "AOC", "model_number": "50U6185"})
+    monkeypatch.setattr(playready, "read_device_prd", lambda path: {"manufacturer": "TPV", "model": "AOC", "model_number": "50U6185", "security_level": 3000})
 
     with pytest.raises(RuntimeError, match="stop after"):
         playready._get_playready_keys_local_cdm([], "https://license.test", "C:/binary/prd/tv_sl3000.prd", None, cdm_origin="login.toml 'mysite'")
 
-    assert [line for line in printed if "[+]" in line] == [r"[green]\[+][/green] [cyan]tv_sl3000.prd [white]| [cyan]Model: [red]TPV AOC 50U6185 [white]| [dim]why: login.toml 'mysite'"]
+    assert [line for line in printed if "tv_sl3000.prd" in line] == [r"[green]\[+][/green] [bold cyan]tv_sl3000.prd[/] [dim]·[/] [bold yellow]SL3000[/] [dim]· (login.toml 'mysite')[/]"]
 
 
 def test_unreadable_device_still_prints_the_file_name_and_the_reason(monkeypatch):
@@ -236,4 +236,4 @@ def test_unreadable_device_still_prints_the_file_name_and_the_reason(monkeypatch
     with pytest.raises(RuntimeError, match="stop after"):
         playready._get_playready_keys_local_cdm([], "https://license.test", "C:/binary/prd/bad.prd", None, cdm_origin="search")
 
-    assert [line for line in printed if "[+]" in line] == [r"[green]\[+][/green] [cyan]bad.prd [white]| [dim]why: search"]
+    assert [line for line in printed if "bad.prd" in line] == [r"[green]\[+][/green] [bold cyan]bad.prd[/] [dim]· (search)[/]"]

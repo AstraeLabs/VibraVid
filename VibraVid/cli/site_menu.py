@@ -7,10 +7,11 @@ from rich.text import Text
 from VibraVid.utils.system.keyboard import get_key
 
 GLOBAL_KEY = "global"
-GLOBAL_LABEL = "(global) Global"
+GLOBAL_LABEL = "Global (global)"
 DEFAULT_KEY = "0"
 COLUMNS = 4
-CELL_GAP = 2
+CELL_GAP = 3
+LEFT_PAD = " "
 BACKSPACE_KEYS = ("\x08", "\x7f")
 CANCEL_KEYS = ("ESC", "\x03")
 
@@ -25,32 +26,57 @@ class SiteMenu:
 
     def run(self) -> str:
         typed = ""
-        with Live(self._render(typed), console=self.console, auto_refresh=False, vertical_overflow="visible") as live:
+        cursor: int | None = None
+        with Live(self._render(typed, cursor=cursor), console=self.console, auto_refresh=False, vertical_overflow="visible") as live:
             while True:
                 key = get_key()
                 if key == "ENTER":
-                    selection = self._selection(typed)
+                    selection = self._selection(typed, cursor)
                     if selection is not None:
-                        live.update(self._render(typed, active=False), refresh=True)
+                        live.update(self._render(typed, active=False, cursor=cursor), refresh=True)
                         return selection
                 elif key in CANCEL_KEYS:
-                    live.update(self._render(typed, active=False), refresh=True)
+                    live.update(self._render(typed, active=False, cursor=cursor), refresh=True)
                     raise KeyboardInterrupt
+                elif key in ("LEFT", "RIGHT", "UP", "DOWN"):
+                    cursor = self._move_cursor(typed, cursor, key)
                 elif key in BACKSPACE_KEYS:
                     typed = typed[:-1]
+                    cursor = None
                 elif key == "SPACE":
                     typed += " "
+                    cursor = None
                 elif isinstance(key, str) and len(key) == 1 and key.isprintable():
                     typed += key
-                live.update(self._render(typed), refresh=True)
+                    cursor = None
+                live.update(self._render(typed, cursor=cursor), refresh=True)
 
-    def _selection(self, typed: str) -> str | None:
-        """The site Enter picks for ``typed``: the default for an empty line, the exact index, else the first match; None if nothing matches."""
+    def _move_cursor(self, typed: str, cursor: int | None, direction: str) -> int | None:
+        keys = self._matches(typed)
+        if not keys:
+            return None
+        base = 0 if cursor is None else max(0, min(cursor, len(keys) - 1))
+        if direction == "RIGHT":
+            return (base + 1) % len(keys)
+        if direction == "LEFT":
+            return (base - 1) % len(keys)
+        cols = self._columns()
+        if direction == "DOWN":
+            return base + cols if base + cols < len(keys) else base
+        if direction == "UP":
+            return base - cols if base - cols >= 0 else base
+        return base
+
+    def _selection(self, typed: str, cursor: int | None = None) -> str | None:
+        """The site Enter picks for ``typed``: the cursor item when navigated with arrows, the default for an empty line, the exact index, else the first match; None if nothing matches."""
+        keys = self._matches(typed)
+        if cursor is not None and 0 <= cursor < len(keys):
+            return keys[cursor]
+
         text = typed.strip().lower()
         if not text:
             return DEFAULT_KEY
 
-        keys = self._matches(text)
         if text in keys:
             return text
         return keys[0] if keys else None
@@ -66,72 +92,85 @@ class SiteMenu:
             keys.append(GLOBAL_KEY)
         return keys
 
+    def _cell_width(self) -> int:
+        # "▎" + " " + " 0" (2) + " " + name_width
+        return 5 + self.name_width
+
+    def _columns(self) -> int:
+        cell_width = self._cell_width()
+        usable = max(cell_width, self.console.width - len(LEFT_PAD))
+        return max(1, min(COLUMNS, (usable + CELL_GAP) // (cell_width + CELL_GAP)))
+
+    def _divider(self) -> Text:
+        cols = self._columns()
+        width = min(self.console.width - len(LEFT_PAD), cols * self._cell_width() + (cols - 1) * CELL_GAP)
+        return Text(LEFT_PAD + "─" * max(1, width), style="dim")
+
     def _legend(self) -> Text:
         counts: dict[str, int] = {}
         for _, cat in self.choice_labels.values():
             counts[cat] = counts.get(cat, 0) + 1
 
-        legend = Text("  Category: ", style="bold bright_white")
+        legend = Text(LEFT_PAD)
         for index, (cat, color) in enumerate(self.category_colors.items()):
             if index:
-                legend.append("  ")
+                legend.append("   ")
+            legend.append("● ", style=color)
             legend.append(self.category_labels.get(cat, cat.capitalize()), style=f"bold {color}")
-            legend.append(f" ({counts.get(cat, 0)})", style="dim bright_white")
+            legend.append(f" ({counts.get(cat, 0)})", style="dim")
         return legend
 
-    def _grid(self, typed: str) -> Text:
+    def _grid(self, typed: str, cursor: int | None = None) -> Text:
         keys = self._matches(typed)
         if not keys:
-            return Text("  no match", style="dim")
+            return Text(f"{LEFT_PAD}no match", style="dim")
 
-        first = keys[0] if typed.strip() else None
-        cells: list[tuple[Text, Text, Text]] = []
-        border_width = self.name_width + 6
+        if cursor is not None and 0 <= cursor < len(keys):
+            selected_key = keys[cursor]
+        else:
+            selected_key = keys[0] if typed.strip() else None
+
+        cells: list[Text] = []
         for key in keys:
             if key == GLOBAL_KEY:
                 color = "magenta"
-                name = Text.assemble(("(global) ", "bright_magenta"), ("Global", "bold bright_magenta"))
-                name.align("center", border_width - 2)
-                index = ""
+                idx_text = Text(" ✦", style="bold bright_magenta")
+                name = Text.assemble(("Global", "bold bright_magenta"), (" (global)", "dim magenta"))
+                if len(name) < self.name_width:
+                    name.append(" " * (self.name_width - len(name)))
             else:
                 name_value, cat = self.choice_labels[key]
                 color = self.category_colors.get(cat, "white")
-                name = Text(name_value.ljust(self.name_width), style="bold bright_white")
-                index = f"{key:>2}:"
+                idx_text = Text(f"{key:>2}", style=f"bold {color}")
+                name = Text(name_value.ljust(self.name_width), style="bright_white")
 
-            border_style = f"bold {color}"
-            top = Text("┌" + "─" * border_width + "┐", style=border_style)
-            middle = Text("│ ", style=border_style)
-            if index:
-                middle.append(index, style=f"bold {color}")
-                middle.append(" ")
-            if key == first:
+            if key == selected_key:
                 name.stylize("on #30343b")
-            middle.append_text(name)
-            middle.append(" │", style=border_style)
-            bottom = Text("└" + "─" * border_width + "┘", style=border_style)
-            cells.append((top, middle, bottom))
 
-        columns = max(1, min(COLUMNS, (self.console.width + CELL_GAP) // (border_width + 2 + CELL_GAP)))
-        rows = []
-        for start in range(0, len(cells), columns):
-            row = cells[start : start + columns]
-            rows.extend(
-                Text(" " * CELL_GAP).join(cell[line] for cell in row)
-                for line in range(3)
-            )
+            cell = Text("▎ ", style=color)
+            cell.append_text(idx_text)
+            cell.append(" ")
+            cell.append_text(name)
+            cells.append(cell)
+
+        columns = self._columns()
+        rows = [
+            Text(LEFT_PAD) + Text(" " * CELL_GAP).join(cells[start : start + columns])
+            for start in range(0, len(cells), columns)
+        ]
         return Text("\n").join(rows)
 
-    def _render(self, typed: str, active: bool = True) -> Group:
+    def _render(self, typed: str, active: bool = True, cursor: int | None = None) -> Group:
         default_category = self.choice_labels.get(DEFAULT_KEY, ("", ""))[1]
         default_color = self.category_colors.get(default_category, "bright_white")
         prompt = Text.assemble(
-            ("Insert site index", "bold bright_white"),
-            ("  (number or name) ", "dim"),
+            (LEFT_PAD, ""),
+            ("Select site", "bold bright_white"),
+            (" (number or name) ", "dim"),
             (f"[{DEFAULT_KEY}]", f"bold {default_color}"),
             (": ", "dim"),
             (typed, "bold bright_white"),
         )
         if active:
             prompt.append(" ", style="reverse")
-        return Group(Text(), self._legend(), Text(), self._grid(typed), Text(), prompt)
+        return Group(self._legend(), self._divider(), self._grid(typed, cursor=cursor), Text(), prompt)

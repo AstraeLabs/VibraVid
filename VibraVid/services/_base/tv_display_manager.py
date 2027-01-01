@@ -620,12 +620,13 @@ def validate_selection(list_season_select: list[int], available_seasons: list[in
             list_season_select = list(map(int, input_seasons.split(",")))
 
 
-def display_seasons_list(seasons_manager) -> str:
+def display_seasons_list(seasons_manager, header: str | None = None) -> str:
     """
     Display seasons list and handle user input.
 
     Parameters:
         - seasons_manager: Manager object containing seasons information.
+        - header: Optional Rich-markup title shown above the table (right-aligned).
 
     Returns:
         last_command (str): Last command entered by the user.
@@ -635,6 +636,7 @@ def display_seasons_list(seasons_manager) -> str:
 
     # Set up table for displaying seasons
     table_show_manager = TVShowManager()
+    table_show_manager.header = header
 
     # Check if 'type', 'id' or 'extra' attributes exist in seasons
     try:
@@ -684,7 +686,7 @@ def display_seasons_list(seasons_manager) -> str:
     return last_command
 
 
-def display_episodes_list(episodes_manager) -> str:
+def display_episodes_list(episodes_manager, header: str | None = None) -> str:
     """
     Display episodes list and handle user input.
 
@@ -693,6 +695,7 @@ def display_episodes_list(episodes_manager) -> str:
     """
     # Set up table for displaying episodes
     table_show_manager = TVShowManager()
+    table_show_manager.header = header
 
     def _field(media, key):
         return media.get(key) if isinstance(media, dict) else getattr(media, key, None)

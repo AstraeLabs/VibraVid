@@ -184,7 +184,7 @@ async def test_top_bar_shows_the_cli_status_items_centred():
         text = str(bar.render())
 
         assert text.startswith("VibraVid")
-        for label in ("Geo:", "Sys:", "Ver:", "Typ:"):
+        for label in ("VibraVid:", "Host:", "Python:", "Mode:", "Vault:"):
             assert label in text
         first_row = app.screen.query_one("#topbar-row")
         text_width = len(text)

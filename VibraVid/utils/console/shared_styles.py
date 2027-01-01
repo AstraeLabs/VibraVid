@@ -5,12 +5,24 @@ from enum import Enum
 from rich import box
 from rich.table import Table
 
+_FRAMELESS_GRID_BOX = box.Box(
+    "    \n"
+    "  │ \n"
+    "──┼─\n"
+    "  │ \n"
+    "──┼─\n"
+    "──┼─\n"
+    "  │ \n"
+    "──┴─\n"
+)
+
 
 class TableStyle(Enum):
     ORIGINAL = "original"
     MINIMAL = "minimal"
     MODERN_ROUNDED = "modern"
     COMPACT = "compact"
+    FRAMELESS_GRID = "frameless_grid"
 
 
 _STYLE_CONFIGS = {
@@ -48,6 +60,15 @@ _STYLE_CONFIGS = {
         "border_style": "#495057",
         "padding": (0, 1),
         "show_edge": False,
+        "show_lines": False,
+    },
+    TableStyle.FRAMELESS_GRID: {
+        "box": _FRAMELESS_GRID_BOX,
+        "show_header": True,
+        "header_style": "bold #A78BFA",
+        "border_style": "#4a4e69",
+        "padding": (0, 2),
+        "show_edge": True,
         "show_lines": False,
     },
 }

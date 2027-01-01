@@ -13,7 +13,7 @@ from .client import client
 from .downloader import download_album_tracks, download_song
 from .spotiflac import shared_progress_session
 
-indice = 17
+indice = 18
 _useFor = "Song"
 console = Console()
 logger = logging.getLogger(__name__)

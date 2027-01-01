@@ -165,14 +165,15 @@ class DRMManager:
         failed: list[str] | None = None,
         tag_suffix: str | None = None,
         kid_flags: dict[str, str] | None = None,
+        has_more: bool = False,
     ) -> None:
         """Display resolved keys in the console, indicating which came from vaults and which were newly extracted."""
         if not resolved and not failed:
             return
 
         if header:
-            pssh_disp = f"{pssh_val[:30]}..." if pssh_val and len(pssh_val) > 30 else (pssh_val or "...")
-            console.print(f"\n[red]{drm_type} [cyan](PSSH: [yellow]{pssh_disp}[cyan])")
+            logger.info(f"{drm_type} (PSSH: {pssh_val or '...'})")
+            console.print(f"\n[bold cyan]{drm_type.capitalize()}[/]")
 
         label = source
         vault_kids = {k.split(":")[0].strip().lower() for k in vault_keys}
@@ -180,7 +181,14 @@ class DRMManager:
         tagged = [k for k in resolved if k.split(":")[0].strip().lower() in vault_kids]
 
         anonymize = getattr(context_tracker, "anonymize_keys", False)
-        for k in plain + tagged:
+        items = plain + tagged
+        failed_items = list(failed or [])
+        total_lines = len(items) + len(failed_items)
+        line_idx = 0
+
+        for k in items:
+            line_idx += 1
+            branch = "└─" if (line_idx == total_lines and not has_more) else "├─"
             kid_val, key_val = k.split(":", 1)
             if anonymize:
                 kid_val, key_val = _anonymize(kid_val), _anonymize(key_val)
@@ -200,21 +208,25 @@ class DRMManager:
 
             if tag:
                 marker = "*" if required_kids and kid_val.strip().lower() in required_kids else ""
-                suffix = f" [cyan]| [#a855f7]{marker}{tag}"
+                suffix = f"  [dim]([/][#a855f7]{marker}{tag}[/][dim])[/]"
                 log_suffix = f" | {marker}{tag}"
             else:
                 suffix = ""
                 log_suffix = ""
 
-            console.print(f"    - [red]{kid_val}[white]:[green]{key_val}{suffix}")
+            console.print(f"  [dim]{branch}[/] [red]{kid_val}[/][dim]:[/][green]{key_val}[/]{suffix}")
+            logger.info(f"{drm_type} key: {kid_val}:{key_val}{log_suffix}")
             if "*" in log_suffix:
                 logger.info(f"Using {kid_val}:{key_val}")
 
-        for k in failed or []:
+        for k in failed_items:
+            line_idx += 1
+            branch = "└─" if (line_idx == total_lines and not has_more) else "├─"
             kid_val, _, key_val = k.partition(":")
             if anonymize:
                 kid_val, key_val = _anonymize(kid_val), _anonymize(key_val)
-            console.print(f"    - [red]{kid_val}[white]:[green]{key_val} [cyan]| [red]failed")
+            console.print(f"  [dim]{branch}[/] [red]{kid_val}[/][dim]:[/][green]{key_val}[/]  [dim]([/][red]failed[/][dim])[/]")
+            logger.info(f"{drm_type} key failed: {kid_val}:{key_val}")
 
     def _bypass_cache(self) -> bool:
         """Effective bypass-vault-cache flag: per-run CLI override wins over config default."""
@@ -617,8 +629,8 @@ class DRMManager:
                     cdm_kwargs = {**cdm_kwargs, "key": None} if manual_keys else cdm_kwargs
                     cdm_keys = self._cdm_extract(pssh_list, license_url, missing_kids, cdm_fn, cdm_kwargs, drm_type, extras_out=extra_keys)
 
-                def show_extra_keys() -> None:
-                    self._display_keys(extra_keys, [], drm_type, pssh_val, None, header=False, default_label="cdm", required_kids=set(all_kids))
+                def show_extra_keys(more: bool = False) -> None:
+                    self._display_keys(extra_keys, [], drm_type, pssh_val, None, header=False, default_label="cdm", required_kids=set(all_kids), has_more=more)
 
                 if cdm_keys:
                     # Merge: vault keys + CDM keys
@@ -626,6 +638,7 @@ class DRMManager:
                     logger.info(f"{drm_type} CDM extraction successful: {len(cdm_keys)} new key(s), {len(all_keys)} total")
                     self._store_keys(all_keys, drm_type, base_license_url or "generic", pssh_val, kid_to_label, source=None)
                     req_kids = set(all_kids) or {k.split(":")[0].strip().lower() for k in all_keys}
+                    bypass_items = [(vn, vk) for vn, vk in bypassed.items() if vk]
                     self._display_keys(
                         all_keys,
                         vault_keys,
@@ -635,10 +648,11 @@ class DRMManager:
                         header=False,
                         default_label="cdm",
                         required_kids=req_kids,
+                        has_more=bool(extra_keys or bypass_items),
                     )
-                    show_extra_keys()
+                    show_extra_keys(more=bool(bypass_items))
 
-                    for vault_name, vault_bypass_keys in bypassed.items():
+                    for idx, (vault_name, vault_bypass_keys) in enumerate(bypass_items):
                         self._display_keys(
                             vault_bypass_keys,
                             vault_bypass_keys,
@@ -648,6 +662,7 @@ class DRMManager:
                             header=False,
                             required_kids=req_kids,
                             tag_suffix=BYPASS_TAG_SUFFIX,
+                            has_more=idx < len(bypass_items) - 1,
                         )
                     
                     return KeysManager(self._merge_manual(manual_keys, all_keys))

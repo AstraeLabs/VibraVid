@@ -547,9 +547,33 @@ class Stream:
         return f"{base} *EXT" if self.is_external else base
 
     def get_short_codec(self) -> str:
+        from urllib.parse import urlparse
+
+        from VibraVid.core.utils.codec import SUBTITLE_CODEC_MAP
         from VibraVid.core.utils.codec import get_short_codec as _gsc
 
-        return _gsc(self.type, self.codecs)
+        codec = _gsc(self.type, self.codecs)
+        if codec or self.type != "subtitle":
+            return codec
+
+        if self.format:
+            fmt = _gsc("subtitle", self.format.lstrip("."))
+            if fmt:
+                return fmt
+
+        if self.is_wvtt_mp4:
+            return "WVTT"
+
+        if self.playlist_url:
+            path = urlparse(self.playlist_url).path.lower()
+            if "." in path.rsplit("/", 1)[-1]:
+                ext = path.rsplit(".", 1)[-1]
+                if ext in SUBTITLE_CODEC_MAP:
+                    return SUBTITLE_CODEC_MAP[ext]
+                if ext == "m3u8":
+                    return "VTT"
+
+        return ""
 
     def get_channel_label(self) -> str:
         from VibraVid.core.utils.codec import get_channel_label as _gcl

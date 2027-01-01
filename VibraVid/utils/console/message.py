@@ -17,11 +17,11 @@ STATUS_GAP = 4
 UNDER_BANNER_INDENT = 6
 BANNERS = {
     "classic": r"""
- [#7C3AED] _    ___ __              _    ___     __
- [#7C3AED]| |  / (_) /_  _________ | |  / (_)___/ /
- [#7C3AED]| | / / / __ \/ ___/ __ `/ | / / / __  /
- [#7C3AED]| |/ / / /_/ / /  / /_/ /| |/ / / /_/ /
- [#7C3AED]|___/_/_.___/_/   \__,_/ |___/_/\__,_/
+ [#7C3AED] _    __
+ [#7C3AED]| |  / /
+ [#7C3AED]| | / /
+ [#7C3AED]| |/ /
+ [#7C3AED]|___/
 """,
     "red": r"""
  [#7C3AED]█[/]   [#7C3AED]█[/] [#4C1D95 on #7C3AED]▄[/] [#7C3AED]█[/]                 [#7C3AED]█[/]   [#7C3AED]█[/] [#4C1D95 on #7C3AED]▄[/]     [#7C3AED]█[/]
@@ -50,9 +50,20 @@ def _cells(markup: str) -> int:
 
 
 def format_status(status: tuple[tuple[str, str], ...], align: bool = False) -> list[str]:
-    """The ``(label, value)`` *status* items as ``Label: value`` Rich markup, the values lined up when *align*."""
-    pad = max(len(label) for label, _ in status) + 1 if align else 0
-    return [f"{(label + ':').ljust(pad)} {value}[/]" for label, value in status]
+    """The ``(label, value)`` *status* items in Fastfetch style (``name@ver`` header + ``Key: value`` rows) when *align*, or ``Label: value`` for single-line mode."""
+    if not status:
+        return []
+    if not align:
+        return [f"{label}: {value}[/]" for label, value in status]
+
+    header_label, header_value = status[0]
+    header = f"[bold white]{header_label}[/][dim]@[/]{header_value}[/]"
+    body = status[1:]
+    pad = max((len(label) for label, _ in body), default=0) + 1
+    rows = [header]
+    for label, value in body:
+        rows.append(f"[bold #A78BFA]{(label + ':').ljust(pad)}[/] {value}[/]")
+    return rows
 
 
 def status_column(status: tuple[tuple[str, str], ...], width: int) -> int:
@@ -60,7 +71,7 @@ def status_column(status: tuple[tuple[str, str], ...], width: int) -> int:
     art = BANNER.split("\n")[1:-1]
     items = format_status(status, align=True)
     column = max(_cells(row.rstrip()) for row in art) + STATUS_GAP
-    fits = len(items) <= len(art) and width >= column + max(_cells(item) for item in items)
+    fits = bool(items) and width >= column + max(_cells(item) for item in items)
     return column if fits else UNDER_BANNER_INDENT
 
 
@@ -73,20 +84,27 @@ def links_column(status: tuple[tuple[str, str], ...], width: int, links_cells: i
 
 
 def banner_with_status(status: tuple[tuple[str, str], ...], width: int) -> str:
-    """The banner with each *status* item on its own row, in one column to the right of the art and bottom-aligned with it; when *width* columns are too few for the column, in the same column under the banner."""
+    """The banner with each *status* item on its own row, in one column to the right of the art (top-aligned, Neofetch style); when *width* columns are too few for the column, in the same column under the banner."""
     if not status:
         return BANNER
 
-    rows: list[str] = [*BANNER.split("\n")]  # a blank row on each side of the art
+    art = BANNER.split("\n")[1:-1]
     items = format_status(status, align=True)
     column = status_column(status, width)
     if column != UNDER_BANNER_INDENT:
-        for index, item in zip(range(len(rows) - 1 - len(items), len(rows) - 1), items, strict=True):
-            row = rows[index].rstrip()
-            rows[index] = f"{row}{' ' * (column - _cells(row))}{item}"
-    else:
-        rows[-1:-1] = [f"{' ' * UNDER_BANNER_INDENT}{item}" for item in items]
-    return "\n".join(rows[:-1])  # the links line (update()) goes right under the art, so the spacing row comes after it
+        total = max(len(art), len(items))
+        out = [""]
+        for idx in range(total):
+            left = art[idx].rstrip() if idx < len(art) else ""
+            right = items[idx] if idx < len(items) else ""
+            if right:
+                out.append(f"{left}{' ' * (column - _cells(left))}{right}")
+            else:
+                out.append(left)
+        return "\n".join(out)
+
+    rows = ["", *art, *[f"{' ' * UNDER_BANNER_INDENT}{item}" for item in items]]
+    return "\n".join(rows)
 
 
 def start_message(clean: bool = True, spacer: bool = True):

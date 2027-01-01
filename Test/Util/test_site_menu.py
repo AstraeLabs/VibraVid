@@ -41,11 +41,24 @@ def press(monkeypatch, *keys: str) -> None:
         (["t", "o", "r"], "24"),  # category
         (["g", "l"], "global"),
         (["a", "n", "x", "\x08"], "1"),  # backspace
+        (["a", "n", "i", "RIGHT"], "4"),  # arrow moves to second match
+        (["a", "n", "i", "RIGHT", "LEFT"], "1"),  # arrow moves back
+        (["a", "n", "i", "LEFT"], "4"),  # left wraps to last match
+        (["RIGHT"], "1"),  # arrow works even without typing
+        (["DOWN", "UP"], "0"),  # up returns to previous row
+        (["a", "n", "i", "RIGHT", "\x08"], "1"),  # editing resets cursor to first match
     ],
 )
 def test_enter_returns_the_expected_site(monkeypatch, typed, expected):
     press(monkeypatch, *typed, "ENTER")
     assert menu().run() == expected
+
+
+def test_down_arrow_moves_one_grid_row(monkeypatch):
+    sut = menu()
+    expected = sut._matches("")[sut._columns()]
+    press(monkeypatch, "DOWN", "ENTER")
+    assert sut.run() == expected
 
 
 def test_no_match_keeps_the_menu_open_until_something_matches(monkeypatch):

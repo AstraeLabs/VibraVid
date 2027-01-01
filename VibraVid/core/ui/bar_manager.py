@@ -15,9 +15,10 @@ from rich.text import Text
 from VibraVid.core.ui.progress_bar import (
     SHOW_ELAPSED_REMAINING,
     CompactTimeRemainingColumn,
-    CustomBarColumn,
+    PercentColumn,
+    SizeColumn,
+    SpeedColumn,
     StatusLine,
-    TransferStatsColumn,
 )
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.utils import internet_manager
@@ -79,9 +80,11 @@ class DownloadBarManager:
         elif not context_tracker.is_gui:
             self.progress = Progress(
                 TextColumn("[purple]{task.description}", justify="left"),
-                CustomBarColumn(),
-                TextColumn("[dim]|[/dim]"),
-                TransferStatsColumn(),
+                PercentColumn(),
+                TextColumn("[dim]·[/dim]"),
+                SizeColumn(),
+                TextColumn("[dim]·[/dim]"),
+                SpeedColumn(),
                 *time_columns,
                 console=console,
                 refresh_per_second=5.0,

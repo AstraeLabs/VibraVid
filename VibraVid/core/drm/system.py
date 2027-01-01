@@ -23,12 +23,14 @@ _SYSTEMS_DATA = {
 KNOWN_DRM_SYSTEMS = {data[0]: data[1] for data in _SYSTEMS_DATA.values()}
 
 
-def cdm_load_line(name: str, why: str | None = None, detail: tuple[str, object] | None = None) -> str:
-    """The console line for the CDM in use: ``[+] <name>``, then an optional ``label: value`` (SysID / Model) and ``why`` it was picked when known."""
-    line = f"[green]\\[+][/green] [cyan]{escape(name)}"
-    if detail:
-        line += f" [white]| [cyan]{escape(detail[0])}: [red]{escape(str(detail[1]))}"
-    return f"{line} [white]| [dim]why: {escape(why)}" if why else line
+def cdm_load_line(name: str, why: str | None = None, detail: str | tuple[str, object] | None = None) -> str:
+    """The console line for the CDM in use: ``[+] <name>``, then an optional security level (``L1``/``SL3000``) or ``label: value`` and ``why`` it was picked when known."""
+    line = f"[green]\\[+][/green] [bold cyan]{escape(name)}[/]"
+    if isinstance(detail, tuple):
+        line += f" [dim]·[/] [dim]{escape(detail[0])}:[/] [white]{escape(str(detail[1]))}[/]"
+    elif detail:
+        line += f" [dim]·[/] [bold yellow]{escape(str(detail))}[/]"
+    return f"{line} [dim]· ({escape(why)})[/]" if why else line
 
 
 def normalize_kid(kid) -> str:

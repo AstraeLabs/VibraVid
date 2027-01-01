@@ -30,12 +30,20 @@ def _ext_from_url(url: str, fallback: str = "") -> str:
 
 
 def parse_subtitle_playlist_segments(text: str, base_url: str) -> list[tuple[str, float]]:
-    """Parse every media segment (url, duration_seconds) referenced by an HLS subtitle child playlist, in order, including segments after ``#EXT-X-DISCONTINUITY`` tags."""
-    segments: list[tuple[str, float]] = []
+    """Parse media segments ``(url, duration_seconds)`` from an HLS subtitle child playlist."""
+    blocks: list[list[tuple[str, float]]] = []
+    current: list[tuple[str, float]] = []
     duration = 0.0
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
+            continue
+
+        if line == "#EXT-X-DISCONTINUITY":
+            if current:
+                blocks.append(current)
+                current = []
+            duration = 0.0
             continue
 
         if line.startswith("#EXTINF:"):
@@ -48,9 +56,27 @@ def parse_subtitle_playlist_segments(text: str, base_url: str) -> list[tuple[str
         if line.startswith("#"):
             continue
 
-        segments.append((urljoin(base_url, line), duration))
+        current.append((urljoin(base_url, line), duration))
         duration = 0.0
-    return segments
+
+    if current:
+        blocks.append(current)
+
+    if len(blocks) > 1:
+        durs = [sum(d for _, d in b) for b in blocks]
+        total_dur = sum(durs)
+        order = sorted(range(len(blocks)), key=lambda idx: (durs[idx], len(blocks[idx])), reverse=True)
+        best_idx = order[0]
+        best_dur = durs[best_idx]
+        second_dur = durs[order[1]]
+        if best_dur >= 60.0 and best_dur > total_dur * 0.5 and (second_dur == 0.0 or best_dur >= second_dur * 3.0):
+            logger.info(
+                f"HLS subtitle playlist has {len(blocks)} discontinuity block(s); "
+                f"keeping dominant block #{best_idx} ({len(blocks[best_idx])} seg(s), {best_dur:.1f}s)"
+            )
+            return blocks[best_idx]
+
+    return [seg for block in blocks for seg in block]
 
 
 def resolve_subtitle_segments_sync(url: str, headers: dict) -> tuple[list[tuple[str, float]], str]:

@@ -555,9 +555,9 @@ protocol = "query"
 - `default` (old name `vault_1`) is the built-in vault, logged as `claudio`. Resolved keys show `kid:key | *claudio [1]` (vault name + position).
 - New keys are written back to `custom` vaults, and to `api`/`json` ones only with `save_keys = true` (default `false`).
 - When flux proves a stored key wrong, the vault that returned it gets the corrected key (one key per KID, warning counter reset). The default vault keeps the old one in `drm_keys_replaced`.
-- Vaults that publish a service list are queried under the matching service, then `generic`; others under `generic`.
+- Vaults that publish a service list are queried under the matching service, then `generic`; `query` vaults try the active site name then `generic`; other vaults without a service list use `generic`.
 - A vault answering `429` is skipped for the requested `retry_after`.
-- Optional fields: `service` (force a namespace), `timeout` (seconds, default `10`).
+- Optional fields: `service` (force a namespace), `timeout` (seconds, default `10`), `enabled` (`false` disables a vault without removing its block), `save_keys` (`true` enables writing back to `api`/`json` vaults).
 
 `Conf/config.toml` is tracked by git: don't commit third-party vault tokens.
 

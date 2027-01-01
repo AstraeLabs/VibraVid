@@ -37,7 +37,6 @@ _VTT_CUE = re.compile(
     r"(\d{2,}):(\d{2}):(\d{2})[.,](\d{3})"
     r"(.*)$"
 )
-_VTT_PERIOD_ZERO_TOLERANCE = 60.0
 
 
 def _stream_confirmed_unencrypted(stream) -> bool:
@@ -80,14 +79,11 @@ def _vtt_cue_bounds(text: str) -> tuple[float | None, float | None]:
 def _vtt_timeline_is_absolute(bodies: list[str]) -> bool:
     """Whether the per-Period payloads already sit on the presentation timeline."""
     prev_end: float | None = None
-    for idx, body in enumerate(bodies):
+    for body in bodies:
         first, last = _vtt_cue_bounds(body)
         if first is None:
             continue
-        if idx == 0:
-            if first > _VTT_PERIOD_ZERO_TOLERANCE:
-                return False
-        elif prev_end is not None and first < prev_end:
+        if prev_end is not None and first < prev_end:
             return False
         prev_end = last if prev_end is None else max(prev_end, last)
     return True

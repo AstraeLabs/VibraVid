@@ -19,7 +19,7 @@ from rich.console import Console
 from VibraVid.setup import get_is_binary_installation
 from VibraVid.setup.binary_paths import binary_paths
 from VibraVid.utils import config_manager
-from VibraVid.utils.console.message import SHOW, _cells, format_status, links_column
+from VibraVid.utils.console.message import SHOW, format_status
 from VibraVid.utils.http_client import create_client
 
 from .version import __author__, __title__
@@ -546,9 +546,43 @@ def maybe_auto_update_binaries() -> dict | None:
     return results
 
 
+def _configured_vault_names() -> list[str]:
+    """Names of the enabled, configured DRM vaults in declaration order (config-only, no network calls)."""
+    try:
+        entries = config_manager.config.get_dict("DRM", "vault", default={}) or {}
+    except Exception:
+        return []
+    names: list[str] = []
+    local_cfg = entries.get("local")
+    if isinstance(local_cfg, dict) and local_cfg.get("enabled", False):
+        names.append("local")
+    for name, cfg in entries.items():
+        if name == "local" or not isinstance(cfg, dict) or cfg.get("enabled") is False:
+            continue
+        if name in ("default", "vault_1"):
+            if cfg.get("url"):
+                names.append("claudio")
+        elif cfg.get("url") and (cfg.get("token") or cfg.get("password")):
+            names.append(name)
+    return names
+
+
+def _cached_newer_version(current_version: str) -> str | None:
+    """Latest cached release tag if strictly newer than *current_version* (disk-only, never hits the network)."""
+    try:
+        cache_path = Path(config_manager.base_path) / ".cache" / "vibravid_latest_release.json"
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        tag = str((cached or {}).get("tag_name") or "").strip().lstrip("vV")
+        if tag and _newer_version(tag, current_version):
+            return tag
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
 @functools.cache
 def status_info() -> tuple[tuple[str, str], ...]:
-    """Country, platform, version (with the Python it runs on) and execution type as ``(label, Rich-marked value)``, read once: the banner redraws them on every page and none of it changes during the run."""
+    """Version (with Python), platform/country, execution type, configured vaults and community links as ``(label, Rich-marked value)``, read once: the banner redraws them on every page and none of it changes during the run."""
     python_version = platform.python_version()
 
     # Get the current version (installed version)
@@ -567,20 +601,32 @@ def status_info() -> tuple[tuple[str, str], ...]:
     except Exception:
         pass
 
+    vault_names = _configured_vault_names()
+    if vault_names:
+        shown = ", ".join(vault_names[:2]) + (", ..." if len(vault_names) > 2 else "")
+        vault_display = f"[yellow]{len(vault_names)}[/] [dim]({shown})"
+    else:
+        vault_display = "[dim]0"
+
+    newer = _cached_newer_version(current_version)
+    ver_display = f"[bold #7C3AED]{current_version}"
+    if newer:
+        ver_display += f"[/] [green](new: {newer})"
+
     mode = get_execution_mode()
     logger.info(f"Execution mode: {mode}, System: {binary_paths._detect_system()}, Version: {current_version}, Python: {python_version}, Country: {country_code}")
     return (
-        ("Geo", f"[purple]{country_code if country_code else 'None'}"),
-        ("Sys", f"[cyan]{binary_paths.system} {binary_paths.arch}"),
-        ("Ver", f"[red]{current_version}[/] [dim]-[/] [yellow]P {python_version}"),
-        ("Typ", f"[green]{mode.replace('_', ' ').capitalize()}"),
+        (__title__, ver_display),
+        ("Host", f"[cyan]{binary_paths.system} {binary_paths.arch}[/] [dim]·[/] [purple]{country_code if country_code else 'None'}"),
+        ("Python", f"[yellow]{python_version}"),
+        ("Mode", f"[green]{mode.replace('_', ' ').capitalize()}"),
+        ("Vault", vault_display),
     )
 
 
 def update():
-    """Print the community links centred right under the banner art; with the banner switched off (DEFAULT.show_message) they go after the status items on one line."""
-    links = "[link=https://discord.com/invite/8vV68UGRc7][#5865F2]Discord[/link] [dim]·[/] [link=https://www.paypal.com/donate/?hosted_button_id=UXTWMT8P6HE2C][#ea4aaa]Donate[/link]"
+    """Close the banner block; with the banner switched off (DEFAULT.show_message) print every status item on one line."""
     if SHOW:
-        console.print(f"{' ' * links_column(status_info(), console.width, _cells(links))}{links}")
+        console.print()
     else:
-        console.print(f"           {' [dim]·[/] '.join((*format_status(status_info()), links))}")
+        console.print(f"           {' [dim]·[/] '.join(format_status(status_info()))}")

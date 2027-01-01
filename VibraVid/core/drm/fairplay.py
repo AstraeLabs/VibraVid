@@ -126,7 +126,7 @@ def get_fairplay_keys(
                     str(uri_val), kid_info if kid_info and kid_info != "n/a" else None
                 )
             uri_suffix = f" [cyan]URI: [yellow]{uri_val}" if str(uri_val) != pssh_disp else ""
-            console.print(f"[red]{type_info} [cyan](PSSH: [yellow]{pssh_disp[:30]}...[cyan] KID: [red]{kid_info}{uri_suffix}[cyan])")
+            logger.info(f"{type_info} (PSSH: {pssh_disp} KID: {kid_info}{uri_suffix})")
             spc = cdm.get_spc(session_id, asset_id)
 
             if license_request_fn is not None:

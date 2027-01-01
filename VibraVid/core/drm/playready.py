@@ -116,7 +116,8 @@ def _get_playready_keys_local_cdm(
         try:
             info = read_device_prd(cdm_device_path)
             logger.info(f"PlayReady device {cdm_device_path}: {info}")
-            detail = ("Model", f"{info['manufacturer']} {info['model']} {info['model_number']}".strip()) if info else None
+            sec = info.get("security_level") if info else None
+            detail = f"SL{sec}" if sec is not None else None
         except Exception:
             logger.debug("PlayReady device details unavailable", exc_info=True)  # a bad file is reported by the load below
         console.print(f"\n{cdm_load_line(os.path.basename(cdm_device_path), cdm_origin, detail)}")
@@ -163,7 +164,7 @@ def _get_playready_keys_local_cdm(
             if kid_info and kid_info != "n/a" and kid_info in extracted_kids:
                 continue
 
-            console.print(f"[red]{type_info} [cyan](PSSH: [yellow]{pssh[:30]}...[cyan] KID: [red]{kid_info})")
+            logger.info(f"{type_info} (PSSH: {pssh} KID: {kid_info})")
 
             # Parse PSSH
             try:

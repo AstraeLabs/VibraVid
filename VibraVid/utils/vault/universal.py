@@ -199,12 +199,19 @@ class UniversalVault(BaseVault):
         return {t for t in tokens if len(t) >= 4}
 
     def _services_for(self, license_url: str | None) -> list[str]:
-        """Services to query, best match first. Without a service list only the generic namespace is tried."""
+        """Services to query, best match first. Without a service list, try the active site (or license host) before ``generic``."""
         if self.forced_service:
             return [self.forced_service]
 
-        services = self._profile().get("services")
+        profile = self._profile()
+        services = profile.get("services")
         if not services:
+            if profile.get("protocol") == "query":
+                from VibraVid.core.ui.tracker import context_tracker
+
+                site = _norm(getattr(context_tracker, "site_name", None) or "")
+                if site and site != GENERIC_SERVICE:
+                    return [site, GENERIC_SERVICE]
             return [GENERIC_SERVICE]
 
         generic = next((s for s in services if _norm(s) == GENERIC_SERVICE), GENERIC_SERVICE)

@@ -29,7 +29,7 @@ _HDR_STYLE = {
     "HDR": "bold yellow",
 }
 
-TABLE_STYLE = TableStyle.MODERN_ROUNDED
+TABLE_STYLE = TableStyle.FRAMELESS_GRID
 
 
 def _c(text: str, colour: str | None) -> Text:

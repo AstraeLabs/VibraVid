@@ -14,6 +14,7 @@ from VibraVid.provider.musiclyric import get_lyrics
 from VibraVid.services._base import Entries, site_constants
 from VibraVid.services._base.tv_display_manager import map_playlist_path, map_song_path
 from VibraVid.setup import get_deno_path
+from VibraVid.utils import start_message
 
 console = Console()
 logger = logging.getLogger(__name__)
@@ -151,6 +152,7 @@ def _download_via_ytdlp(select_title) -> str | None:
 
 def download_song(select_title) -> str | None:
     """Download a YouTube Music track via yt-dlp."""
+    start_message()
     title = getattr(select_title, "title", "") or getattr(select_title, "name", "")
     try:
         path = _download_via_ytdlp(select_title)

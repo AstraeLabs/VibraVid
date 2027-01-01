@@ -25,6 +25,75 @@ class StatusLine:
             yield Text.from_markup(self._text)
 
 
+def _is_waiting(task) -> bool:
+    if (task.completed or 0) > 0:
+        return False
+    size = (task.fields.get("size") or "").strip()
+    speed = (task.fields.get("speed") or "").strip()
+    return size in ("", "0B", "0B / 0B") and speed in ("", "0Bps", "0B/s")
+
+
+class StatusIconColumn(ProgressColumn):
+    def render(self, task):
+        total = task.total or 100
+        completed = task.completed or 0
+        if total > 0 and completed >= total:
+            return Text(" ▎", style="green")
+        if _is_waiting(task):
+            return Text(" ▎", style="dim")
+        return Text(" ▎", style="#A78BFA")
+
+
+class PercentColumn(ProgressColumn):
+    def render(self, task):
+        if _is_waiting(task):
+            return Text("  --", style="dim")
+        total = task.total or 100
+        completed = task.completed or 0
+        pct = min(100, int((completed / total) * 100)) if total > 0 else 0
+        style = "green" if pct >= 100 else "bold white"
+        return Text(f"{pct:>3}%", style=style)
+
+
+class SizeColumn(ProgressColumn):
+    def render(self, task):
+        if task.fields.get("compact_metrics"):
+            return Text("")
+        if _is_waiting(task):
+            return Text("waiting", style="dim", justify="right")
+
+        size = (task.fields.get("size") or "").strip()
+        duration = (task.fields.get("duration") or "").strip()
+        text = Text(justify="right")
+        if size and SHOW_SIZE:
+            if "/" in size:
+                current, total = size.split("/", 1)
+                text.append(current.strip(), style="dim")
+                text.append(" / ", style="dim")
+                text.append(total.strip(), style="green")
+            else:
+                text.append(size, style="green")
+        if duration and SHOW_DURATION:
+            if len(text):
+                text.append("  ")
+            if "/" in duration:
+                elapsed_d, total_d = duration.split("/", 1)
+                text.append(elapsed_d, style="yellow")
+                text.append("/", style="dim")
+                text.append(total_d, style="cyan")
+            else:
+                text.append(duration, style="yellow")
+        return text
+
+
+class SpeedColumn(ProgressColumn):
+    def render(self, task):
+        if task.fields.get("compact_metrics") or _is_waiting(task):
+            return Text("")
+        speed = (task.fields.get("speed") or "").strip()
+        return Text(speed, style="red", justify="right") if speed else Text("")
+
+
 class CustomBarColumn(ProgressColumn):
     def __init__(
         self,
@@ -84,6 +153,9 @@ class TransferStatsColumn(ProgressColumn):
         if task.fields.get("compact_metrics"):
             return Text("")
 
+        if _is_waiting(task):
+            return Text("waiting", style="dim")
+
         size = task.fields.get("size", "")
         speed = task.fields.get("speed", "")
         duration = task.fields.get("duration", "")
@@ -94,20 +166,17 @@ class TransferStatsColumn(ProgressColumn):
         if size and SHOW_SIZE:
             if "/" in size:
                 current, total = size.split("/", 1)
-                text.append(current, style="dim")
+                text.append(current.strip(), style="dim")
                 text.append(" / ", style="dim")
-                text.append(total, style="green")
+                text.append(total.strip(), style="green")
             else:
-                text.append(size, style="green")
+                text.append(size.strip(), style="green")
             has_content = True
 
         # DURATION
         if duration and SHOW_DURATION:
             if has_content:
-                text.append(" ", style="dim")
-            text.append("|", style="dim")
-            text.append(" ", style="dim")
-
+                text.append("  ")
             if "/" in duration:
                 elapsed_d, total_d = duration.split("/", 1)
                 text.append(elapsed_d, style="yellow")
@@ -115,15 +184,12 @@ class TransferStatsColumn(ProgressColumn):
                 text.append(total_d, style="cyan")
             else:
                 text.append(duration, style="yellow")
-
             has_content = True
 
         # SPEED
         if speed:
             if has_content:
-                text.append(" ")
-            text.append("·", style="dim")
-            text.append(" ")
-            text.append(speed, style="red")
+                text.append("  ")
+            text.append(speed.strip(), style="red")
 
         return text

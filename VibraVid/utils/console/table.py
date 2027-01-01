@@ -11,7 +11,7 @@ from .message import start_message
 from .shared_styles import TableStyle, create_styled_table
 
 logger = logging.getLogger(__name__)
-TABLE_STYLE = TableStyle.MODERN_ROUNDED
+TABLE_STYLE = TableStyle.FRAMELESS_GRID
 
 
 class TVShowManager:
@@ -26,6 +26,7 @@ class TVShowManager:
         self.step = self.slice_end
         self.column_info = []
         self.table_style = TABLE_STYLE
+        self.header: str | None = None
 
     def add_column(self, column_info: dict[str, dict[str, str]]) -> None:
         """
@@ -62,6 +63,10 @@ class TVShowManager:
             return 404
 
         table = create_styled_table(self.table_style)
+        if self.header:
+            table.title = self.header
+            table.title_justify = "center"
+            table.title_style = ""
 
         # Add columns dynamically based on provided column information
         for col_name, col_style in self.column_info.items():
@@ -130,12 +135,13 @@ class TVShowManager:
                 logger.error("Error displaying data. Exiting.")
                 return ""
 
-            # Add page info below the table
-            page_info = f"[dim][{self.slice_start + 1}-{min(self.slice_end, total_items)} of {total_items}][/dim]"
-            self.console.print(page_info, justify="center")
-
-            # Pagination prompt
-            self.console.print("[green]Press [red]Enter [green]for next page, [red]'q' [green]to quit.")
+            # Add compact page info below the table
+            shown_start = self.slice_start + 1
+            shown_end = min(self.slice_end, total_items)
+            if total_items > self.step:
+                self.console.print(f" [dim]{shown_start}-{shown_end} of {total_items} · Enter next page · 'q' quit[/dim]")
+            else:
+                self.console.print(f" [dim]{shown_start}-{shown_end} of {total_items} · 'q' quit[/dim]")
 
             prompt_msg = "\n[cyan]Insert media index [yellow]'1'[cyan], [yellow]'*' [cyan]to download all media, [yellow]'1-2' [cyan]for a range of media or [yellow]'3-*' [cyan]to download from a specific index to the end"
             key = Prompt.ask(prompt_msg)

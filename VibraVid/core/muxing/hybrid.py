@@ -465,7 +465,7 @@ def build_hybrid_output(
     extract_cmd.extend(["extract-rpu", str(dv_hevc), "-o", str(rpu_file)])
 
     if context_tracker.should_print:
-        console.print(f"[cyan][+][/cyan] [white]Extracting RPU ({dv_profile_label})...[/white]")
+        console.print(f"\n[cyan][+][/cyan] [white]Extracting RPU ({dv_profile_label})...[/white]")
     if not _run_command(extract_cmd, "dovi_tool extract-rpu"):
         return None
 
@@ -543,7 +543,7 @@ def build_hybrid_output(
 
     valid_audios = [t for t in audio_tracks if Path(str(t.get("path") or "").strip()).exists()]
     if valid_audios and context_tracker.should_print:
-        console.print(f"[cyan][+][/cyan] [white]Preparing {len(valid_audios)} audio track(s) for MKVMerge...[/white]")
+        console.print(f"\n[cyan][+][/cyan] [white]Preparing {len(valid_audios)} audio track(s) for MKVMerge...[/white]")
 
     for idx, track in enumerate(audio_tracks):
         track_path_str = str(track.get("path") or "").strip()

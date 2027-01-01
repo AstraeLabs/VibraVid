@@ -5,11 +5,13 @@ from collections.abc import Callable
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 from rich.prompt import Prompt
 
 from VibraVid.core.downloader.base import DownloadCancelled, DownloadFailed, DownloadResult
 from VibraVid.core.ui.tracker import context_tracker, download_tracker
 from VibraVid.services._base import tmdb_artwork
+from VibraVid.services._base.download_header import _known_match, _label_id
 from VibraVid.services._base.tv_display_manager import (
     display_episodes_list,
     display_seasons_list,
@@ -19,6 +21,35 @@ from VibraVid.services._base.tv_display_manager import (
 
 console = Console()
 logger = logging.getLogger(__name__)
+
+
+def _series_table_header(scrape_serie, season_number: int | None = None) -> str | None:
+    """Compact Rich title shown centered above the seasons/episodes table: ``Series S1 (year) [id]`` (cached data only, no network lookup)."""
+    meta = context_tracker.metadata_title
+    series_name = (
+        getattr(scrape_serie, "series_name", None)
+        or getattr(scrape_serie, "title", None)
+        or getattr(scrape_serie, "name", None)
+        or (getattr(meta, "name", None) if meta is not None else None)
+    )
+    if not series_name:
+        return None
+
+    year = (
+        getattr(scrape_serie, "year", None)
+        or (getattr(meta, "year", None) if meta is not None else None)
+    )
+    year_str = str(year).strip() if year and str(year).strip() not in ("", "None", "9999") else None
+    tmdb_id = _label_id(_known_match(meta, "tv"))
+
+    parts = [f"[cyan]{escape(str(series_name))}[/]"]
+    if season_number is not None:
+        parts.append(f"[bold #A78BFA]S{season_number}[/]")
+    if year_str:
+        parts.append(f"[white]({escape(year_str)})[/]")
+    if tmdb_id:
+        parts.append(f"[magenta]\\[{escape(tmdb_id)}][/]")
+    return " ".join(parts)
 
 
 def _is_user_stop_requested() -> bool:
@@ -98,7 +129,10 @@ def process_season_selection(
 
     # If season_selection is provided, use it instead of asking for input
     if season_selection is None:
-        index_season_selected = display_seasons_list(scrape_serie.seasons_manager)
+        index_season_selected = display_seasons_list(
+            scrape_serie.seasons_manager,
+            header=_series_table_header(scrape_serie),
+        )
         is_manual_input = True
     else:
         index_season_selected = season_selection
@@ -283,7 +317,10 @@ def process_episode_download(
     else:
         # Display episodes list and manage user selection
         if episode_selection is None:
-            last_command = display_episodes_list(episodes)
+            last_command = display_episodes_list(
+                episodes,
+                header=_series_table_header(scrape_serie, season_number=index_season_selected),
+            )
         else:
             last_command = episode_selection
             # console.print(f"\n[cyan]Using provided episode selection: [yellow]{episode_selection}")

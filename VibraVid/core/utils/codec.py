@@ -72,7 +72,9 @@ AUDIO_CODEC_MAP: dict[str, str] = {
 SUBTITLE_CODEC_MAP: dict[str, str] = {
     "stpp.ttml.im1t": "TTML",
     "stpp": "TTML",
+    "ttml2": "TTML2",
     "ttml": "TTML",
+    "ismt": "TTML",
     "wvtt": "WVTT",
     "vtt": "VTT",
     "webvtt": "VTT",
@@ -82,6 +84,7 @@ SUBTITLE_CODEC_MAP: dict[str, str] = {
     "ssa": "SSA",
     "dfxp": "TTML",
     "xml": "TTML",
+    "lrc": "LRC",
 }
 
 CHANNEL_MAP: dict[str, str] = {

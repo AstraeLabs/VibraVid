@@ -154,6 +154,22 @@ def test_timeline_detection_flags_relative_payloads():
     assert _vtt_timeline_is_absolute(relative) is False
 
 
+def test_absolute_timeline_with_silent_opening_over_60s_is_not_double_shifted(tmp_path: Path):
+    """Episodes whose first cue appears after >60s of silent cold open (e.g. HBO Max
+    The Leftovers S01E04 at 240s) still carry absolute timestamps across Periods."""
+    payloads = [
+        _part(0, [(240.0, 667.8, "", "Period 0 after silent cold open")]),
+        _part(1, [(675.8, 1469.6, "", "Period 1")]),
+        _part(2, [(1475.0, 2100.0, "", "Period 2")]),
+    ]
+    text, basis = _merge(tmp_path, payloads, offsets=[0.0, 670.0, 1470.0])
+
+    assert basis == "absolute"
+    first_start, last_end = _vtt_cue_bounds(text)
+    assert first_start == 240.0
+    assert last_end == 2100.0
+
+
 def _to_s(stamp: str) -> float:
     h, m, s = stamp.split(":")
     return int(h) * 3600 + int(m) * 60 + float(s)
